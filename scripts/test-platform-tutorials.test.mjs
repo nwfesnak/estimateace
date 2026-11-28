@@ -151,6 +151,10 @@ test('Video Tutorials UI is on Company Profile, visible to crew, and opens links
   assert.match(panel, /data-testid="tutorials-empty-state"/);
   assert.match(panel, /data-testid="video-tutorials-admin"/);
   assert.match(panel, /openExternalUrl/);
+  assert.match(panel, /from '@\/lib\/tutorial-videos'/);
+  assert.match(panel, /TUTORIAL_VIDEOS/);
+  assert.match(panel, /target="_blank"/);
+  assert.match(panel, /rel="noopener noreferrer"/);
   assert.match(panel, /Add tutorial/);
   assert.match(panel, /Move up/);
   assert.match(panel, /min-h-11/);
