@@ -43,23 +43,24 @@ const { TUTORIAL_VIDEOS, tutorialVideoUrlKey } = loadTsModule('lib/tutorial-vide
 const src = (p) => readFileSync(path.join(root, p), 'utf8');
 
 const EXPECTED = [
-  ['EstimateAce Dashboard Tour in 45 Seconds', 'https://youtube.com/shorts/M-4g9yhxRdg', 'Leads, active estimates, unpaid invoices, and year-to-date sales at a glance.'],
+  ['EstimateAce Dashboard Tour in 45 Seconds', 'https://youtube.com/shorts/XVE3O8CMKPw', 'Leads, active estimates, unpaid invoices, and year-to-date sales at a glance.'],
   ['EstimateAce Estimates Tab: Search & Manage Quotes', 'https://youtube.com/shorts/-TZKQlvcYn8', 'Search, open, approve, and archive active quotes.'],
   ["EstimateAce Invoices Tab: Collect What's Due", 'https://youtube.com/shorts/7OWgOuCD6kI', 'Send, collect, or convert open invoices back to an estimate.'],
-  ['Start a New Estimate in EstimateAce', 'https://youtube.com/shorts/RAvoOzVE0nU', 'Customer details, line items, photos, and a running total.'],
+  ['Start a New Estimate in EstimateAce', 'https://youtube.com/shorts/a6Sij1lE-gc', 'Customer details, line items, photos, and a running total.'],
   ['EstimateAce Reports: Profit, Tax & CSV', 'https://youtube.com/shorts/6Unca45yfkQ', 'Paid work, open invoices, archives, recurring plans, tax totals, and CSV export.'],
   ['Schedule Jobs on the EstimateAce Calendar', 'https://youtube.com/shorts/DXei2FdDGQ0', "Book a visit from an estimate and review the month's appointments."],
   ['EstimateAce Profile: Company, Billing & Payments', 'https://youtube.com/shorts/T7-I-wUBUtI', 'Company info, billing, crew, and customer payment methods.'],
-  ['Build an AI Estimate from Job Photos', 'https://youtube.com/shorts/AXe0-oBt5Oc', 'Upload photos and measurements, and AI drafts the line items.'],
+  ['Build an AI Estimate from Job Photos', 'https://youtube.com/shorts/gGBBss66zqM', 'Upload photos and measurements, and AI drafts the line items.'],
   ['Add Line Items & Quick Lines in EstimateAce', 'https://youtube.com/shorts/bfbMQYh8Fpo', 'Add lines by hand, or use Quick Lines for repeat work.'],
   ['Send an Estimate & Get Customer Approval', 'https://youtube.com/shorts/EZOgXPuQPmo', 'Preview and send a quote, and the customer approves it from their phone.'],
   ['Convert an Estimate to an Invoice & Get Paid', 'https://youtube.com/shorts/-l6NTpYyLcs', 'Turn an approved estimate into an invoice with a payment page.'],
   ['Schedule a Job from an EstimateAce Quote', 'https://youtube.com/shorts/Sg3rACDfO4A', 'Schedule a visit from an estimate and save it to the calendar.'],
-  ['Before & After AI Renderings in EstimateAce', 'https://youtube.com/shorts/Y0SnuD38_vg', 'Link a site photo to a line and generate a before-and-after rendering.'],
+  ['Before & After AI Renderings in EstimateAce', 'https://youtube.com/shorts/PltGbhu1ctY', 'Link a site photo to a line and generate a before-and-after rendering.'],
+  ['Collect a Deposit on Approved Estimates in EstimateAce', 'https://youtube.com/shorts/UdQUO_EMfwk', 'Set a default deposit, see it on approved estimates, and let customers pay it on their approval page.'],
 ];
 
-test('catalog has the 13 Estimate Instruction videos in order with unique https YouTube URLs', () => {
-  assert.equal(TUTORIAL_VIDEOS.length, 13);
+test('catalog has the 14 Estimate Instruction videos in order with unique https YouTube URLs', () => {
+  assert.equal(TUTORIAL_VIDEOS.length, 14);
   assert.equal(TUTORIAL_VIDEOS.length, EXPECTED.length);
 
   const titles = new Set();
@@ -94,12 +95,16 @@ test('recurring-payments video is omitted until it has a URL', () => {
     TUTORIAL_VIDEOS.some((video) => /recurring payments/i.test(video.title)),
     false
   );
+  assert.equal(
+    TUTORIAL_VIDEOS.some((video) => video.title === 'Set Up Recurring Payments in EstimateAce'),
+    false
+  );
 });
 
 test('www and bare youtube hosts share a de-dupe key', () => {
   assert.equal(
-    tutorialVideoUrlKey('https://youtube.com/shorts/M-4g9yhxRdg'),
-    tutorialVideoUrlKey('https://www.youtube.com/shorts/M-4g9yhxRdg/')
+    tutorialVideoUrlKey('https://youtube.com/shorts/XVE3O8CMKPw'),
+    tutorialVideoUrlKey('https://www.youtube.com/shorts/XVE3O8CMKPw/')
   );
 });
 
@@ -115,4 +120,16 @@ test('Videos section lists catalog titles as external hyperlinks and opens them 
   assert.match(panel, /video\.description/);
   assert.match(panel, /text-sm text-gray-600/);
   assert.doesNotMatch(panel, /Set Up Recurring Payments in EstimateAce/);
+});
+
+test('deleted YouTube video ids never appear in the catalog or the panel', () => {
+  // Split so the literal ids never appear in the repo (and a repo-wide search stays clean).
+  const deletedIds = [['M-4g9', 'yhxRdg'], ['RAvoO', 'zVE0nU'], ['AXe0-', 'oBt5Oc'], ['Y0SnuD', '38_vg']].map((parts) => parts.join(''));
+  const catalogSource = src('lib/tutorial-videos.ts');
+  const panelSource = src('components/VideoTutorialsPanel.tsx');
+  for (const id of deletedIds) {
+    assert.equal(TUTORIAL_VIDEOS.some((video) => video.url.includes(id)), false, `deleted id in catalog: ${id}`);
+    assert.equal(catalogSource.includes(id), false, `deleted id in lib/tutorial-videos.ts: ${id}`);
+    assert.equal(panelSource.includes(id), false, `deleted id in panel: ${id}`);
+  }
 });

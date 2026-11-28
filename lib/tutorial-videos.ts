@@ -13,7 +13,7 @@ export type TutorialVideo = {
 export const TUTORIAL_VIDEOS: TutorialVideo[] = [
   {
     title: 'EstimateAce Dashboard Tour in 45 Seconds',
-    url: 'https://youtube.com/shorts/M-4g9yhxRdg',
+    url: 'https://youtube.com/shorts/XVE3O8CMKPw',
     description: 'Leads, active estimates, unpaid invoices, and year-to-date sales at a glance.',
   },
   {
@@ -28,7 +28,7 @@ export const TUTORIAL_VIDEOS: TutorialVideo[] = [
   },
   {
     title: 'Start a New Estimate in EstimateAce',
-    url: 'https://youtube.com/shorts/RAvoOzVE0nU',
+    url: 'https://youtube.com/shorts/a6Sij1lE-gc',
     description: 'Customer details, line items, photos, and a running total.',
   },
   {
@@ -48,7 +48,7 @@ export const TUTORIAL_VIDEOS: TutorialVideo[] = [
   },
   {
     title: 'Build an AI Estimate from Job Photos',
-    url: 'https://youtube.com/shorts/AXe0-oBt5Oc',
+    url: 'https://youtube.com/shorts/gGBBss66zqM',
     description: 'Upload photos and measurements, and AI drafts the line items.',
   },
   {
@@ -73,8 +73,13 @@ export const TUTORIAL_VIDEOS: TutorialVideo[] = [
   },
   {
     title: 'Before & After AI Renderings in EstimateAce',
-    url: 'https://youtube.com/shorts/Y0SnuD38_vg',
+    url: 'https://youtube.com/shorts/PltGbhu1ctY',
     description: 'Link a site photo to a line and generate a before-and-after rendering.',
+  },
+  {
+    title: 'Collect a Deposit on Approved Estimates in EstimateAce',
+    url: 'https://youtube.com/shorts/UdQUO_EMfwk',
+    description: 'Set a default deposit, see it on approved estimates, and let customers pay it on their approval page.',
   },
 ];
 
