@@ -57,10 +57,14 @@ const EXPECTED = [
   ['Schedule a Job from an EstimateAce Quote', 'https://youtube.com/shorts/Sg3rACDfO4A', 'Schedule a visit from an estimate and save it to the calendar.'],
   ['Before & After AI Renderings in EstimateAce', 'https://youtube.com/shorts/PltGbhu1ctY', 'Link a site photo to a line and generate a before-and-after rendering.'],
   ['Collect a Deposit on Approved Estimates in EstimateAce', 'https://youtube.com/shorts/UdQUO_EMfwk', 'Set a default deposit, see it on approved estimates, and let customers pay it on their approval page.'],
+  ['Set Up Stripe Connect to Get Paid by Card in EstimateAce', 'https://youtube.com/shorts/3obkzNHyKyQ', 'Connect Stripe so customers can pay invoices and deposits by card.'],
+  ['Accept PayPal, Venmo, Zelle & Checks in EstimateAce', 'https://youtube.com/shorts/2qmELYKWfdY', 'Add your PayPal, Venmo, Zelle, and check details to the customer payment page.'],
+  ['Set Up the EstimateAce AI Receptionist', 'https://youtube.com/shorts/itAeAxF3f50', 'Turn on the AI Receptionist to answer calls and capture new leads.'],
+  ['Add Crew Members & Set Their Access in EstimateAce', 'https://youtube.com/shorts/ibL4ox7nAok', 'Invite crew members and choose which tabs each person can see.'],
 ];
 
-test('catalog has the 14 Estimate Instruction videos in order with unique https YouTube URLs', () => {
-  assert.equal(TUTORIAL_VIDEOS.length, 14);
+test('catalog has the 18 Estimate Instruction videos in order with unique https YouTube URLs', () => {
+  assert.equal(TUTORIAL_VIDEOS.length, 18);
   assert.equal(TUTORIAL_VIDEOS.length, EXPECTED.length);
 
   const titles = new Set();
