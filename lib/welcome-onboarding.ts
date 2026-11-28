@@ -1,16 +1,34 @@
 /**
- * Auto welcome email + SMS after signup / start-trial.
- * No CRM — uses existing Resend + Twilio. Link comes from WELCOME_VIDEO_URL.
+ * Auto welcome email + SMS after a new account is created.
+ * No CRM: uses the existing Resend + Twilio helpers in lib/notifications.ts.
+ *
+ * Hook points (server-side, once per account, claimed atomically in Postgres):
+ *  - /api/billing/start-trial  (account that has a session right after signup)
+ *  - /api/billing/status       (first login after the email-confirmation click; this is
+ *                               the path real signups take because Supabase email
+ *                               confirmation is ON, so there is no session at signup)
  */
-import { sendEmailNotification, sendSmsNotification } from '@/lib/notifications';
+import { sendEmailNotification, sendSmsNotification, formatPhoneE164 } from '@/lib/notifications';
 import { claimSubscriptionMarker } from '@/lib/server-markers';
+import { reserveSendQuota } from '@/lib/rate-limit';
+import { getSmsOptIn } from '@/lib/sms-opt-in-store';
+
+/**
+ * Where the welcome email / text sends people. The public YouTube channel works on any
+ * device with no login (a new user usually opens the email or text on a phone where the
+ * app is not installed or signed in yet). The in-app Profile > Videos list needs a login.
+ */
+export const TUTORIAL_VIDEOS_URL = 'https://www.youtube.com/@EstimateAce';
+
+/** Sender + reply-to for the welcome email. */
+export const WELCOME_FROM = 'EstimateAce <admin@estimateace.com>';
+export const WELCOME_REPLY_TO = 'admin@estimateace.com';
+
+/** Only welcome accounts whose email was confirmed this recently (never blast old users). */
+export const WELCOME_MAX_CONFIRM_AGE_MS = 3 * 24 * 60 * 60 * 1000;
 
 export function getWelcomeVideoUrl(): string {
-  return (
-    process.env.WELCOME_VIDEO_URL ||
-    process.env.NEXT_PUBLIC_WELCOME_VIDEO_URL ||
-    ''
-  ).trim();
+  return TUTORIAL_VIDEOS_URL;
 }
 
 export function getWelcomeAppUrl(): string {
@@ -23,81 +41,71 @@ export function getWelcomeAppUrl(): string {
     .replace(/\/$/, '');
 }
 
-function firstName(name: string, email: string): string {
+function firstName(name: string): string {
   const n = String(name || '').trim();
-  if (n) return n.split(/\s+/)[0];
-  const local = String(email || '').split('@')[0];
-  return local || 'there';
+  return n ? n.split(/\s+/)[0] : 'there';
 }
 
-export function buildWelcomeSms(input: {
-  name?: string;
-  email?: string;
-  videoUrl: string;
-}): string {
-  const who = firstName(input.name || '', input.email || '');
-  const appUrl = getWelcomeAppUrl();
-  return (
-    `Hi ${who} — welcome to EstimateAce! ` +
-    `Watch this quick walkthrough: ${input.videoUrl} ` +
-    `Then log in at ${appUrl} to build your first estimate. ` +
-    `Reply STOP to opt out of texts.`
-  ).slice(0, 1500);
+/**
+ * Plain ASCII on purpose (one GSM-7 segment, 160 chars). Includes the STOP line.
+ */
+export function buildWelcomeSms(): string {
+  return `EstimateAce: Welcome! Watch our quick how-to videos on estimates, invoices & getting paid: ${TUTORIAL_VIDEOS_URL} Reply STOP to opt out.`;
 }
 
 export function buildWelcomeEmail(input: {
   name?: string;
-  email: string;
-  videoUrl: string;
   company?: string;
 }): { subject: string; text: string; html: string } {
-  const who = firstName(input.name || '', input.email);
+  const who = firstName(input.name || '');
   const appUrl = getWelcomeAppUrl();
-  const companyLine = input.company ? ` for ${input.company}` : '';
-  const subject = 'Welcome to EstimateAce — quick walkthrough video';
+  const company = String(input.company || '').trim().slice(0, 120);
+  const companyLine = company ? ` for ${company}` : '';
+  const subject = 'Welcome to EstimateAce: your quick tutorial videos';
   const text = [
     `Hi ${who},`,
     '',
     `Welcome to EstimateAce${companyLine}!`,
     '',
-    `Here’s a short video that walks you through the app:`,
-    input.videoUrl,
+    'Here are our quick tutorial videos on YouTube. They show you how to build estimates, send them for approval, turn them into invoices, and get paid:',
+    TUTORIAL_VIDEOS_URL,
     '',
-    `When you’re ready, log in and start your trial:`,
+    'Ready to start? Log in here:',
     appUrl,
     '',
-    `Tip: on your phone, open the app link in Safari (iPhone) or Chrome (Android) and Add to Home Screen so it feels like a regular app.`,
+    'Tip: on your phone, open the app link in Safari (iPhone) or Chrome (Android) and choose Add to Home Screen so it opens like a regular app.',
     '',
-    `Questions? Reply to this email or contact admin@estimateace.com.`,
+    'Questions? Just reply to this email.',
     '',
-    `— EstimateAce`,
+    'The EstimateAce team',
+    '',
+    'You are receiving this one-time welcome email because you created an EstimateAce account.',
   ].join('\n');
 
   const html = `
     <div style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;line-height:1.5;color:#0f172a;max-width:560px">
       <p>Hi ${escapeHtml(who)},</p>
       <p><strong>Welcome to EstimateAce${escapeHtml(companyLine)}!</strong></p>
-      <p>Here’s a short video that walks you through the app:</p>
+      <p>Here are our quick tutorial videos on YouTube. They show you how to build estimates, send them for approval, turn them into invoices, and get paid:</p>
       <p style="margin:20px 0">
-        <a href="${escapeAttr(input.videoUrl)}"
+        <a href="${escapeAttr(TUTORIAL_VIDEOS_URL)}"
            style="display:inline-block;background:#059669;color:#fff;text-decoration:none;padding:12px 18px;border-radius:10px;font-weight:700">
-          Watch the walkthrough
+          Watch the tutorial videos
         </a>
       </p>
       <p style="font-size:14px;color:#475569">Or open this link:<br/>
-        <a href="${escapeAttr(input.videoUrl)}">${escapeHtml(input.videoUrl)}</a>
+        <a href="${escapeAttr(TUTORIAL_VIDEOS_URL)}">${escapeHtml(TUTORIAL_VIDEOS_URL)}</a>
       </p>
-      <p>When you’re ready, log in and start building estimates:</p>
-      <p><a href="${escapeAttr(appUrl)}">${escapeHtml(appUrl)}</a></p>
+      <p>Ready to start? Log in here:<br/>
+        <a href="${escapeAttr(appUrl)}">${escapeHtml(appUrl)}</a>
+      </p>
       <p style="font-size:13px;color:#64748b">
-        Tip: on your phone, open the app in Safari (iPhone) or Chrome (Android) and use
+        Tip: on your phone, open the app in Safari (iPhone) or Chrome (Android) and choose
         <strong>Add to Home Screen</strong> so it opens like a regular app.
       </p>
-      <p style="font-size:13px;color:#64748b">
-        Questions? Reply to this email or contact
-        <a href="mailto:admin@estimateace.com">admin@estimateace.com</a>.
-      </p>
-      <p>— EstimateAce</p>
+      <p style="font-size:13px;color:#64748b">Questions? Just reply to this email.</p>
+      <p>The EstimateAce team</p>
+      <p style="font-size:12px;color:#94a3b8">You are receiving this one-time welcome email because you created an EstimateAce account.</p>
     </div>
   `.trim();
 
@@ -116,31 +124,28 @@ function escapeAttr(s: string): string {
   return escapeHtml(s).replace(/'/g, '&#39;');
 }
 
+export type WelcomeChannelResult = { ok: boolean; error?: string; skipped?: string };
+
 export type WelcomeSendResult = {
   attempted: boolean;
   skippedReason?: string;
-  email?: { ok: boolean; error?: string };
-  sms?: { ok: boolean; error?: string };
+  email?: WelcomeChannelResult;
+  sms?: WelcomeChannelResult;
 };
 
 /**
- * Send welcome email + SMS once. Caller should persist a "sent" flag after success.
+ * Send the welcome email (if an address is given) and SMS (only if a phone number is
+ * given AND the number has not opted out with STOP). Never throws: each channel's
+ * failure is returned, logged, and never blocks signup.
  */
 export async function sendWelcomeOnboarding(input: {
   email?: string | null;
   phone?: string | null;
   name?: string | null;
   company?: string | null;
+  /** Stable per-account key; Resend drops a second email with the same key within 24h. */
+  idempotencyKey?: string;
 }): Promise<WelcomeSendResult> {
-  const videoUrl = getWelcomeVideoUrl();
-  if (!videoUrl) {
-    return {
-      attempted: false,
-      skippedReason:
-        'WELCOME_VIDEO_URL is not set in Vercel. Add your YouTube/Loom/Vimeo (or MP4) link, then redeploy.',
-    };
-  }
-
   const email = String(input.email || '').trim();
   const phone = String(input.phone || '').trim();
   const name = String(input.name || '').trim();
@@ -153,28 +158,81 @@ export async function sendWelcomeOnboarding(input: {
   const result: WelcomeSendResult = { attempted: true };
 
   if (email && email.includes('@')) {
-    const msg = buildWelcomeEmail({ name, email, videoUrl, company });
-    result.email = await sendEmailNotification(email, msg.subject, msg.text, {
-      html: msg.html,
-    });
+    try {
+      const msg = buildWelcomeEmail({ name, company });
+      result.email = await sendEmailNotification(email, msg.subject, msg.text, {
+        html: msg.html,
+        from: WELCOME_FROM,
+        replyTo: WELCOME_REPLY_TO,
+        idempotencyKey: input.idempotencyKey,
+      });
+    } catch (e) {
+      result.email = { ok: false, error: e instanceof Error ? e.message : 'email error' };
+    }
+    if (!result.email.ok) console.warn('welcome email failed:', result.email.error);
   }
 
   if (phone) {
-    const smsBody = buildWelcomeSms({ name, email, videoUrl });
-    result.sms = await sendSmsNotification(phone, smsBody, {
-      skipOptInCheck: true, // transactional onboarding; includes STOP language
-    });
+    try {
+      const e164 = formatPhoneE164(phone);
+      if (!e164) {
+        result.sms = { ok: false, skipped: 'invalid_phone' };
+      } else {
+        // Respect STOP: skip when the number is recorded as opted out. A missing row
+        // (never texted before) is allowed, same rule as every other transactional text.
+        let optedOut = false;
+        try {
+          optedOut = Boolean((await getSmsOptIn(e164))?.optedOut);
+        } catch (e) {
+          console.warn('welcome sms opt-out check failed (continuing):', e);
+        }
+        if (optedOut) {
+          result.sms = { ok: false, skipped: 'opted_out' };
+        } else {
+          result.sms = await sendSmsNotification(e164, buildWelcomeSms());
+        }
+      }
+    } catch (e) {
+      result.sms = { ok: false, error: e instanceof Error ? e.message : 'sms error' };
+    }
+    if (result.sms && !result.sms.ok && !result.sms.skipped) {
+      console.warn('welcome sms failed:', result.sms.error);
+    }
   }
 
   return result;
 }
 
+type UserLike = {
+  id: string;
+  email?: string | null;
+  email_confirmed_at?: string | null;
+  confirmed_at?: string | null;
+  app_metadata?: Record<string, unknown> | null;
+};
+
 /**
- * Send welcome once after landing-page signup (/api/billing/start-trial only).
- * The "sent" marker is server-only (subscriptions.welcome_onboarding_sent_at) and is
- * claimed atomically BEFORE sending, so replays / parallel calls never re-send.
- * Each channel also counts against the workspace's daily send caps.
- * SETTINGS keeps a display copy (welcomeOnboardingSentAt) for the UI only.
+ * Pure check used by /api/billing/status: should this signed-in user be considered for
+ * the welcome? Crew logins never are, the email must be confirmed, and the confirmation
+ * must be recent (so deploying this never welcomes long-standing accounts).
+ */
+export function welcomeSkipReason(user: UserLike | null | undefined, now = Date.now()): string | null {
+  if (!user?.id) return 'no user';
+  if (user.app_metadata?.is_crew === true) return 'crew login';
+  const confirmedAt = user.email_confirmed_at || user.confirmed_at;
+  if (!confirmedAt) return 'email not confirmed';
+  const ms = new Date(confirmedAt).getTime();
+  if (!Number.isFinite(ms) || now - ms > WELCOME_MAX_CONFIRM_AGE_MS) return 'not a new signup';
+  return null;
+}
+
+/**
+ * Send the welcome once per account. The "sent" marker is server-only
+ * (subscriptions.welcome_onboarding_sent_at, writable only by the service role) and is
+ * claimed atomically BEFORE sending, so retries, replays, parallel calls and re-renders
+ * can never send twice. Delivery is at-most-once: if a provider fails the failure is
+ * logged and the welcome is not retried. Each channel also counts against the
+ * workspace's daily send caps.
  */
 export async function maybeSendAndPersistWelcomeOnboarding(input: {
   admin: any;
@@ -184,25 +242,6 @@ export async function maybeSendAndPersistWelcomeOnboarding(input: {
   name?: string | null;
   company?: string | null;
 }): Promise<WelcomeSendResult> {
-  const settingsId = `SETTINGS-${input.userId}`;
-
-  if (!getWelcomeVideoUrl()) {
-    return {
-      attempted: false,
-      skippedReason:
-        'WELCOME_VIDEO_URL is not set in Vercel. Add your YouTube/Loom/Vimeo (or MP4) link, then redeploy.',
-    };
-  }
-
-  const { data: settings } = await input.admin
-    .from('estimates')
-    .select('profile')
-    .eq('id', settingsId)
-    .maybeSingle();
-
-  const prev =
-    settings?.profile && typeof settings.profile === 'object' ? settings.profile : {};
-
   const claim = await claimSubscriptionMarker(input.admin, input.userId, 'welcome_onboarding_sent_at');
   if (claim === 'already') {
     return { attempted: false, skippedReason: 'Welcome already sent.' };
@@ -211,41 +250,16 @@ export async function maybeSendAndPersistWelcomeOnboarding(input: {
     return { attempted: false, skippedReason: 'Welcome marker unavailable; not sending.' };
   }
 
-  let email = String(input.email || (prev as any).email || '').trim();
-  let phone = String(input.phone || (prev as any).phone || '').trim();
-  const { reserveSendQuota } = await import('@/lib/rate-limit');
+  let email = String(input.email || '').trim();
+  let phone = String(input.phone || '').trim();
   if (email && (await reserveSendQuota(input.userId, 'email', 1))) email = '';
   if (phone && (await reserveSendQuota(input.userId, 'sms', 1))) phone = '';
 
-  const result = await sendWelcomeOnboarding({
+  return sendWelcomeOnboarding({
     email,
     phone,
-    name: input.name || (prev as any).name || '',
-    company: input.company || (prev as any).company || '',
+    name: input.name,
+    company: input.company,
+    idempotencyKey: `welcome:${input.userId}`,
   });
-
-  const emailed = result.email?.ok === true;
-  const texted = result.sms?.ok === true;
-  const sentAt = new Date().toISOString();
-  const profile = {
-    ...prev,
-    email: input.email || (prev as any).email || '',
-    phone: input.phone || (prev as any).phone || '',
-    name: input.name || (prev as any).name || '',
-    company: input.company || (prev as any).company || '',
-    welcomeOnboardingSentAt: sentAt,
-    welcomeOnboardingChannels: { email: emailed, sms: texted },
-  };
-
-  await input.admin.from('estimates').upsert({
-    id: settingsId,
-    user_id: input.userId,
-    jobName: '__settings__',
-    documentType: 'settings',
-    items: [],
-    profile,
-    updated_at: sentAt,
-  });
-
-  return result;
 }

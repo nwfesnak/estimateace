@@ -209,7 +209,8 @@ export async function POST(request: NextRequest) {
       updated_at: new Date().toISOString(),
     });
 
-    // Auto welcome email + SMS with walkthrough video (no CRM). Once per account.
+    // Auto welcome email + SMS with the tutorial-videos link (no CRM). Once per account
+    // (shared atomic marker with /api/billing/status).
     let welcomeOnboarding: unknown = null;
     if (firstCreation) try {
       const { maybeSendAndPersistWelcomeOnboarding } = await import('@/lib/welcome-onboarding');

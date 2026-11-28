@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { after, NextRequest, NextResponse } from 'next/server';
 import {
   cardFreeOffer,
   cardTrialDaysForPromo,
@@ -19,7 +19,8 @@ import { isEmailConfirmed } from '@/lib/send-guard';
 import { getUserFromRequest } from '@/lib/supabase/auth-user';
 import { getSupabaseAdmin } from '@/lib/supabase/admin';
 import { purgeIfAccountClosed } from '@/lib/account-purge';
-import { seedSettingsFromSignupMetadata } from '@/lib/signup-profile';
+import { seedSettingsFromSignupMetadata, signupFieldsFromMetadata } from '@/lib/signup-profile';
+import { maybeSendAndPersistWelcomeOnboarding, welcomeSkipReason } from '@/lib/welcome-onboarding';
 
 function rowToSnapshot(row: any): BillingSnapshot {
   if (!row) return { ...DEFAULT_BILLING_SNAPSHOT };
@@ -121,7 +122,32 @@ export async function GET(request: NextRequest) {
           });
         }
 
-        // Welcome email/SMS is ONLY sent from /api/billing/start-trial (landing-page signup).
+        // Welcome email/SMS: sent once per account (atomic server-side marker) from here and
+        // from /api/billing/start-trial. Supabase email confirmation is ON, so there is no
+        // session at signup and start-trial never runs; this is the first server call after
+        // the user clicks the confirmation link. Runs after the response (never slows or
+        // breaks billing status), only for recently confirmed non-crew accounts, and skips
+        // the extra DB write once the marker is set.
+        const welcomeAlreadySent = Boolean((data as { welcome_onboarding_sent_at?: string | null } | null)?.welcome_onboarding_sent_at);
+        if (!welcomeAlreadySent && !welcomeSkipReason(user)) {
+          const signup = signupFieldsFromMetadata(user);
+          const userId = user.id;
+          const email = user.email || '';
+          after(async () => {
+            try {
+              await maybeSendAndPersistWelcomeOnboarding({
+                admin,
+                userId,
+                email,
+                phone: signup.phone,
+                name: signup.name,
+                company: signup.company,
+              });
+            } catch (welcomeErr) {
+              console.warn('billing/status welcome onboarding:', welcomeErr);
+            }
+          });
+        }
         // Owner alert: start-trial covers instant signup. Email-confirm accounts have no
         // session yet, so the first billing poll (new subscription row, recent user) alerts once.
         if (!data && (user.app_metadata as { is_crew?: boolean } | null)?.is_crew !== true) {

@@ -1,0 +1,285 @@
+// Run: npm run test:welcome — signup welcome email + SMS. Providers are mocked; nothing is sent.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { createRequire } from 'node:module';
+import ts from 'typescript';
+
+const require = createRequire(import.meta.url);
+const root = process.cwd();
+
+function loadTsModule(relPath, mocks = {}) {
+  const full = path.join(root, relPath);
+  const src = fs.readFileSync(full, 'utf8');
+  const transpiled = ts.transpileModule(src, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+  }).outputText;
+  const mod = { exports: {} };
+  const localRequire = (spec) => {
+    if (spec in mocks) return mocks[spec];
+    if (spec.startsWith('@/')) {
+      const target = spec.slice(2);
+      for (const c of [path.join(root, target + '.ts'), path.join(root, target, 'index.ts')]) {
+        if (fs.existsSync(c)) return loadTsModule(path.relative(root, c), mocks);
+      }
+    }
+    return require(spec);
+  };
+  new Function('require', 'module', 'exports', transpiled)(localRequire, mod, mod.exports);
+  return mod.exports;
+}
+
+/** Build the module under test with fresh mocks. */
+function setup({ optIn = null, smsOk = true, emailOk = true, denyQuota = {} } = {}) {
+  const calls = { email: [], sms: [], optInChecks: [], quota: [] };
+  const mocks = {
+    '@/lib/notifications': {
+      formatPhoneE164: (p) => {
+        const d = String(p).replace(/\D/g, '');
+        if (d.length === 10) return `+1${d}`;
+        if (d.length === 11 && d.startsWith('1')) return `+${d}`;
+        return null;
+      },
+      sendEmailNotification: async (to, subject, text, opts) => {
+        calls.email.push({ to, subject, text, opts });
+        return emailOk ? { ok: true, id: 'e1' } : { ok: false, error: 'resend down' };
+      },
+      sendSmsNotification: async (phone, body, opts) => {
+        calls.sms.push({ phone, body, opts });
+        return smsOk ? { ok: true, sid: 'SM1' } : { ok: false, error: 'twilio down' };
+      },
+    },
+    '@/lib/sms-opt-in-store': {
+      getSmsOptIn: async (p) => {
+        calls.optInChecks.push(p);
+        return optIn;
+      },
+    },
+    '@/lib/rate-limit': {
+      reserveSendQuota: async (id, kind, n) => {
+        calls.quota.push({ id, kind, n });
+        return denyQuota[kind] ? { denied: true } : null;
+      },
+    },
+  };
+  return { W: loadTsModule('lib/welcome-onboarding.ts', mocks), calls, mocks };
+}
+
+/** Fake Supabase admin that supports the atomic claim used by claimSubscriptionMarker. */
+function fakeAdmin({ rowExists = true, sentAt = null } = {}) {
+  const state = { sentAt };
+  const admin = {
+    from(table) {
+      assert.equal(table, 'subscriptions');
+      return {
+        update(patch) {
+          return {
+            eq: () => ({
+              is: () => ({
+                select: async () => {
+                  if (!rowExists) return { data: [], error: null };
+                  if (state.sentAt) return { data: [], error: null };
+                  state.sentAt = Object.values(patch)[0];
+                  return { data: [{ user_id: 'u1' }], error: null };
+                },
+              }),
+            }),
+          };
+        },
+        select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: rowExists ? { user_id: 'u1' } : null, error: null }) }) }),
+      };
+    },
+  };
+  return { admin, state };
+}
+
+const { W: W0 } = setup();
+
+test('link target is the public YouTube channel', () => {
+  assert.equal(W0.TUTORIAL_VIDEOS_URL, 'https://www.youtube.com/@EstimateAce');
+  assert.equal(W0.getWelcomeVideoUrl(), W0.TUTORIAL_VIDEOS_URL);
+});
+
+test('SMS copy: link, description, STOP, ASCII, <= 160 chars, no street address', () => {
+  const sms = W0.buildWelcomeSms();
+  assert.ok(sms.includes('https://www.youtube.com/@EstimateAce'));
+  assert.match(sms, /how-to videos/i);
+  assert.match(sms, /Reply STOP to opt out/);
+  assert.ok(sms.length <= 160, `length ${sms.length}`);
+  assert.match(sms, /^[\x20-\x7e]+$/, 'GSM-7 / ASCII only so it stays one segment');
+});
+
+test('email copy: subject, plain text, html, link, from/reply-to, no address', () => {
+  const m = W0.buildWelcomeEmail({ name: 'Pat Smith', company: 'Pat <b>Roofing</b>' });
+  assert.equal(m.subject, 'Welcome to EstimateAce: your quick tutorial videos');
+  assert.match(m.text, /^Hi Pat,/);
+  assert.ok(m.text.includes('https://www.youtube.com/@EstimateAce'));
+  assert.match(m.text, /build estimates, send them for approval, turn them into invoices, and get paid/);
+  assert.ok(m.html.includes('href="https://www.youtube.com/@EstimateAce"'));
+  // company name is HTML-escaped
+  assert.ok(!m.html.includes('<b>Roofing</b>'));
+  assert.ok(m.html.includes('Pat &lt;b&gt;Roofing&lt;/b&gt;'));
+  assert.equal(W0.WELCOME_FROM, 'EstimateAce <admin@estimateace.com>');
+  assert.equal(W0.WELCOME_REPLY_TO, 'admin@estimateace.com');
+  assert.doesNotMatch(m.text + m.html, /\b\d{1,5}\s+\w+\s+(St|Street|Ave|Avenue|Rd|Road|Blvd|Dr|Lane|Ln)\b/i);
+  // no name falls back to "there", never the email local part
+  assert.match(W0.buildWelcomeEmail({}).text, /^Hi there,/);
+});
+
+test('phone + email: both sent; email uses admin@ from / reply-to / idempotency key; SMS to E.164', async () => {
+  const { W, calls } = setup();
+  const r = await W.sendWelcomeOnboarding({
+    email: 'pat@example.com',
+    phone: '(704) 555-0123',
+    name: 'Pat',
+    idempotencyKey: 'welcome:u1',
+  });
+  assert.equal(r.email.ok, true);
+  assert.equal(r.sms.ok, true);
+  assert.equal(calls.email.length, 1);
+  assert.equal(calls.email[0].to, 'pat@example.com');
+  assert.equal(calls.email[0].opts.from, 'EstimateAce <admin@estimateace.com>');
+  assert.equal(calls.email[0].opts.replyTo, 'admin@estimateace.com');
+  assert.equal(calls.email[0].opts.idempotencyKey, 'welcome:u1');
+  assert.ok(calls.email[0].opts.html.includes('youtube.com/@EstimateAce'));
+  assert.equal(calls.sms.length, 1);
+  assert.equal(calls.sms[0].phone, '+17045550123');
+  assert.equal(calls.sms[0].body, W.buildWelcomeSms());
+  // the opt-out check is NOT bypassed
+  assert.notEqual(calls.sms[0].opts?.skipOptInCheck, true);
+  assert.deepEqual(calls.optInChecks, ['+17045550123']);
+});
+
+test('no phone: email only, no SMS and no consent lookup', async () => {
+  const { W, calls } = setup();
+  for (const phone of ['', '   ', null, undefined]) {
+    const r = await W.sendWelcomeOnboarding({ email: 'pat@example.com', phone });
+    assert.equal(r.email.ok, true);
+    assert.equal(r.sms, undefined);
+  }
+  assert.equal(calls.sms.length, 0);
+  assert.equal(calls.optInChecks.length, 0);
+});
+
+test('opted-out number (STOP): email still sent, SMS skipped', async () => {
+  const { W, calls } = setup({ optIn: { optedIn: false, pendingConfirm: false, optedOut: true } });
+  const r = await W.sendWelcomeOnboarding({ email: 'pat@example.com', phone: '7045550123' });
+  assert.equal(r.email.ok, true);
+  assert.deepEqual(r.sms, { ok: false, skipped: 'opted_out' });
+  assert.equal(calls.sms.length, 0);
+});
+
+test('pending double-opt-in (not STOP) and unknown numbers are allowed', async () => {
+  for (const optIn of [{ optedIn: false, pendingConfirm: true, optedOut: false }, { optedIn: true, pendingConfirm: false, optedOut: false }, null]) {
+    const { W, calls } = setup({ optIn });
+    const r = await W.sendWelcomeOnboarding({ email: 'pat@example.com', phone: '7045550123' });
+    assert.equal(r.sms.ok, true);
+    assert.equal(calls.sms.length, 1);
+  }
+});
+
+test('invalid phone: skipped, nothing sent to Twilio', async () => {
+  const { W, calls } = setup();
+  const r = await W.sendWelcomeOnboarding({ email: 'pat@example.com', phone: '12345' });
+  assert.equal(r.sms.skipped, 'invalid_phone');
+  assert.equal(calls.sms.length, 0);
+});
+
+test('provider failures are returned, never thrown (signup not broken)', async () => {
+  const { W } = setup({ smsOk: false, emailOk: false });
+  const r = await W.sendWelcomeOnboarding({ email: 'pat@example.com', phone: '7045550123' });
+  assert.equal(r.email.ok, false);
+  assert.equal(r.sms.ok, false);
+
+  const { W: W2 } = setup();
+  // a throwing provider is caught too
+  const mocks = {
+    '@/lib/notifications': {
+      formatPhoneE164: () => '+17045550123',
+      sendEmailNotification: async () => { throw new Error('boom'); },
+      sendSmsNotification: async () => { throw new Error('boom2'); },
+    },
+    '@/lib/sms-opt-in-store': { getSmsOptIn: async () => { throw new Error('db down'); } },
+    '@/lib/rate-limit': { reserveSendQuota: async () => null },
+  };
+  const W3 = loadTsModule('lib/welcome-onboarding.ts', mocks);
+  const r3 = await W3.sendWelcomeOnboarding({ email: 'a@b.co', phone: '7045550123' });
+  assert.equal(r3.email.ok, false);
+  assert.equal(r3.sms.ok, false);
+  assert.ok(W2);
+});
+
+test('nothing to send when neither email nor phone', async () => {
+  const { W, calls } = setup();
+  const r = await W.sendWelcomeOnboarding({});
+  assert.equal(r.attempted, false);
+  assert.equal(calls.email.length + calls.sms.length, 0);
+});
+
+test('idempotency: the second, third and parallel calls never send again', async () => {
+  const { W, calls } = setup();
+  const { admin, state } = fakeAdmin();
+  const input = { admin, userId: 'u1', email: 'pat@example.com', phone: '7045550123', name: 'Pat' };
+  const first = await W.maybeSendAndPersistWelcomeOnboarding(input);
+  assert.equal(first.attempted, true);
+  assert.ok(state.sentAt);
+  const second = await W.maybeSendAndPersistWelcomeOnboarding(input);
+  assert.equal(second.attempted, false);
+  assert.match(second.skippedReason, /already sent/i);
+  await Promise.all([1, 2, 3].map(() => W.maybeSendAndPersistWelcomeOnboarding(input)));
+  assert.equal(calls.email.length, 1);
+  assert.equal(calls.sms.length, 1);
+  assert.equal(calls.email[0].opts.idempotencyKey, 'welcome:u1');
+});
+
+test('idempotency: already-claimed marker blocks sending entirely', async () => {
+  const { W, calls } = setup();
+  const { admin } = fakeAdmin({ sentAt: '2026-11-01T00:00:00Z' });
+  const r = await W.maybeSendAndPersistWelcomeOnboarding({ admin, userId: 'u1', email: 'a@b.co', phone: '7045550123' });
+  assert.equal(r.attempted, false);
+  assert.equal(calls.email.length + calls.sms.length, 0);
+});
+
+test('fails closed (sends nothing) when the subscription row / marker is unavailable', async () => {
+  const { W, calls } = setup();
+  const { admin } = fakeAdmin({ rowExists: false });
+  const r = await W.maybeSendAndPersistWelcomeOnboarding({ admin, userId: 'u1', email: 'a@b.co', phone: '7045550123' });
+  assert.equal(r.attempted, false);
+  assert.equal(calls.email.length + calls.sms.length, 0);
+});
+
+test('daily send caps are respected per channel', async () => {
+  const { W, calls } = setup({ denyQuota: { sms: true } });
+  const { admin } = fakeAdmin();
+  const r = await W.maybeSendAndPersistWelcomeOnboarding({ admin, userId: 'u1', email: 'a@b.co', phone: '7045550123' });
+  assert.equal(r.email.ok, true);
+  assert.equal(r.sms, undefined);
+  assert.equal(calls.sms.length, 0);
+});
+
+test('eligibility: only recently confirmed, non-crew users', () => {
+  const now = new Date('2026-12-01T12:00:00Z').getTime();
+  const h = (n) => new Date(now - n * 3600_000).toISOString();
+  const skip = W0.welcomeSkipReason;
+  assert.equal(skip({ id: 'u1', email_confirmed_at: h(1) }, now), null);
+  assert.equal(skip({ id: 'u1', confirmed_at: h(48) }, now), null);
+  assert.equal(skip({ id: 'u1' }, now), 'email not confirmed');
+  assert.equal(skip({ id: 'u1', email_confirmed_at: h(24 * 10) }, now), 'not a new signup');
+  assert.equal(skip({ id: 'u1', email_confirmed_at: h(1), app_metadata: { is_crew: true } }, now), 'crew login');
+  assert.equal(skip(null, now), 'no user');
+});
+
+test('wiring: hooks in billing/status (after(), fire-and-forget) and start-trial; no Profile Videos files touched', () => {
+  const status = fs.readFileSync(path.join(root, 'app/api/billing/status/route.ts'), 'utf8');
+  const trial = fs.readFileSync(path.join(root, 'app/api/billing/start-trial/route.ts'), 'utf8');
+  assert.match(status, /maybeSendAndPersistWelcomeOnboarding/);
+  assert.match(status, /welcomeSkipReason\(user\)/);
+  assert.match(status, /after\(async \(\) =>/);
+  assert.match(status, /welcome_onboarding_sent_at/);
+  assert.match(trial, /maybeSendAndPersistWelcomeOnboarding/);
+  assert.match(trial, /catch \(welcomeErr\)/);
+  const src = fs.readFileSync(path.join(root, 'lib/welcome-onboarding.ts'), 'utf8');
+  assert.doesNotMatch(src, /skipOptInCheck/);
+  assert.doesNotMatch(src, /process\.env\.WELCOME_VIDEO_URL/);
+});
