@@ -1,64 +1,41 @@
 # Auto welcome email + text on signup (no CRM)
 
-When someone finishes **Start free trial** on `/trial`, EstimateAce can automatically send:
+Every new EstimateAce account automatically gets, once:
 
-1. **Email** (Resend) with your walkthrough video link  
-2. **SMS** (Twilio) with the same link  
+1. **Email** (Resend) from `EstimateAce <admin@estimateace.com>`, reply-to `admin@estimateace.com`
+2. **SMS** (Twilio, existing platform number / Messaging Service), only if a phone number was entered at signup and the number has not opted out with STOP
 
-No CRM. Uses the email/phone they enter at signup.
+Both link to the public tutorial videos channel: <https://www.youtube.com/@EstimateAce>
+(no login needed, works on any phone). No env var is required; the link is the
+`TUTORIAL_VIDEOS_URL` constant in `lib/welcome-onboarding.ts`.
 
----
+## Where it runs (server-side, covers every signup path)
 
-## 1) Put your video somewhere shareable
+| Path | Hook |
+|------|------|
+| `/trial` signup, email confirmation ON (production today): no session at signup | `GET /api/billing/status`, first call after the user confirms their email (recently confirmed, non-crew accounts only; runs in `after()` so it never slows or breaks the response) |
+| Signup that returns a session immediately | `POST /api/billing/start-trial` |
 
-Upload to **YouTube (Unlisted)**, **Loom**, or **Vimeo**, then copy the share URL.
+Crew logins, unconfirmed emails and accounts confirmed more than 3 days ago are never welcomed.
 
-Example:
-```
-https://www.youtube.com/watch?v=xxxxxxxxxxx
-```
+## Sent only once
 
----
+`subscriptions.welcome_onboarding_sent_at` (server-only column, added by
+`supabase/security-hardening-2026-11b.sql`, already present in production) is claimed
+atomically (`UPDATE ... WHERE welcome_onboarding_sent_at IS NULL`) **before** sending, so
+retries, replays, parallel requests and re-renders never send twice. Resend also gets an
+`Idempotency-Key` (`welcome:<user id>`). Delivery is at-most-once: a provider failure is
+logged (`welcome email failed` / `welcome sms failed`) and not retried. Failures never
+affect signup or login.
 
-## 2) Vercel env (Production)
+## SMS consent
 
-| Name | Value |
-|------|--------|
-| `WELCOME_VIDEO_URL` | your video share link |
-| `RESEND_API_KEY` | already used for app emails |
-| `NOTIFICATION_FROM_EMAIL` | e.g. `EstimateAce <notifications@estimateace.com>` |
-| `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` / phone or Messaging Service | already used for SMS |
+The `/trial` form only has a phone field; it does **not** capture SMS consent. The text is
+a one-time transactional welcome that includes "Reply STOP to opt out", it is skipped when
+`sms_opt_ins` shows the number opted out, and it counts against the per-account daily send
+caps. If you want explicit consent, add a disclosure/checkbox next to the phone field and
+gate the SMS on it.
 
-Redeploy after saving `WELCOME_VIDEO_URL`.
+## Test
 
-If `WELCOME_VIDEO_URL` is missing, signup still works — welcome email/SMS are skipped (logged on server).
-
----
-
-## 3) What the user gets
-
-**SMS (short):**  
-Hi {name} — welcome to EstimateAce! Watch this quick walkthrough: {link} Then log in at app.estimateace.com … Reply STOP to opt out.
-
-**Email:**  
-Welcome + “Watch the walkthrough” button + app login link + Add to Home Screen tip.
-
----
-
-## 4) Sent only once — only on landing-page signup
-
-Sent **only** from `/api/billing/start-trial` (trial / 2mo / 6mo landing signups).
-
-**Not** sent on normal login or billing status checks.
-
-Stored on their settings profile as `welcomeOnboardingSentAt` (preserved across company profile saves).
-
----
-
-## 5) Test
-
-1. Set `WELCOME_VIDEO_URL` → redeploy  
-2. Sign up a **new** test account on `/trial` with a real email + phone you control  
-3. Confirm email + text arrive with the video link  
-
-Already-tested accounts that already have `welcomeOnboardingSentAt` will not get another send.
+Unit tests: `npm run test:welcome` (providers are mocked; nothing is sent).
