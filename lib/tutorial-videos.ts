@@ -81,6 +81,26 @@ export const TUTORIAL_VIDEOS: TutorialVideo[] = [
     url: 'https://youtube.com/shorts/UdQUO_EMfwk',
     description: 'Set a default deposit, see it on approved estimates, and let customers pay it on their approval page.',
   },
+  {
+    title: 'Set Up Stripe Connect to Get Paid by Card in EstimateAce',
+    url: 'https://youtube.com/shorts/3obkzNHyKyQ',
+    description: 'Connect Stripe so customers can pay invoices and deposits by card.',
+  },
+  {
+    title: 'Accept PayPal, Venmo, Zelle & Checks in EstimateAce',
+    url: 'https://youtube.com/shorts/2qmELYKWfdY',
+    description: 'Add your PayPal, Venmo, Zelle, and check details to the customer payment page.',
+  },
+  {
+    title: 'Set Up the EstimateAce AI Receptionist',
+    url: 'https://youtube.com/shorts/itAeAxF3f50',
+    description: 'Turn on the AI Receptionist to answer calls and capture new leads.',
+  },
+  {
+    title: 'Add Crew Members & Set Their Access in EstimateAce',
+    url: 'https://youtube.com/shorts/ibL4ox7nAok',
+    description: 'Invite crew members and choose which tabs each person can see.',
+  },
 ];
 
 /** Host + path key used to de-dupe catalog URLs against admin-added links. */
