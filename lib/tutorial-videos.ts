@@ -76,6 +76,11 @@ export const TUTORIAL_VIDEOS: TutorialVideo[] = [
     url: 'https://youtube.com/shorts/Y0SnuD38_vg',
     description: 'Link a site photo to a line and generate a before-and-after rendering.',
   },
+  {
+    title: 'Collect a Deposit on Approved Estimates in EstimateAce',
+    url: 'https://youtube.com/shorts/UdQUO_EMfwk',
+    description: 'Set a default deposit, see it on approved estimates, and let customers pay it on their approval page.',
+  },
 ];
 
 /** Host + path key used to de-dupe catalog URLs against admin-added links. */

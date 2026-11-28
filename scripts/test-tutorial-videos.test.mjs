@@ -56,10 +56,11 @@ const EXPECTED = [
   ['Convert an Estimate to an Invoice & Get Paid', 'https://youtube.com/shorts/-l6NTpYyLcs', 'Turn an approved estimate into an invoice with a payment page.'],
   ['Schedule a Job from an EstimateAce Quote', 'https://youtube.com/shorts/Sg3rACDfO4A', 'Schedule a visit from an estimate and save it to the calendar.'],
   ['Before & After AI Renderings in EstimateAce', 'https://youtube.com/shorts/Y0SnuD38_vg', 'Link a site photo to a line and generate a before-and-after rendering.'],
+  ['Collect a Deposit on Approved Estimates in EstimateAce', 'https://youtube.com/shorts/UdQUO_EMfwk', 'Set a default deposit, see it on approved estimates, and let customers pay it on their approval page.'],
 ];
 
-test('catalog has the 13 Estimate Instruction videos in order with unique https YouTube URLs', () => {
-  assert.equal(TUTORIAL_VIDEOS.length, 13);
+test('catalog has the 14 Estimate Instruction videos in order with unique https YouTube URLs', () => {
+  assert.equal(TUTORIAL_VIDEOS.length, 14);
   assert.equal(TUTORIAL_VIDEOS.length, EXPECTED.length);
 
   const titles = new Set();
@@ -92,6 +93,10 @@ test('catalog has the 13 Estimate Instruction videos in order with unique https 
 test('recurring-payments video is omitted until it has a URL', () => {
   assert.equal(
     TUTORIAL_VIDEOS.some((video) => /recurring payments/i.test(video.title)),
+    false
+  );
+  assert.equal(
+    TUTORIAL_VIDEOS.some((video) => video.title === 'Set Up Recurring Payments in EstimateAce'),
     false
   );
 });
