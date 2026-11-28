@@ -1,19 +1,85 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type MouseEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { openExternalUrl } from '@/lib/native-app';
+import { isNativeApp, openExternalUrl } from '@/lib/native-app';
 import { fetchWithSession } from '@/lib/session-auth';
-import type { PlatformTutorial } from '@/lib/platform-tutorials';
+import { tutorialThumbnailUrl, type PlatformTutorial } from '@/lib/platform-tutorials';
+import { TUTORIAL_VIDEOS, tutorialVideoUrlKey, type TutorialVideo } from '@/lib/tutorial-videos';
 
 type VideoTutorialsPanelProps = {
   onMessage?: (msg: string) => void;
 };
 
 const emptyDraft = { title: '', description: '', url: '' };
+
+/** Web: target=_blank. Native app: YouTube/system browser, WebView stays put. */
+function openTutorialAnchor(event: MouseEvent<HTMLAnchorElement>, url: string) {
+  if (event.defaultPrevented) return;
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  if (!isNativeApp()) return;
+  event.preventDefault();
+  void openExternalUrl(url);
+}
+
+function BuiltinTutorialCard({ video }: { video: TutorialVideo }) {
+  const thumbnailUrl = tutorialThumbnailUrl(video.url);
+  return (
+    <div
+      className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-sm"
+      data-testid="tutorial-card-builtin"
+    >
+      {thumbnailUrl ? (
+        // External YouTube thumbs; next/image is not required for this catalog.
+        // eslint-disable-next-line @next/next/no-img-element
+        <a
+          href={video.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(event) => openTutorialAnchor(event, video.url)}
+          tabIndex={-1}
+          aria-hidden="true"
+        >
+          <img
+            src={thumbnailUrl}
+            alt=""
+            className="w-full aspect-video object-cover bg-slate-200"
+          />
+        </a>
+      ) : null}
+      <div className="p-4">
+        <h4 className="font-semibold text-[#1e293b] break-words">
+          <a
+            href={video.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(event) => openTutorialAnchor(event, video.url)}
+            className="text-inherit hover:text-emerald-700 hover:underline underline-offset-2"
+          >
+            {video.title}
+          </a>
+        </h4>
+        {video.description ? (
+          <p className="text-sm text-gray-600 mt-1 whitespace-pre-wrap break-words">
+            {video.description}
+          </p>
+        ) : null}
+        <a
+          href={video.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(event) => openTutorialAnchor(event, video.url)}
+          className="text-[11px] text-emerald-700 mt-2 font-medium inline-block hover:underline"
+        >
+          Open video ↗
+        </a>
+      </div>
+    </div>
+  );
+}
 
 export function VideoTutorialsPanel({ onMessage }: VideoTutorialsPanelProps) {
   const [videos, setVideos] = useState<PlatformTutorial[]>([]);
@@ -201,7 +267,12 @@ export function VideoTutorialsPanel({ onMessage }: VideoTutorialsPanelProps) {
   };
 
   const linkVideos = videos.filter((v) => v.kind !== 'file' || !v.storagePath || v.url);
+  const builtinKeys = new Set(TUTORIAL_VIDEOS.map((video) => tutorialVideoUrlKey(video.url)));
+  const extraVideos = linkVideos.filter((video) => !builtinKeys.has(tutorialVideoUrlKey(video.url)));
+  const extraLinkCount = extraVideos.filter((video) => video.kind !== 'file').length;
   const busy = loading || saving;
+  const showBuiltin = TUTORIAL_VIDEOS.length > 0;
+  const showEmpty = !loading && !showBuiltin && videos.length === 0;
 
   return (
     <Card className="mb-8" data-testid="video-tutorials-panel">
@@ -283,11 +354,15 @@ export function VideoTutorialsPanel({ onMessage }: VideoTutorialsPanelProps) {
           </p>
         )}
 
-        <div className="space-y-4">
-          {loading && videos.length === 0 && (
+        <div className="space-y-4" data-testid="tutorial-video-list">
+          {showBuiltin &&
+            TUTORIAL_VIDEOS.map((video) => (
+              <BuiltinTutorialCard key={video.url} video={video} />
+            ))}
+          {loading && !showBuiltin && videos.length === 0 && (
             <p className="text-sm text-gray-500 text-center py-8">Loading tutorials…</p>
           )}
-          {!loading && videos.length === 0 && (
+          {showEmpty && (
             <div
               className="border border-dashed rounded-lg p-8 text-center text-sm text-gray-500 bg-gray-50"
               data-testid="tutorials-empty-state"
@@ -300,7 +375,7 @@ export function VideoTutorialsPanel({ onMessage }: VideoTutorialsPanelProps) {
               </p>
             </div>
           )}
-          {linkVideos.map((vid, index) => (
+          {extraVideos.map((vid, index) => (
             <div
               key={vid.id}
               className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-sm"
@@ -344,44 +419,86 @@ export function VideoTutorialsPanel({ onMessage }: VideoTutorialsPanelProps) {
                 </div>
               ) : (
                 <>
-                  <button
-                    type="button"
-                    className="w-full text-left"
-                    onClick={() => openTutorial(vid)}
-                    data-testid={`tutorial-open-${vid.id}`}
-                  >
-                    {vid.thumbnailUrl ? (
-                      // External YouTube/Vimeo thumbs; next/image is not required for this catalog.
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={vid.thumbnailUrl}
-                        alt=""
-                        className="w-full aspect-video object-cover bg-slate-200"
-                      />
-                    ) : vid.kind === 'file' && vid.url ? (
-                      <video
-                        controls
-                        playsInline
-                        preload="metadata"
-                        className="w-full max-h-[70vh] bg-black"
-                        src={vid.url}
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        Your browser does not support video playback.
-                      </video>
-                    ) : null}
-                    <div className="p-4">
-                      <h4 className="font-semibold text-[#1e293b] break-words">{vid.title}</h4>
-                      {vid.description ? (
-                        <p className="text-sm text-gray-600 mt-1 whitespace-pre-wrap break-words">
-                          {vid.description}
-                        </p>
+                  {vid.kind === 'file' ? (
+                    <button
+                      type="button"
+                      className="w-full text-left"
+                      onClick={() => openTutorial(vid)}
+                      data-testid={`tutorial-open-${vid.id}`}
+                    >
+                      {vid.url ? (
+                        <video
+                          controls
+                          playsInline
+                          preload="metadata"
+                          className="w-full max-h-[70vh] bg-black"
+                          src={vid.url}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          Your browser does not support video playback.
+                        </video>
                       ) : null}
-                      <p className="text-[11px] text-emerald-700 mt-2 font-medium">
-                        Open video ↗
-                      </p>
+                      <div className="p-4">
+                        <h4 className="font-semibold text-[#1e293b] break-words">{vid.title}</h4>
+                        {vid.description ? (
+                          <p className="text-sm text-gray-600 mt-1 whitespace-pre-wrap break-words">
+                            {vid.description}
+                          </p>
+                        ) : null}
+                        <p className="text-[11px] text-emerald-700 mt-2 font-medium">
+                          Open video ↗
+                        </p>
+                      </div>
+                    </button>
+                  ) : (
+                    <div data-testid={`tutorial-open-${vid.id}`}>
+                      {vid.thumbnailUrl ? (
+                        // External YouTube/Vimeo thumbs; next/image is not required for this catalog.
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <a
+                          href={vid.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(event) => openTutorialAnchor(event, vid.url)}
+                          tabIndex={-1}
+                          aria-hidden="true"
+                        >
+                          <img
+                            src={vid.thumbnailUrl}
+                            alt=""
+                            className="w-full aspect-video object-cover bg-slate-200"
+                          />
+                        </a>
+                      ) : null}
+                      <div className="p-4">
+                        <h4 className="font-semibold text-[#1e293b] break-words">
+                          <a
+                            href={vid.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(event) => openTutorialAnchor(event, vid.url)}
+                            className="text-inherit hover:text-emerald-700 hover:underline underline-offset-2"
+                          >
+                            {vid.title}
+                          </a>
+                        </h4>
+                        {vid.description ? (
+                          <p className="text-sm text-gray-600 mt-1 whitespace-pre-wrap break-words">
+                            {vid.description}
+                          </p>
+                        ) : null}
+                        <a
+                          href={vid.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(event) => openTutorialAnchor(event, vid.url)}
+                          className="text-[11px] text-emerald-700 mt-2 font-medium inline-block hover:underline"
+                        >
+                          Open video ↗
+                        </a>
+                      </div>
                     </div>
-                  </button>
+                  )}
                   {canManage && (
                     <div className="flex flex-col min-[400px]:flex-row gap-2 p-3 border-t bg-slate-50">
                       {vid.kind === 'link' && (
@@ -399,7 +516,7 @@ export function VideoTutorialsPanel({ onMessage }: VideoTutorialsPanelProps) {
                             type="button"
                             variant="outline"
                             className="min-h-11 flex-1"
-                            disabled={busy || index >= videos.filter((v) => v.kind !== 'file').length - 1}
+                            disabled={busy || index >= extraLinkCount - 1}
                             onClick={() => void move(vid.id, 1)}
                           >
                             Move down
