@@ -217,6 +217,10 @@ export async function sendSmsNotification(
   sid?: string;
   status?: string;
   to?: string;
+  /** Twilio error code when Twilio rejected or failed the send. */
+  errorCode?: number;
+  /** True when the number is opted out (skipped before Twilio, or Twilio answered 21610). */
+  optedOut?: boolean;
 }> {
   const twilioSid = process.env.TWILIO_ACCOUNT_SID;
   const twilioToken = process.env.TWILIO_AUTH_TOKEN;
@@ -250,17 +254,13 @@ export async function sendSmsNotification(
     return { ok: false, error: 'Text messaging is temporarily paused. Please try again later.', to };
   }
 
-  // Respect STOP except for OTP, HELP/STOP replies, and double-opt-in prompts.
-  // Missing row (null) = legacy / not tracked yet — allow transactional send.
+  // Respect STOP: skip opted-out numbers before calling Twilio. skipOptInCheck is only for sends the
+  // recipient just asked for (login code, double-opt-in prompt); Twilio still enforces STOP there and
+  // a 21610 answer is recorded below. Missing row (null) = legacy / not tracked yet, so allow.
+  const smsOptOut = await import('@/lib/sms-opt-out');
   if (!options?.skipOptInCheck) {
-    try {
-      const { getSmsOptIn } = await import('@/lib/sms-opt-in-store');
-      const consent = await getSmsOptIn(to);
-      if (consent?.optedOut) {
-        return { ok: false, error: 'Recipient opted out of SMS (STOP).', to };
-      }
-    } catch (e) {
-      console.warn('SMS opt-in check failed (continuing):', e);
+    if (await smsOptOut.isSmsNumberOptedOut(to)) {
+      return { ok: false, error: smsOptOut.OPTED_OUT_SEND_ERROR, to, optedOut: true };
     }
   }
 
@@ -300,7 +300,16 @@ export async function sendSmsNotification(
     if (!response.ok) {
       const code = parsed?.code ? ` (${parsed.code})` : '';
       const msg = String(parsed?.message || raw || 'unknown error');
-      return { ok: false, error: `SMS failed${code}: ${msg}`, to };
+      const errorCode = Number(parsed?.code) || undefined;
+      // 21610: the recipient texted STOP to our sender. Remember it so we stop trying.
+      const optedOut = await smsOptOut.recordTwilioSendFailure(to, parsed?.code, 'twilio_send_error');
+      return {
+        ok: false,
+        error: `SMS failed${code}: ${msg}`,
+        to,
+        ...(errorCode ? { errorCode } : {}),
+        ...(optedOut ? { optedOut: true } : {}),
+      };
     }
 
     const sid = String(parsed?.sid || '');
@@ -321,8 +330,12 @@ export async function sendSmsNotification(
             const errCode = st.error_code;
             if (status === 'delivered') break;
             if (status === 'failed' || status === 'undelivered') {
+              // A Messaging Service can accept the message and fail it later with 21610.
+              const optedOut = await smsOptOut.recordTwilioSendFailure(to, errCode, 'twilio_status_poll');
               const hint =
-                errCode === 30034
+                optedOut
+                  ? ' The recipient replied STOP to our number, so they are now marked opted out (Twilio error 21610).'
+                  : errCode === 30034
                   ? ' Sending number is not in an approved A2P 10DLC campaign (Twilio Console → Messaging → Regulatory Compliance / Messaging Service sender pool).'
                   : errCode === 30007
                     ? ' Carrier filtered the message as spam (Twilio error 30007).'
@@ -341,6 +354,8 @@ export async function sendSmsNotification(
                 sid,
                 status,
                 to,
+                ...(Number(errCode) ? { errorCode: Number(errCode) } : {}),
+                ...(optedOut ? { optedOut: true } : {}),
               };
             }
           }
