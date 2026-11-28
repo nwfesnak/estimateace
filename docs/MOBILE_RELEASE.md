@@ -44,7 +44,7 @@ There are no push-notification or haptics plugins in this release.
 | Terms URL | https://app.estimateace.com/terms |
 | Account deletion URL | https://app.estimateace.com/delete-account |
 | Support email | admin@estimateace.com |
-| Current store version | iOS 1.0.1 (build 2) · Android versionName 1.0.1 / versionCode 2 |
+| Current store version | iOS 1.0 (build 2) · Android versionName 1.0.1 / versionCode 2 |
 
 ---
 
@@ -184,7 +184,7 @@ If the build fails in `RoomScanPlugin.swift`, copy the error. RoomPlan APIs are 
 ## 5. Version numbers (every release)
 
 - **iOS**: Xcode → App target → General.
-  - **Version** (currently `1.0.1`): what users see.
+  - **Version** (currently `1.0`; if 1.0 is already live on the App Store the next one must be `1.0.1` or higher): what users see.
   - **Build**: a number that must go up on every upload (1, 2, 3…).
 - **Android**: in `android/app/build.gradle`:
   - `versionName "1.0.1"`: what users see.

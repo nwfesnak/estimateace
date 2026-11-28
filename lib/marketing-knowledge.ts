@@ -18,7 +18,7 @@ PRODUCT
 - Recurring charges for maintenance-style plans.
 - Crew / teammate logins with permission controls.
 - AI Receptionist is BETA: knowledge base + test call in-app. Live phone answering / call forwarding is NOT available yet (coming later / third party). Do not claim live phone answering works today.
-- Works in browser; no App Store required; can install as PWA (Add to Home Screen).
+- Works in browser; App Store Coming Soon, no App Store required; can install as PWA (Add to Home Screen).
 
 PRICING
 - Monthly: $29.99/month after trial.
