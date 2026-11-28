@@ -251,7 +251,7 @@ async function notify(admin: Admin, ctx: DisputeContext, kind: 'opened' | 'close
       else console.warn('dispute alert email failed:', r.error);
     }
     if (kind === 'opened') {
-      const sms = await sendSmsNotification(getOwnerAlertPhone(), msg.sms, { skipOptInCheck: true });
+      const sms = await sendSmsNotification(getOwnerAlertPhone(), msg.sms);
       if (sms.ok) delivered = true;
       else console.warn('dispute alert sms failed:', sms.error);
     }

@@ -129,7 +129,7 @@ export async function appendReceptionistLead(input: {
       // Monthly lead-text cap (RECEPTIONIST_CAPS.monthlyLeadSms); email below still goes.
       const { takeLeadSms } = await import('@/lib/receptionist-usage');
       if (await takeLeadSms(input.userId)) {
-        await sendSmsNotification(notifyPhone, smsBody, { skipOptInCheck: true });
+        await sendSmsNotification(notifyPhone, smsBody);
         notified = true;
       } else {
         console.info('receptionist lead SMS skipped: monthly text cap reached or usage unavailable');

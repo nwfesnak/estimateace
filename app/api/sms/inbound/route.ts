@@ -10,6 +10,7 @@ import {
   welcomeSms,
 } from '@/lib/sms-compliance';
 import { upsertSmsOptIn } from '@/lib/sms-opt-in-store';
+import { isStopKeyword, normalizeSmsKeyword } from '@/lib/sms-opt-out';
 import { twilioCandidateUrls, validateTwilioAgainstCandidates } from '@/lib/twilio-signature';
 
 export const runtime = 'nodejs';
@@ -73,7 +74,7 @@ export async function POST(request: NextRequest) {
       return new NextResponse('Twilio not configured', { status: 503 });
     }
 
-    const keyword = bodyText.trim().toUpperCase().split(/\s+/)[0] || '';
+    const keyword = normalizeSmsKeyword(bodyText);
     // Trace keyword handling without logging the full number.
     console.log('[sms inbound]', JSON.stringify({ keyword, from: `***${from.replace(/\D/g, '').slice(-4)}` }));
 
@@ -100,7 +101,7 @@ export async function POST(request: NextRequest) {
       return twiml(confirmationSms('EstimateAce'));
     }
 
-    if (keyword === SMS_KEYWORD_STOP || keyword === 'CANCEL' || keyword === 'UNSUBSCRIBE' || keyword === 'END') {
+    if (keyword === SMS_KEYWORD_STOP || isStopKeyword(keyword)) {
       await upsertSmsOptIn({
         phone: from,
         optedIn: false,

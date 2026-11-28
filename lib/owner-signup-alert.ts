@@ -142,9 +142,7 @@ export async function maybeSendOwnerSignupAlert(input: {
     ? { ok: true }
     : { ok: false, error: emailErrors.join(' · ') || 'No owner email sent.' };
 
-  const sms = await sendSmsNotification(getOwnerAlertPhone(), msg.sms, {
-    skipOptInCheck: true,
-  });
+  const sms = await sendSmsNotification(getOwnerAlertPhone(), msg.sms);
   result.sms = { ok: sms.ok, error: sms.error };
 
   if (!emailed && !sms.ok) {

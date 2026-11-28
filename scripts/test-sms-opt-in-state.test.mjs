@@ -47,6 +47,7 @@ const store = loadTsModule('lib/sms-opt-in-store.ts', {
 });
 const notifications = fs.readFileSync(path.join(root, 'lib/notifications.ts'), 'utf8');
 const notifyRoute = fs.readFileSync(path.join(root, 'app/api/appointment-notify/route.ts'), 'utf8');
+const optOutSrc = fs.readFileSync(path.join(root, 'lib/sms-opt-out.ts'), 'utf8');
 const storeSrc = fs.readFileSync(path.join(root, 'lib/sms-opt-in-store.ts'), 'utf8');
 const inbound = fs.readFileSync(path.join(root, 'app/api/sms/inbound/route.ts'), 'utf8');
 
@@ -64,8 +65,10 @@ test('STOP still blocks, YES is opted in, no row means no record', () => {
 });
 
 test('send paths block only on optedOut; pending write clears opted_out_at', () => {
-  assert.match(notifications, /if \(consent\?\.optedOut\) \{\s*return \{ ok: false, error: 'Recipient opted out of SMS \(STOP\)\.'/);
+  assert.match(notifications, /if \(await smsOptOut\.isSmsNumberOptedOut\(to\)\) \{\s*return \{ ok: false, error: smsOptOut\.OPTED_OUT_SEND_ERROR/);
+  assert.match(optOutSrc, /return !!consent\?\.optedOut;/);
   assert.doesNotMatch(notifications, /consent\.optedIn === false/);
+  assert.doesNotMatch(optOutSrc, /consent\.optedIn === false/);
   assert.match(notifyRoute, /if \(consent\?\.optedOut\)/);
   assert.match(storeSrc, /record\.pendingConfirm\) \{[\s\S]*?row\.opted_out_at = null;/);
   assert.match(inbound, /\[sms inbound\]/);
