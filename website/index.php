@@ -18,7 +18,7 @@ $app_url = 'https://app.estimateace.com';
       <div class="trust-row">
         <div class="trust-item"><strong>Photo → quote</strong><span>AI line items from the job</span></div>
         <div class="trust-item"><strong>$29.99/mo</strong><span>Full stack, not a la carte</span></div>
-        <div class="trust-item"><strong>PWA</strong><span>No App Store required</span></div>
+        <div class="trust-item"><strong>PWA</strong><span>App Store Coming Soon, No App Store required</span></div>
       </div>
     </div>
     <div class="mockup-wrap">
