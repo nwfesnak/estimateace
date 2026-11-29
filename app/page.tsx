@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { BillingAccountCard } from '@/components/BillingAccountCard';
-import { AiAllowanceWatcher, AiUsageCard } from '@/components/AiUsage';
+import { AiAllowanceWatcher, AiCreditBarLive, AiUsageCard } from '@/components/AiUsage';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { TouchDoubleTapTextarea } from '@/components/TouchDoubleTapTextarea';
@@ -6262,7 +6262,7 @@ export default function Home() {
     setView('profileView');
   };
 
-  /** Monthly AI allowance: open Profile → Billing at the "AI usage this month" card. */
+  /** EA credits: open Profile → Billing at the "AI credits" card. */
   const getSessionAccessToken = async (): Promise<string | null> => {
     if (!supabase) return null;
     const { data } = await supabase.auth.getSession();
@@ -13663,7 +13663,10 @@ export default function Home() {
           <span className="text-sm font-semibold text-[#1e293b] truncate">
             {profile.company || 'EstimateAce'}
           </span>
-          <Button onClick={logout} variant="outline" size="sm">{t('logOut')}</Button>
+          <div className="flex items-center gap-2 shrink-0">
+            {user && <AiCreditBarLive getAccessToken={getSessionAccessToken} onOpenUsage={openAiUsage} />}
+            <Button onClick={logout} variant="outline" size="sm">{t('logOut')}</Button>
+          </div>
         </div>
         <div ref={mainScrollRef} className="app-shell-main px-4 pt-4 md:px-8 md:pt-8">
           {view === 'dashboard' && (

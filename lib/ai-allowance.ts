@@ -1,30 +1,34 @@
 /**
- * Monthly AI allowances on the $29.99 plan (and the 6-month promo / trials).
+ * EA credits: one monthly AI credit wallet per workspace (replaces per-item limits).
+ *
+ * Nathan, 2026-11-29 6:10 PM ET: no per-item limits (they scare off sign-ups). Instead the
+ * $29.99 plan includes 1,000 EA credits per billing month (about $8 of worst-case xAI
+ * cost). Every AI action deducts a FIXED number of credits from the wallet; the app
+ * shows a bar that depletes, warns once at 80% used, and asks the user to add credits
+ * when it is empty. Crew draw from the owner's wallet.
+ *
+ * Why fixed per-action credits instead of actual tokens:
+ *  - the credits have to be reserved BEFORE the xAI call (so an empty wallet stops the
+ *    call and two tabs can't overspend); actual tokens are only known afterwards;
+ *  - job renders are billed per image, not per token, and several routes have
+ *    fallbacks / partial responses where usage fields are missing;
+ *  - users see a predictable price per action ("a photo estimate is 9–13 credits");
+ *  - each cost is rounded UP from the worst case at the route's own caps (max_tokens,
+ *    max photos, low reasoning ≤1,500 tokens, 2,500 tokens per high-detail photo,
+ *    $2/M input, $6/M output, $0.04 per render), so real spend stays at or below the
+ *    credits charged. 1 credit = $0.008 of worst-case xAI cost.
  *
  * Pure rules only (no Supabase / Next imports) so the browser, the server and the tests
  * share them. Server metering lives in lib/ai-allowance-store.ts.
  *
- *  - Every workspace owner gets ALLOWANCE units per feature per allowance period. Crew
- *    share their owner's allowance (same as the existing daily caps).
- *  - One-time packs add "bonus" units to the CURRENT period only (no rollover).
- *  - The per-day abuse caps in lib/rate-limit.ts (AI_LIMITS) stay in place underneath.
+ * Period choice (unchanged): paid Stripe subscription → monthly windows on the renewal
+ * day; no Stripe subscription (card-free promo, comped) → monthly from the signup date;
+ * neither → calendar month in America/New_York.
  *
- * Period choice (documented for support):
- *  - Paid Stripe subscription (monthly or yearly, incl. a card trial): monthly windows
- *    anchored to the subscription's renewal day, e.g. renews the 14th → allowance resets
- *    on the 14th of every month. Yearly members get the same MONTHLY allowance.
- *  - No Stripe subscription (6-month promo, card-free trials, comped accounts):
- *    monthly windows from the signup date (subscriptions.created_at), i.e. the
- *    "signup anniversary" described on website/whats-included.html.
- *  - Neither known: calendar month in America/New_York (resets on the 1st).
- *
- * Tiers (Nathan, 2026-11-29 5:57 PM ET): every free-trial account that has not paid yet
- * — the standard card trial (14-day / 2-month, Stripe status "trialing") and the card-free
- * 6-month promo — gets the smaller AI_TRIAL_ALLOWANCES so a trial can't run up a large xAI
- * bill. Once the $29.99 plan is paid (status active / past_due) the full AI_ALLOWANCES
- * apply. A card trial's last allowance window ends on the trial end date (Stripe's
- * current_period_end), so the first paid month starts a fresh, full window. Trial
- * numbers are shown in the app only; the public What's included page doesn't list them.
+ * Tiers: every free trial that hasn't paid yet (status "trialing": the card trials and
+ * the card-free promo) gets the smaller trial wallet; paid (active / past_due) and comped
+ * accounts get the full wallet. A card trial's last window ends on the trial end, so the
+ * first paid month starts with a full 1,000. Trial amounts are shown in the app only.
  */
 
 export const ALLOWANCE_TIME_ZONE = 'America/New_York';
@@ -39,60 +43,91 @@ export type AiFeature =
   | 'translation'
   | 'receptionist_message';
 
-/** Approved by Nathan 2026-11-29 (units per account per month). */
-export const AI_ALLOWANCES: Record<AiFeature, { label: string; unit: string; included: number }> = {
-  text_quote: { label: 'Text AI quotes', unit: 'quotes', included: 60 },
-  photo_estimate: { label: 'Photo estimates', unit: 'estimates', included: 20 },
-  photo_analyze: { label: 'Single-photo analyzes', unit: 'analyzes', included: 15 },
-  line_rewrite: { label: 'Line rewrites', unit: 'rewrites', included: 25 },
-  receipt_scan: { label: 'Receipt scans', unit: 'scans', included: 10 },
-  job_render: { label: 'Job renders', unit: 'renders', included: 10 },
-  translation: { label: 'Translations', unit: 'translations', included: 50 },
-  receptionist_message: { label: 'In-app receptionist messages', unit: 'messages', included: 20 },
-};
+/** Wallet row key in ai_usage_monthly.feature. */
+export const AI_CREDITS_KEY = 'ai_credits';
 
-/**
- * Free-trial allowances (about 40% of paid), per account per month. Approved direction by
- * Nathan 2026-11-29; numbers proposed in PR #97. Not published on the marketing page.
- */
-export const AI_TRIAL_ALLOWANCES: Record<AiFeature, number> = {
-  text_quote: 25,
-  photo_estimate: 8,
-  photo_analyze: 6,
-  line_rewrite: 10,
-  receipt_scan: 4,
-  job_render: 4,
-  translation: 20,
-  receptionist_message: 8,
-};
+/** Worst-case xAI dollars represented by one EA credit. */
+export const CREDIT_USD = 0.008;
+
+/** Monthly wallet size by tier. */
+export const AI_MONTHLY_CREDITS = { paid: 1000, trial: 400 } as const;
 
 export type AllowanceTier = 'paid' | 'trial';
 
-/** Included units for a feature on a tier (paid = AI_ALLOWANCES, trial = AI_TRIAL_ALLOWANCES). */
-export function includedFor(feature: AiFeature, tier: AllowanceTier = 'paid'): number {
-  return tier === 'trial' ? AI_TRIAL_ALLOWANCES[feature] : AI_ALLOWANCES[feature].included;
+export function monthlyCreditsFor(tier: AllowanceTier = 'paid'): number {
+  return tier === 'trial' ? AI_MONTHLY_CREDITS.trial : AI_MONTHLY_CREDITS.paid;
 }
 
-export const AI_FEATURE_ORDER = Object.keys(AI_ALLOWANCES) as AiFeature[];
+export type AiActionCost = {
+  label: string;
+  /** Singular noun for one action ("photo estimate"). */
+  noun: string;
+  /** Credits per action (photo_estimate: base; see creditCost). */
+  credits: number;
+  /** photo_estimate only: extra credits per photo. */
+  perPhoto?: number;
+  /** translation only: credits for a whole UI language pack (up to 200 strings). */
+  uiPackCredits?: number;
+  /** Worst-case xAI $ per action at the route's caps (documentation + tests). */
+  worstCaseUsd: number;
+};
+
+/** Credit cost per AI action. Each is ≥ worstCaseUsd / CREDIT_USD (rounded up). */
+export const AI_ACTION_COSTS: Record<AiFeature, AiActionCost> = {
+  // extractor: ~1,100 in / 800 + 1,500 reasoning out
+  text_quote: { label: 'AI quotes', noun: 'AI quote', credits: 2, worstCaseUsd: 0.0160 },
+  // 1–5 photos: 8 + 1 per photo. 1 photo ≈ $0.065, 5 photos ≈ $0.085 (8,000-token output cap dominates)
+  photo_estimate: { label: 'Photo estimates', noun: 'photo estimate', credits: 8, perPhoto: 1, worstCaseUsd: 0.085 },
+  // vision call (1 photo, 900 out) + extractor
+  photo_analyze: { label: 'Photo analysis', noun: 'photo analysis', credits: 5, worstCaseUsd: 0.036 },
+  // ~700 in / 400 + 1,500 out
+  line_rewrite: { label: 'Line rewrites', noun: 'line rewrite', credits: 2, worstCaseUsd: 0.0128 },
+  // 1 receipt photo, 600 + 1,500 out
+  receipt_scan: { label: 'Receipt scans', noun: 'receipt scan', credits: 3, worstCaseUsd: 0.0184 },
+  // grok-imagine image edit, up to $0.04 per image
+  job_render: { label: 'Job renders', noun: 'job render', credits: 5, worstCaseUsd: 0.04 },
+  // single text: 4,000 + 1,500 out ≈ $0.035; UI pack (200 strings): 8,000 + 1,500 out ≈ $0.065
+  translation: { label: 'Translations', noun: 'translation', credits: 5, uiPackCredits: 9, worstCaseUsd: 0.065 },
+  // ~2,750 in / 800 + 1,500 out
+  receptionist_message: { label: 'In-app receptionist messages', noun: 'receptionist message', credits: 3, worstCaseUsd: 0.0193 },
+};
+
+export const AI_FEATURE_ORDER = Object.keys(AI_ACTION_COSTS) as AiFeature[];
 
 export function isAiFeature(v: unknown): v is AiFeature {
-  return typeof v === 'string' && Object.prototype.hasOwnProperty.call(AI_ALLOWANCES, v);
+  return typeof v === 'string' && Object.prototype.hasOwnProperty.call(AI_ACTION_COSTS, v);
 }
 
-/** Usage at or above this percent shows the in-app warning. */
+/** Credits one action costs. photos = photo count (photo_estimate); uiPack = whole UI language pack (translation). */
+export function creditCost(feature: AiFeature, opts: { photos?: number; uiPack?: boolean } = {}): number {
+  const c = AI_ACTION_COSTS[feature];
+  if (feature === 'photo_estimate') {
+    const n = Math.min(5, Math.max(1, Math.floor(Number(opts.photos) || 1)));
+    return c.credits + (c.perPhoto || 0) * n;
+  }
+  if (feature === 'translation' && opts.uiPack) return c.uiPackCredits || c.credits;
+  return c.credits;
+}
+
+/** Highest credit cost of an action (used for "about N per 1,000" and the cost table). */
+export function maxCreditCost(feature: AiFeature): number {
+  return Math.max(creditCost(feature, { photos: 5, uiPack: true }), creditCost(feature));
+}
+
+/** Usage at or above this percent USED shows the one-time warning. */
 export const WARN_PERCENT = 80;
 
-/** Kill switch: AI_MONTHLY_ALLOWANCES=off disables monthly metering (daily caps stay). */
+/** Kill switch: AI_MONTHLY_ALLOWANCES=off disables credit metering (daily caps stay). */
 export function isAllowanceEnforced(env: Record<string, string | undefined> = process.env): boolean {
   return String(env.AI_MONTHLY_ALLOWANCES || '').trim().toLowerCase() !== 'off';
 }
 
 // ---------------------------------------------------------------------------
-// One-time packs (Stripe live products created 2026-11-29; IDs overridable by env)
+// One-time packs (web only, Stripe Checkout mode "payment")
 // ---------------------------------------------------------------------------
 
-export type AiPackKey = 'photo_25' | 'estimate_40_10' | 'render_25' | 'receptionist_50';
-export type PackCreditKey = AiFeature | 'receptionist_minutes';
+export type AiPackKey = 'credits_500' | 'credits_1500' | 'receptionist_50';
+export type PackCreditKey = typeof AI_CREDITS_KEY | 'receptionist_minutes';
 
 export type AiPack = {
   key: AiPackKey;
@@ -102,41 +137,41 @@ export type AiPack = {
   priceDisplay: string;
   credits: Partial<Record<PackCreditKey, number>>;
   priceEnv: string;
+  /** '' = no Stripe price yet → checkout disabled ("coming soon"). */
   defaultPriceId: string;
   /** Only for accounts with the AI Phone Receptionist add-on. */
   requiresReceptionistAddon?: boolean;
 };
 
+/**
+ * Credit packs: PROPOSED prices (≥60% margin on worst-case xAI cost, after Stripe fees).
+ * TODO(Nathan approval): create the two Stripe one-time prices, then set
+ * STRIPE_PRICE_ID_AI_CREDITS_500 / STRIPE_PRICE_ID_AI_CREDITS_1500 in Vercel (or fill
+ * defaultPriceId here). Until then checkout for them is disabled and the app says
+ * "Coming soon". The receptionist minutes pack uses the live price created 2026-11-29.
+ * The four per-item packs created 2026-11-29 (photo_25, estimate_40_10, render_25) are
+ * no longer used by the code; archiving them waits for Nathan.
+ */
 export const AI_PACKS: Record<AiPackKey, AiPack> = {
-  photo_25: {
-    key: 'photo_25',
-    name: 'EstimateAce Photo Pack (+25 photo estimates)',
-    short: '+25 photo estimates',
-    priceCents: 799,
-    priceDisplay: '$7.99',
-    credits: { photo_estimate: 25 },
-    priceEnv: 'STRIPE_PRICE_ID_AI_PACK_PHOTO_25',
-    defaultPriceId: 'price_1UhGTbAiPEmDowjcXcGsFQOx',
+  credits_500: {
+    key: 'credits_500',
+    name: 'EstimateAce AI Credits (+500)',
+    short: '+500 EA credits',
+    priceCents: 1199,
+    priceDisplay: '$11.99',
+    credits: { ai_credits: 500 },
+    priceEnv: 'STRIPE_PRICE_ID_AI_CREDITS_500',
+    defaultPriceId: '', // TODO: live price id after Nathan approves
   },
-  estimate_40_10: {
-    key: 'estimate_40_10',
-    name: 'EstimateAce Estimate Pack (+40 AI quotes, +10 photo analyzes)',
-    short: '+40 AI quotes & +10 photo analyzes',
-    priceCents: 999,
-    priceDisplay: '$9.99',
-    credits: { text_quote: 40, photo_analyze: 10 },
-    priceEnv: 'STRIPE_PRICE_ID_AI_PACK_ESTIMATE_40_10',
-    defaultPriceId: 'price_1UhGTgAiPEmDowjcuz5ZDhSi',
-  },
-  render_25: {
-    key: 'render_25',
-    name: 'EstimateAce Render Pack (+25 renders)',
-    short: '+25 job renders',
-    priceCents: 499,
-    priceDisplay: '$4.99',
-    credits: { job_render: 25 },
-    priceEnv: 'STRIPE_PRICE_ID_AI_PACK_RENDER_25',
-    defaultPriceId: 'price_1UhGTjAiPEmDowjc81fFcEOz',
+  credits_1500: {
+    key: 'credits_1500',
+    name: 'EstimateAce AI Credits (+1,500)',
+    short: '+1,500 EA credits',
+    priceCents: 3499,
+    priceDisplay: '$34.99',
+    credits: { ai_credits: 1500 },
+    priceEnv: 'STRIPE_PRICE_ID_AI_CREDITS_1500',
+    defaultPriceId: '', // TODO: live price id after Nathan approves
   },
   receptionist_50: {
     key: 'receptionist_50',
@@ -151,23 +186,24 @@ export const AI_PACKS: Record<AiPackKey, AiPack> = {
   },
 };
 
-export const AI_PACK_ORDER: AiPackKey[] = ['photo_25', 'estimate_40_10', 'render_25', 'receptionist_50'];
+export const AI_PACK_ORDER: AiPackKey[] = ['credits_500', 'credits_1500', 'receptionist_50'];
+export const AI_CREDIT_PACK_ORDER: AiPackKey[] = ['credits_500', 'credits_1500'];
 
 export function isAiPackKey(v: unknown): v is AiPackKey {
   return typeof v === 'string' && Object.prototype.hasOwnProperty.call(AI_PACKS, v);
 }
 
+/** Stripe price id for a pack ('' when not configured yet → not purchasable). */
 export function packPriceId(key: AiPackKey, env: Record<string, string | undefined> = process.env): string {
   const pack = AI_PACKS[key];
   return String(env[pack.priceEnv] || '').trim() || pack.defaultPriceId;
 }
 
-/** The pack that tops up this feature, or null (no pack sold for it yet). */
-export function packForFeature(feature: AiFeature): AiPackKey | null {
-  for (const key of AI_PACK_ORDER) {
-    if (AI_PACKS[key].credits[feature]) return key;
-  }
-  return null;
+/** Worst-case gross margin of a credit pack (0–1). */
+export function packWorstCaseMargin(key: AiPackKey): number | null {
+  const credits = AI_PACKS[key].credits.ai_credits;
+  if (!credits) return null;
+  return 1 - (credits * CREDIT_USD * 100) / AI_PACKS[key].priceCents;
 }
 
 // ---------------------------------------------------------------------------
@@ -309,29 +345,38 @@ function allowanceWindow(sub: AllowanceSubscription | null | undefined, now: Dat
 }
 
 // ---------------------------------------------------------------------------
-// Meter math + payloads
+// Wallet math + payloads
 // ---------------------------------------------------------------------------
 
-export type FeatureUsage = {
-  feature: AiFeature;
-  label: string;
+export type CreditWallet = {
+  /** Credits used this period. */
   used: number;
+  /** Monthly credits for the tier. */
   included: number;
+  /** Credits added by packs this period. */
   bonus: number;
+  /** included + bonus */
   limit: number;
   remaining: number;
-  percent: number;
+  /** 0–100, used / limit */
+  percentUsed: number;
+  /** 0–100, what the bar shows (remaining / limit) */
+  percentRemaining: number;
+  /** 0 normal, 80 = warning (≥80% used), 100 = empty */
   level: 0 | 80 | 100;
+  tier: AllowanceTier;
 };
 
-export function featureUsage(feature: AiFeature, used: number, bonus = 0, tier: AllowanceTier = 'paid'): FeatureUsage {
-  const included = includedFor(feature, tier);
+export function creditWallet(used: number, bonus = 0, tier: AllowanceTier = 'paid'): CreditWallet {
+  const included = monthlyCreditsFor(tier);
   const u = Math.max(0, Math.floor(Number(used) || 0));
   const b = Math.max(0, Math.floor(Number(bonus) || 0));
   const limit = included + b;
-  const percent = limit > 0 ? Math.min(100, Math.round((u / limit) * 100)) : 100;
-  const level: 0 | 80 | 100 = u >= limit ? 100 : percent >= WARN_PERCENT ? 80 : 0;
-  return { feature, label: AI_ALLOWANCES[feature].label, used: u, included, bonus: b, limit, remaining: Math.max(0, limit - u), percent, level };
+  const remaining = Math.max(0, limit - u);
+  const percentUsed = limit > 0 ? Math.min(100, Math.round((Math.min(u, limit) / limit) * 100)) : 100;
+  const percentRemaining = limit > 0 ? Math.max(0, Math.min(100, Math.round((remaining / limit) * 100))) : 0;
+  const level: 0 | 80 | 100 = remaining <= 0 ? 100 : (u / Math.max(1, limit)) * 100 >= WARN_PERCENT ? 80 : 0;
+  return { used: u, included, bonus: b, limit, remaining, percentUsed, percentRemaining, level, tier };
 }
 
 export function formatResetDate(periodEnd: string): string {
@@ -340,52 +385,60 @@ export function formatResetDate(periodEnd: string): string {
   return new Intl.DateTimeFormat('en-US', { timeZone: ALLOWANCE_TIME_ZONE, month: 'long', day: 'numeric' }).format(d);
 }
 
-export const AI_ALLOWANCE_REACHED = 'ai_allowance_reached';
+export function formatCredits(n: number): string {
+  return Math.max(0, Math.floor(n)).toLocaleString('en-US');
+}
+
+export const AI_ALLOWANCE_REACHED = 'ai_credits_needed';
 
 export type AllowanceReachedPayload = {
   error: string;
   code: typeof AI_ALLOWANCE_REACHED;
   feature: AiFeature;
   label: string;
+  /** Credits this action needed. */
+  needed: number;
+  remaining: number;
   used: number;
   limit: number;
   resetsAt: string;
-  packKey: AiPackKey | null;
   tier: AllowanceTier;
-  /** Paid-plan allowance for this feature (shown to trial users). */
-  paidIncluded: number;
+  /** Monthly credits on the paid plan (shown to trial users). */
+  paidMonthly: number;
   trialEndsAt: string | null;
 };
 
 export function allowanceReachedPayload(input: {
   feature: AiFeature;
+  needed: number;
   used: number;
   limit: number;
   periodEnd: string;
   tier?: AllowanceTier;
   trialEndsAt?: string | null;
 }): AllowanceReachedPayload {
-  const { label, unit, included: paidIncluded } = AI_ALLOWANCES[input.feature];
+  const { label, noun } = AI_ACTION_COSTS[input.feature];
   const reset = formatResetDate(input.periodEnd);
   const tier: AllowanceTier = input.tier === 'trial' ? 'trial' : 'paid';
-  const trialNote =
-    tier === 'trial' ? ` Your free trial includes a smaller AI allowance; the paid plan includes ${paidIncluded} a month.` : '';
+  const remaining = Math.max(0, input.limit - input.used);
+  const what = remaining > 0 ? `You have ${formatCredits(remaining)} EA credits left and a ${noun} needs ${input.needed}.` : "You've used all your EA credits for this month.";
   return {
-    error: `You've used all ${input.limit} ${unit} included this month (${label}). Your allowance resets${reset ? ` on ${reset}` : ' next month'}, or you can add a top-up pack.${trialNote}`,
+    error: `${what} Add credits to keep going, or wait until they reset${reset ? ` on ${reset}` : ' next month'}.`,
     code: AI_ALLOWANCE_REACHED,
     feature: input.feature,
     label,
+    needed: input.needed,
+    remaining,
     used: input.used,
     limit: input.limit,
     resetsAt: input.periodEnd,
-    packKey: packForFeature(input.feature),
     tier,
-    paidIncluded,
+    paidMonthly: AI_MONTHLY_CREDITS.paid,
     trialEndsAt: tier === 'trial' ? input.trialEndsAt || null : null,
   };
 }
 
-/** API paths whose responses count against a monthly allowance (client watcher). */
+/** API paths whose responses spend EA credits (client watcher). */
 export const METERED_API_PATHS = [
   '/api/ai-quote',
   '/api/photo-estimate',

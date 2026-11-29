@@ -137,7 +137,7 @@ async function handlePost(request: NextRequest) {
     const imageBase64 = typeof body?.imageBase64 === 'string' ? body.imageBase64 : undefined;
     const imageUrl = typeof body?.imageUrl === 'string' ? body.imageUrl : undefined;
     {
-      // Monthly allowance: a quote with a job photo is a "single-photo analyze".
+      // EA credits: a quote with a job photo is "photo analysis" (5), text only is 2.
       const over = await reserveAiAllowance(
         request,
         await workspaceOwnerId(user.id),

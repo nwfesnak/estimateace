@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getUserFromRequest } from '@/lib/supabase/auth-user';
 import { enforceAppAccess, workspaceOwnerId } from '@/lib/billing-access';
 import { reserveAiAllowance, withAiAllowanceRefund } from '@/lib/ai-allowance-store';
+import { creditCost } from '@/lib/ai-allowance';
 import { rateLimit, reserveAiQuota, tooManyRequests } from '@/lib/rate-limit';
 import { getXaiApiKey, getXaiVisionModel, reasoningEffortFor } from '@/lib/xai-config';
 import { resolveRegionalPricing, type QuoteLocationInput } from '@/lib/ai-quote-region';
@@ -61,8 +62,13 @@ async function handlePost(request: NextRequest) {
     // One daily AI unit per photo (crew share the owner's quota).
     const quota = await reserveAiQuota(await workspaceOwnerId(user.id), 'ai', photos.length);
     if (quota) return quota;
-    // Monthly allowance: one photo estimate per request (1–5 photos).
-    const over = await reserveAiAllowance(request, await workspaceOwnerId(user.id), 'photo_estimate');
+    // EA credits: 8 + 1 per photo (1–5 photos).
+    const over = await reserveAiAllowance(
+      request,
+      await workspaceOwnerId(user.id),
+      'photo_estimate',
+      creditCost('photo_estimate', { photos: photos.length })
+    );
     if (over) return over;
 
     const b = body as Record<string, unknown>;

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getUserFromRequest } from '@/lib/supabase/auth-user';
 import { requireWorkspaceOwner } from '@/lib/workspace';
 import { loadAiUsageSummary } from '@/lib/ai-allowance-store';
-import { AI_PACK_ORDER, AI_PACKS } from '@/lib/ai-allowance';
+import { AI_PACK_ORDER, AI_PACKS, packPriceId } from '@/lib/ai-allowance';
 import { loadReceptionistBilling, receptionistAddonHasAccess } from '@/lib/receptionist-billing';
 import { currentUsagePeriod, loadReceptionistUsage } from '@/lib/receptionist-usage';
 import { includedAiMinutesForPeriod, monthlyAiMinutesCap } from '@/lib/receptionist-caps';
@@ -51,7 +51,7 @@ export async function GET(request: NextRequest) {
         basis: summary.period.basis,
         tier: summary.period.tier || 'paid',
         trialEndsAt: summary.period.trialEndsAt || null,
-        features: summary.features,
+        wallet: summary.wallet,
         receptionist,
         isCrew: ws.isCrew,
         packs: AI_PACK_ORDER.map((k) => {
@@ -62,6 +62,8 @@ export async function GET(request: NextRequest) {
             priceDisplay: p.priceDisplay,
             credits: p.credits,
             requiresReceptionistAddon: Boolean(p.requiresReceptionistAddon),
+            // false until the Stripe price is configured (proposed credit packs) → "Coming soon"
+            purchasable: Boolean(packPriceId(k)),
           };
         }),
       },

@@ -14,6 +14,7 @@ import {
 } from '@/lib/xai-chat';
 import { enforceAppAccess, workspaceOwnerId } from '@/lib/billing-access';
 import { reserveAiAllowance, withAiAllowanceRefund } from '@/lib/ai-allowance-store';
+import { creditCost } from '@/lib/ai-allowance';
 import { reserveAiQuota } from '@/lib/rate-limit';
 
 /** grok-4.x with default (high) reasoning can exceed the platform default. */
@@ -169,8 +170,18 @@ async function handlePost(request: NextRequest) {
   }
 
   {
-    // Monthly allowance: one translation per request (a whole UI language pack = 1).
-    const over = await reserveAiAllowance(request, await workspaceOwnerId(user.id), 'translation');
+    // EA credits: a single text costs 5; a whole UI language pack (up to 200 strings) costs 9.
+    const peek = (await request
+      .clone()
+      .json()
+      .catch(() => null)) as { mode?: unknown; texts?: unknown } | null;
+    const uiPack = peek?.mode === 'dictionary' && Boolean(peek?.texts) && typeof peek?.texts === 'object';
+    const over = await reserveAiAllowance(
+      request,
+      await workspaceOwnerId(user.id),
+      'translation',
+      creditCost('translation', { uiPack })
+    );
     if (over) return over;
   }
 

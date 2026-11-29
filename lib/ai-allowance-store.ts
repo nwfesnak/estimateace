@@ -1,13 +1,13 @@
 /**
- * Server-side metering for the monthly AI allowances (rules in lib/ai-allowance.ts).
+ * Server-side EA credit wallet (rules in lib/ai-allowance.ts).
  *
  * Usage in a route (after auth / paywall / daily quota, before calling xAI):
  *
- *   const over = await reserveAiAllowance(request, ownerId, 'photo_estimate');
- *   if (over) return over;   // 402 { code: 'ai_allowance_reached', ... }
+ *   const over = await reserveAiAllowance(request, ownerId, 'photo_estimate', creditCost('photo_estimate', { photos: 3 }));
+ *   if (over) return over;   // 402 { code: 'ai_credits_needed', ... }
  *
  * and wrap the handler with withAiAllowanceRefund() so a failed AI call (any 4xx/5xx
- * response after the unit was reserved) gives the unit back.
+ * response after the credits were reserved) gives the credits back.
  *
  * Failure policy: if the allowance tables are not installed yet (migration
  * supabase/ai-monthly-allowances-2026-11.sql not applied) or Supabase errors, the call
@@ -18,20 +18,23 @@
 import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase/admin';
 import {
-  AI_FEATURE_ORDER,
+  AI_CREDITS_KEY,
   allowancePeriod,
   allowanceReachedPayload,
-  featureUsage,
+  creditCost,
+  creditWallet,
   isAiFeature,
   isAllowanceEnforced,
+  monthlyCreditsFor,
   type AiFeature,
   type AllowancePeriod,
-  type FeatureUsage,
+  type CreditWallet,
 } from '@/lib/ai-allowance';
 
 type Admin = NonNullable<ReturnType<typeof getSupabaseAdmin>>;
 
 type Reservation = { ownerId: string; periodStart: string; feature: AiFeature; count: number };
+
 const reservations = new WeakMap<Request, Reservation[]>();
 
 let warnedMissing = false;
@@ -97,14 +100,15 @@ export async function loadAllowancePeriod(
 }
 
 /**
- * Take `count` units of `feature` for the workspace owner this period.
- * Returns a 402 NextResponse when the allowance (included + packs) is used up, else null.
+ * Take `credits` EA credits (default: the action's creditCost) from the workspace owner's
+ * wallet for this period. Returns a 402 NextResponse when the wallet (monthly credits +
+ * packs) can't cover it, else null.
  */
 export async function reserveAiAllowance(
   request: Request,
   ownerId: string,
   feature: AiFeature,
-  count = 1,
+  credits?: number,
   deps: { admin?: Admin | null; now?: Date; env?: Record<string, string | undefined> } = {}
 ): Promise<NextResponse | null> {
   if (!ownerId || !isAiFeature(feature)) return null;
@@ -112,13 +116,13 @@ export async function reserveAiAllowance(
   const admin = deps.admin === undefined ? getSupabaseAdmin() : deps.admin;
   if (!admin) return null;
   const period = await loadAllowancePeriod(ownerId, admin, deps.now);
-  const n = Math.max(1, Math.floor(count) || 1);
+  const n = Math.max(1, Math.floor(Number(credits) || creditCost(feature)));
   try {
     const { data, error } = await admin.rpc('ai_usage_reserve', {
       p_user_id: ownerId,
       p_period_start: period.periodStart,
-      p_feature: feature,
-      p_included: featureUsage(feature, 0, 0, period.tier).included,
+      p_feature: AI_CREDITS_KEY,
+      p_included: monthlyCreditsFor(period.tier),
       p_count: n,
     });
     if (error) {
@@ -133,10 +137,11 @@ export async function reserveAiAllowance(
       reservations.set(request, list);
       return null;
     }
-    const usage = featureUsage(feature, Number(row.used) || 0, Number(row.bonus) || 0, period.tier);
+    const usage = creditWallet(Number(row.used) || 0, Number(row.bonus) || 0, period.tier);
     return NextResponse.json(
       allowanceReachedPayload({
         feature,
+        needed: n,
         used: usage.used,
         limit: usage.limit,
         periodEnd: period.periodEnd,
@@ -162,7 +167,7 @@ export async function refundAiAllowance(request: Request, admin: Admin | null = 
       const { error } = await admin.rpc('ai_usage_refund', {
         p_user_id: r.ownerId,
         p_period_start: r.periodStart,
-        p_feature: r.feature,
+        p_feature: AI_CREDITS_KEY,
         p_count: r.count,
       });
       if (error) logStoreError('ai allowance refund', error);
@@ -205,10 +210,10 @@ export type AiUsageSummary = {
   available: boolean;
   enforced: boolean;
   period: AllowancePeriod;
-  features: FeatureUsage[];
+  wallet: CreditWallet;
 };
 
-/** All features' usage for the owner this period (for the Billing meter / warnings). */
+/** The owner's EA credit wallet this period (for the credit bar / warnings). */
 export async function loadAiUsageSummary(
   ownerId: string,
   deps: { admin?: Admin | null; now?: Date; env?: Record<string, string | undefined> } = {}
@@ -216,27 +221,25 @@ export async function loadAiUsageSummary(
   const admin = deps.admin === undefined ? getSupabaseAdmin() : deps.admin;
   const period = await loadAllowancePeriod(ownerId, admin, deps.now);
   const enforced = isAllowanceEnforced(deps.env);
-  const empty = AI_FEATURE_ORDER.map((f) => featureUsage(f, 0, 0, period.tier));
-  if (!admin || !ownerId) return { available: false, enforced, period, features: empty };
+  const empty = creditWallet(0, 0, period.tier || 'paid');
+  if (!admin || !ownerId) return { available: false, enforced, period, wallet: empty };
   try {
     const { data, error } = await admin
       .from('ai_usage_monthly')
       .select('feature, used, bonus')
       .eq('user_id', ownerId)
-      .eq('period_start', period.periodStart);
+      .eq('period_start', period.periodStart)
+      .eq('feature', AI_CREDITS_KEY);
     if (error) {
       logStoreError('ai allowance summary', error);
-      return { available: false, enforced, period, features: empty };
+      return { available: false, enforced, period, wallet: empty };
     }
     const rows = (data || []) as Array<{ feature: string; used: number; bonus: number }>;
-    const features = AI_FEATURE_ORDER.map((f) => {
-      const r = rows.find((x) => x.feature === f);
-      return featureUsage(f, Number(r?.used) || 0, Number(r?.bonus) || 0, period.tier);
-    });
-    return { available: true, enforced, period, features };
+    const r = rows.find((x) => x.feature === AI_CREDITS_KEY);
+    return { available: true, enforced, period, wallet: creditWallet(Number(r?.used) || 0, Number(r?.bonus) || 0, period.tier || 'paid') };
   } catch (e) {
     console.warn('ai allowance summary:', e instanceof Error ? e.message : e);
-    return { available: false, enforced, period, features: empty };
+    return { available: false, enforced, period, wallet: empty };
   }
 }
 

@@ -1,17 +1,22 @@
 -- ============================================================================
--- AI monthly allowances + one-time top-up packs. ADDITIVE ONLY. NOT applied automatically.
+-- EA credit wallet (monthly AI credits) + one-time credit / receptionist-minute packs.
+-- ADDITIVE ONLY. NOT applied automatically.
 -- Needs Nathan's approval before running on production (Supabase SQL editor).
 --
 -- Creates (nothing existing is altered, no rows are changed or deleted):
---   ai_usage_monthly          per workspace owner, per allowance period, per feature:
---                             units used + pack bonus units
+--   ai_usage_monthly          per workspace owner, per period, per wallet:
+--                               feature = 'ai_credits'           EA credits used + credits added by packs
+--                               feature = 'receptionist_minutes' bonus minutes from the +50 min pack
 --   ai_pack_purchases         one row per paid Stripe Checkout session (idempotency key)
---   ai_usage_reserve(...)     atomically take N units if used + N <= included + bonus
---   ai_usage_refund(...)      give units back when the AI call failed
---   ai_pack_grant(...)        idempotent: record a paid pack once, add its bonus units
+--   ai_usage_reserve(...)     atomically take N credits if used + N <= monthly credits + bonus
+--   ai_usage_refund(...)      give credits back when the AI call failed
+--   ai_pack_grant(...)        idempotent: record a paid pack once, add its credits / minutes
+--
+-- The monthly credit amount (1,000 paid / 400 trial) is passed in by the app on every
+-- reserve, so changing it never needs a migration.
 --
 -- Until this file is applied the app keeps working: the code detects the missing
--- tables / functions and does NOT enforce monthly allowances (it logs a warning).
+-- tables / functions and does NOT enforce the credit wallet (it logs a warning).
 -- The existing per-day abuse caps (300 AI requests, 30 renders, 500 translations)
 -- keep applying either way. Server-only (service_role). Rows cascade with the auth user.
 -- ============================================================================
@@ -20,10 +25,7 @@ BEGIN;
 CREATE TABLE IF NOT EXISTS public.ai_usage_monthly (
   user_id       UUID        NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   period_start  DATE        NOT NULL,
-  feature       TEXT        NOT NULL CHECK (feature IN (
-                  'text_quote', 'photo_estimate', 'photo_analyze', 'line_rewrite',
-                  'receipt_scan', 'job_render', 'translation', 'receptionist_message',
-                  'receptionist_minutes')),
+  feature       TEXT        NOT NULL CHECK (feature IN ('ai_credits', 'receptionist_minutes')),
   used          INTEGER     NOT NULL DEFAULT 0 CHECK (used >= 0),
   bonus         INTEGER     NOT NULL DEFAULT 0 CHECK (bonus >= 0),
   updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -50,7 +52,7 @@ REVOKE ALL ON public.ai_pack_purchases FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.ai_usage_monthly TO service_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.ai_pack_purchases TO service_role;
 
--- Take p_count units if they fit under p_included + bonus. Returns the row after.
+-- Take p_count credits if they fit under p_included (monthly credits) + bonus. Returns the row after.
 CREATE OR REPLACE FUNCTION public.ai_usage_reserve(
   p_user_id      UUID,
   p_period_start DATE,
@@ -84,7 +86,7 @@ BEGIN
 END;
 $$;
 
--- Give back units from a failed AI call (never below zero).
+-- Give back credits from a failed AI call (never below zero).
 CREATE OR REPLACE FUNCTION public.ai_usage_refund(
   p_user_id      UUID,
   p_period_start DATE,
@@ -108,7 +110,7 @@ END;
 $$;
 
 -- Record one paid pack (idempotent on the Checkout Session id) and add its units to
--- `bonus` for the given period. p_credits = {"photo_estimate": 25} etc.
+-- `bonus` for the given period. p_credits = {"ai_credits": 500} or {"receptionist_minutes": 50}.
 -- Returns true only the first time a session is granted (Stripe retries are no-ops).
 CREATE OR REPLACE FUNCTION public.ai_pack_grant(
   p_session_id        TEXT,

@@ -40,42 +40,68 @@ function fakeAdmin({ sub = null, rpc = {}, rows = [] } = {}) {
   };
 }
 
-test('approved monthly allowances (Nathan, 2026-11-29)', () => {
-  const inc = Object.fromEntries(Object.entries(A.AI_ALLOWANCES).map(([k, v]) => [k, v.included]));
-  assert.deepEqual(inc, {
-    text_quote: 60,
-    photo_estimate: 20,
-    photo_analyze: 15,
-    line_rewrite: 25,
-    receipt_scan: 10,
-    job_render: 10,
-    translation: 50,
-    receptionist_message: 20,
-  });
+test('EA credit wallet: 1,000 paid / 400 trial, 1 credit = $0.008 worst case (Nathan, 2026-11-29 6:10 PM)', () => {
+  assert.deepEqual({ ...A.AI_MONTHLY_CREDITS }, { paid: 1000, trial: 400 });
+  assert.equal(A.CREDIT_USD, 0.008);
+  assert.equal(A.monthlyCreditsFor('paid'), 1000);
+  assert.equal(A.monthlyCreditsFor('trial'), 400);
+  assert.ok(Math.abs(A.AI_MONTHLY_CREDITS.paid * A.CREDIT_USD - 8) < 1e-9, '1,000 credits ≈ $8 worst case');
+  assert.equal(A.AI_CREDITS_KEY, 'ai_credits');
 });
 
-test('one-time packs: approved prices, credits and live Stripe price ids (env override wins)', () => {
+test('per-action credit costs cover worst-case xAI cost (never under-charged)', () => {
+  const expected = {
+    text_quote: [2, 2],
+    photo_estimate: [9, 13],
+    photo_analyze: [5, 5],
+    line_rewrite: [2, 2],
+    receipt_scan: [3, 3],
+    job_render: [5, 5],
+    translation: [5, 9],
+    receptionist_message: [3, 3],
+  };
+  for (const f of A.AI_FEATURE_ORDER) {
+    const min = A.creditCost(f);
+    const max = A.maxCreditCost(f);
+    assert.deepEqual([f, min, max], [f, ...expected[f]]);
+    assert.ok(max * A.CREDIT_USD + 1e-9 >= A.AI_ACTION_COSTS[f].worstCaseUsd, `${f} max credits cover worst case`);
+  }
+  assert.equal(A.creditCost('photo_estimate', { photos: 1 }), 9);
+  assert.equal(A.creditCost('photo_estimate', { photos: 3 }), 11);
+  assert.equal(A.creditCost('photo_estimate', { photos: 9 }), 13); // clamped to 5 photos
+  assert.equal(A.creditCost('translation', { uiPack: true }), 9);
+  // 1-photo worst case: (4,000 in × $2/M) + (9,500 out × $6/M) = $0.065 ≤ 9 credits ($0.072)
+  assert.ok(9 * A.CREDIT_USD >= 4000 * 2e-6 + 9500 * 6e-6);
+});
+
+test('packs: proposed credit packs (no Stripe price yet → not purchasable), receptionist minutes keep the live price', () => {
   const p = A.AI_PACKS;
   assert.deepEqual(
     A.AI_PACK_ORDER.map((k) => [k, p[k].priceCents, p[k].credits]),
     [
-      ['photo_25', 799, { photo_estimate: 25 }],
-      ['estimate_40_10', 999, { text_quote: 40, photo_analyze: 10 }],
-      ['render_25', 499, { job_render: 25 }],
+      ['credits_500', 1199, { ai_credits: 500 }],
+      ['credits_1500', 3499, { ai_credits: 1500 }],
       ['receptionist_50', 1999, { receptionist_minutes: 50 }],
     ]
   );
-  assert.equal(A.packPriceId('photo_25', {}), 'price_1UhGTbAiPEmDowjcXcGsFQOx');
-  assert.equal(A.packPriceId('estimate_40_10', {}), 'price_1UhGTgAiPEmDowjcuz5ZDhSi');
-  assert.equal(A.packPriceId('render_25', {}), 'price_1UhGTjAiPEmDowjc81fFcEOz');
+  // TODO placeholders until Nathan approves the Stripe products.
+  assert.equal(A.packPriceId('credits_500', {}), '');
+  assert.equal(A.packPriceId('credits_1500', {}), '');
+  assert.equal(A.packPriceId('credits_500', { STRIPE_PRICE_ID_AI_CREDITS_500: ' price_x ' }), 'price_x');
+  assert.equal(A.packPriceId('credits_1500', { STRIPE_PRICE_ID_AI_CREDITS_1500: 'price_y' }), 'price_y');
   assert.equal(A.packPriceId('receptionist_50', {}), 'price_1UhGTlAiPEmDowjcplVbZEEf');
-  assert.equal(A.packPriceId('render_25', { STRIPE_PRICE_ID_AI_PACK_RENDER_25: ' price_test ' }), 'price_test');
-  assert.equal(A.packForFeature('photo_estimate'), 'photo_25');
-  assert.equal(A.packForFeature('photo_analyze'), 'estimate_40_10');
-  assert.equal(A.packForFeature('text_quote'), 'estimate_40_10');
-  assert.equal(A.packForFeature('job_render'), 'render_25');
-  assert.equal(A.packForFeature('translation'), null);
-  assert.ok(p.receptionist_50.requiresReceptionistAddon);
+  // The per-item packs created earlier are no longer sold by the code.
+  for (const old of ['photo_25', 'estimate_40_10', 'render_25']) assert.equal(A.isAiPackKey(old), false);
+  for (const id of ['price_1UhGTbAiPEmDowjcXcGsFQOx', 'price_1UhGTgAiPEmDowjcuz5ZDhSi', 'price_1UhGTjAiPEmDowjc81fFcEOz']) {
+    assert.ok(!src('lib/ai-allowance.ts').includes(id), `${id} not wired`);
+  }
+  // ≥60% worst-case margin, also after Stripe's 2.9% + 30¢
+  for (const k of A.AI_CREDIT_PACK_ORDER) {
+    const cost = p[k].credits.ai_credits * A.CREDIT_USD;
+    const net = (p[k].priceCents / 100) * (1 - 0.029) - 0.3;
+    assert.ok(A.packWorstCaseMargin(k) >= 0.6, `${k} gross margin`);
+    assert.ok(1 - cost / net >= 0.6, `${k} margin after Stripe fees`);
+  }
 });
 
 test('period: 6-month promo / card-free trial → monthly from the signup date (anniversary)', () => {
@@ -127,22 +153,30 @@ test('period: Stripe subscription → monthly windows on the renewal day (monthl
   );
 });
 
-test('meter math: 80% warning and 100% limit, packs raise the limit', () => {
-  assert.equal(A.featureUsage('photo_estimate', 15).level, 0);
-  const warn = A.featureUsage('photo_estimate', 16);
-  assert.equal(warn.level, 80);
-  assert.equal(warn.percent, 80);
-  assert.equal(A.featureUsage('photo_estimate', 20).level, 100);
-  const withPack = A.featureUsage('photo_estimate', 20, 25);
-  assert.deepEqual([withPack.limit, withPack.remaining, withPack.level], [45, 25, 0]);
+test('wallet math: bar shows % left, 80% used warns, empty at 0, packs add credits', () => {
+  const full = A.creditWallet(0);
+  assert.deepEqual([full.remaining, full.percentRemaining, full.level], [1000, 100, 0]);
+  const partial = A.creditWallet(380);
+  assert.deepEqual([partial.remaining, partial.percentRemaining, partial.percentUsed, partial.level], [620, 62, 38, 0]);
+  assert.equal(A.creditWallet(799).level, 0);
+  const warn = A.creditWallet(800);
+  assert.deepEqual([warn.level, warn.percentUsed, warn.percentRemaining], [80, 80, 20]);
+  const empty = A.creditWallet(1000);
+  assert.deepEqual([empty.level, empty.remaining, empty.percentRemaining], [100, 0, 0]);
+  const pack = A.creditWallet(1000, 500);
+  assert.deepEqual([pack.limit, pack.remaining, pack.level], [1500, 500, 0]);
+  const trial = A.creditWallet(100, 0, 'trial');
+  assert.deepEqual([trial.included, trial.remaining, trial.percentRemaining], [400, 300, 75]);
 });
 
-test('limit payload is friendly and points at the right pack', () => {
-  const p = A.allowanceReachedPayload({ feature: 'photo_estimate', used: 20, limit: 20, periodEnd: '2026-12-14T15:00:00Z' });
-  assert.equal(p.code, 'ai_allowance_reached');
-  assert.equal(p.packKey, 'photo_25');
-  assert.match(p.error, /all 20 estimates included this month/);
-  assert.match(p.error, /resets on December 14/);
+test('out-of-credits payload is friendly', () => {
+  const p = A.allowanceReachedPayload({ feature: 'photo_estimate', needed: 11, used: 1000, limit: 1000, periodEnd: '2026-12-14T15:00:00Z' });
+  assert.equal(p.code, 'ai_credits_needed');
+  assert.equal(p.remaining, 0);
+  assert.match(p.error, /used all your EA credits/);
+  assert.match(p.error, /reset on December 14/);
+  const short = A.allowanceReachedPayload({ feature: 'photo_estimate', needed: 13, used: 990, limit: 1000, periodEnd: '2026-12-14T15:00:00Z' });
+  assert.match(short.error, /You have 10 EA credits left and a photo estimate needs 13/);
 });
 
 test('kill switch: AI_MONTHLY_ALLOWANCES=off', () => {
@@ -150,27 +184,30 @@ test('kill switch: AI_MONTHLY_ALLOWANCES=off', () => {
   assert.equal(A.isAllowanceEnforced({ AI_MONTHLY_ALLOWANCES: 'off' }), false);
 });
 
-test('reserve: under the allowance → allowed and remembered for refund', async () => {
+test('reserve: enough credits → allowed, deducts the action cost from the ai_credits wallet', async () => {
   const admin = fakeAdmin({ rpc: { ai_usage_reserve: () => ({ data: [{ allowed: true, used: 3, bonus: 0 }], error: null }) } });
   const req = new Request('https://app.test/api/grok', { method: 'POST' });
-  const res = await S.reserveAiAllowance(req, 'owner-1', 'line_rewrite', 1, { admin, env: {}, now: new Date('2026-11-29T12:00:00Z') });
+  const res = await S.reserveAiAllowance(req, 'owner-1', 'line_rewrite', undefined, { admin, env: {}, now: new Date('2026-11-29T12:00:00Z') });
   assert.equal(res, null);
   assert.equal(S.hasAiReservation(req), true);
   const call = admin.calls.find((c) => c.name === 'ai_usage_reserve');
-  assert.deepEqual(call.args, { p_user_id: 'owner-1', p_period_start: '2026-11-01', p_feature: 'line_rewrite', p_included: 25, p_count: 1 });
+  assert.deepEqual(call.args, { p_user_id: 'owner-1', p_period_start: '2026-11-01', p_feature: 'ai_credits', p_included: 1000, p_count: 2 });
+  const req2 = new Request('https://app.test/api/photo-estimate', { method: 'POST' });
+  await S.reserveAiAllowance(req2, 'owner-1', 'photo_estimate', A.creditCost('photo_estimate', { photos: 4 }), { admin, env: {} });
+  assert.equal(admin.calls.at(-1).args.p_count, 12);
 });
 
-test('reserve: allowance used up → 402 ai_allowance_reached (nothing reserved)', async () => {
+test('reserve: not enough credits → 402 ai_credits_needed (nothing reserved)', async () => {
   const admin = fakeAdmin({
     sub: { status: 'active', stripe_subscription_id: 'sub_1', current_period_end: '2026-12-14T15:00:00Z' },
-    rpc: { ai_usage_reserve: () => ({ data: [{ allowed: false, used: 20, bonus: 0 }], error: null }) },
+    rpc: { ai_usage_reserve: () => ({ data: [{ allowed: false, used: 995, bonus: 0 }], error: null }) },
   });
   const req = new Request('https://app.test/api/photo-estimate', { method: 'POST' });
-  const res = await S.reserveAiAllowance(req, 'owner-1', 'photo_estimate', 1, { admin, env: {}, now: new Date('2026-11-29T12:00:00Z') });
+  const res = await S.reserveAiAllowance(req, 'owner-1', 'photo_estimate', 13, { admin, env: {}, now: new Date('2026-11-29T12:00:00Z') });
   assert.equal(res.status, 402);
   const body = await res.json();
-  assert.equal(body.code, 'ai_allowance_reached');
-  assert.equal(body.limit, 20);
+  assert.equal(body.code, 'ai_credits_needed');
+  assert.deepEqual([body.limit, body.remaining, body.needed], [1000, 5, 13]);
   assert.equal(body.resetsAt, '2026-12-14T15:00:00.000Z');
   assert.equal(S.hasAiReservation(req), false);
   assert.equal(admin.calls[0].args.p_period_start, '2026-11-14');
@@ -211,8 +248,8 @@ test('withAiAllowanceRefund: failed AI response refunds; success and 402 do not'
     },
   });
   const req = new Request('https://app.test/api/receipts/scan', { method: 'POST' });
-  await S.reserveAiAllowance(req, 'owner-9', 'receipt_scan', 1, { admin, env: {} });
-  assert.equal(await S.refundAiAllowance(req, admin), 1);
+  await S.reserveAiAllowance(req, 'owner-9', 'receipt_scan', undefined, { admin, env: {} });
+  assert.equal(await S.refundAiAllowance(req, admin), 3);
   assert.equal(await S.refundAiAllowance(req, admin), 0);
   assert.equal(await S.refundAiAllowance(new Request('https://x/y'), admin), 0);
 });
@@ -268,19 +305,28 @@ test('receptionist: per-period cap (incl. +50 packs) drives the AI decision and 
   assert.ok(src('lib/receptionist-usage.ts').includes('monthAiMinutesCap: includedAiMinutesForPeriod(p.periodStart) + bonusMinutes'));
 });
 
-test('UI: meter in Billing, watcher mounted once, store apps never show prices or buy buttons', () => {
+test('UI: credit bar in the header and Billing, watcher mounted once, store apps never show prices or buy buttons', () => {
   const page = src('app/page.tsx');
   assert.match(page, /<AiAllowanceWatcher getAccessToken=\{getSessionAccessToken\}/);
   assert.match(page, /id="ai-usage"[\s\S]{0,120}<AiUsageCard/);
+  assert.match(page, /<AiCreditBarLive getAccessToken=\{getSessionAccessToken\} onOpenUsage=\{openAiUsage\} \/>[\s\S]{0,120}logOut/);
   const ui = src('components/AiUsage.tsx');
-  // Limit dialog: Buy more only when not native; native gets "Manage on the web".
-  assert.match(ui, /\{!nativeApp && \(\s*<Button[\s\S]{0,400}Buy more/);
+  // Bar = % remaining
+  assert.match(ui, /aria-valuenow=\{wallet\.percentRemaining\}/);
+  assert.match(ui, /width: `\$\{wallet\.percentRemaining\}%`/);
+  // Out-of-credits: Add credits only on the web for owners; native gets "Manage on the web".
+  assert.match(ui, /\{!nativeApp && !isCrew && \(\s*<Button[\s\S]{0,300}Add credits/);
   assert.match(ui, /nativeApp \? \(\s*<ManageOnWeb \/>/);
   assert.match(ui, /Manage on the web/);
-  // Meter: packs only on the web for owners.
-  assert.match(ui, /const canBuy = AI_PACK_PURCHASE_ENABLED && !nativeApp && !usage\.isCrew/);
-  assert.match(ui, /pack during your free trial does not end it/);
+  // Billing card: packs only on the web for owners, and only when the price is configured.
+  assert.match(ui, /\{nativeApp \? \(\s*<ManageOnWeb \/>\s*\) : usage\.isCrew \?/);
+  assert.match(ui, /AI_PACK_PURCHASE_ENABLED && p\.purchasable !== false/);
+  assert.match(ui, /Coming soon/);
+  // One-time 80% heads-up per period
+  assert.match(ui, /u\.wallet\.level >= 80 && u\.wallet\.level < 100/);
+  assert.match(ui, /ea_ai_credits_warn_/);
   assert.doesNotMatch(ui, /6-month|14-day/);
+  assert.match(ui, /does not end it/);
 });
 
 test('migration is additive only and server-only', () => {
@@ -298,24 +344,31 @@ test('migration is additive only and server-only', () => {
   assert.match(sql, /ON CONFLICT \(stripe_checkout_session_id\) DO NOTHING/);
 });
 
-test("What's included page matches the code (allowances, receptionist minutes, pack prices)", () => {
-  const html = src('website/whats-included.html').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
-  for (const [, v] of Object.entries(A.AI_ALLOWANCES)) {
-    assert.ok(html.toLowerCase().includes(`${v.included} ${v.label.toLowerCase()}`), `page lists ${v.included} ${v.label}`);
+test("What's included page matches the code (credits, tools, no per-item numbers, receptionist, packs)", () => {
+  const raw = src('website/whats-included.html');
+  const html = raw.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
+  assert.ok(html.includes(`${A.formatCredits(A.AI_MONTHLY_CREDITS.paid)} EA credits for AI each month`));
+  assert.match(html, /Credits reset each billing month\./);
+  for (const tool of ['AI quotes', 'Photo estimates', 'Photo analysis', 'Line rewrites', 'Receipt scans', 'Job renders', 'Translations', 'In-app receptionist messages']) {
+    assert.ok(html.includes(tool), tool);
   }
-  assert.match(html, new RegExp(`${C.RECEPTIONIST_CAPS.monthlyAiMinutes} minutes/month \\(${C.RECEPTIONIST_CAPS.dailyAiMinutes}/day max\\)`));
-  for (const k of A.AI_PACK_ORDER) assert.ok(html.includes(A.AI_PACKS[k].priceDisplay.replace('$', '$')), `${k} price`);
-  assert.match(html, /\+25 photo estimates/);
-  assert.match(html, /\+40 text AI quotes and \+10 single-photo analyzes/);
-  assert.match(html, /\+25 job renders/);
+  // "roughly 500 AI quotes or 75 photo estimates" comes from the cost table.
+  const quotes = Math.floor(A.AI_MONTHLY_CREDITS.paid / A.creditCost('text_quote'));
+  const photos = Math.floor(A.AI_MONTHLY_CREDITS.paid / A.maxCreditCost('photo_estimate'));
+  assert.equal(quotes, 500);
+  assert.equal(Math.floor(photos / 5) * 5, 75);
+  assert.ok(html.includes(`roughly ${quotes} AI quotes or ${Math.floor(photos / 5) * 5} photo estimates`));
+  // No per-item numbers (old allowances) and no trial amounts.
+  assert.doesNotMatch(html, /\b(60 text AI quotes|20 photo estimates|15 single-photo|25 line rewrites|10 receipt scans|10 job renders|50 translations|20 in-app)\b/i);
+  assert.ok(!html.includes(`${A.AI_MONTHLY_CREDITS.trial} `), 'trial credits not published');
+  assert.doesNotMatch(html, /6-month|14-day|2-month|demo pool|signup anniversary|allowance/i);
+  // Credit packs: no prices until the Stripe prices exist; receptionist minutes keep theirs.
+  assert.match(html, /Add more credits anytime/);
+  for (const k of A.AI_CREDIT_PACK_ORDER) assert.ok(!html.includes(A.AI_PACKS[k].priceDisplay), `${k} price hidden until Stripe is set`);
+  assert.match(html, new RegExp(`Receptionist minutes — \\${A.AI_PACKS.receptionist_50.priceDisplay}`));
   assert.match(html, /\+50 AI receptionist minutes/);
-  assert.match(html, /Allowances reset each billing month\./);
-  // Trial allowances are in-app only: the page must not name trial lengths or trial numbers.
-  assert.doesNotMatch(html, /6-month|14-day|2-month|demo pool|signup anniversary/i);
-  for (const f of A.AI_FEATURE_ORDER) {
-    const n = A.AI_TRIAL_ALLOWANCES[f];
-    assert.ok(!html.toLowerCase().includes(`${n} ${A.AI_ALLOWANCES[f].label.toLowerCase()}`), `trial number for ${f} not published`);
-  }
+  assert.match(html, new RegExp(`${C.RECEPTIONIST_CAPS.monthlyAiMinutes} minutes/month \\(${C.RECEPTIONIST_CAPS.dailyAiMinutes}/day max\\)`));
+  assert.match(html, /\$49\.99/);
 });
 
 test("What's included crew block matches the crew code (price, tabs, owner-only, AI sharing)", () => {
@@ -331,30 +384,20 @@ test("What's included crew block matches the crew code (price, tabs, owner-only,
     assert.ok(html.includes(label), `crew tab ${label}`);
   }
   assert.match(html, /see pricing and whether they can see estimates & financials/);
-  assert.match(html, /crew members share them with you/);
+  assert.match(html, /AI tools use your account's EA credits — crew members share them with you/);
   // Crew share the owner's allowance: every metered route meters the workspace OWNER id.
   for (const r of ['ai-quote', 'photo-estimate', 'grok', 'receipts/scan', 'job-render', 'translate', 'receptionist']) {
     assert.match(src(`app/api/${r}/route.ts`), /reserveAiAllowance\(\s*request,\s*(await workspaceOwnerId\(|[a-zA-Z.]*[oO]wner)/, `${r} meters the owner`);
   }
-  assert.match(html, /Owner only: Company Profile, billing and subscriptions, top-up packs, adding crew, and payment settings/);
+  assert.match(html, /Owner only: Company Profile, billing and subscriptions, adding AI credits, adding crew, and payment settings/);
   assert.match(src('app/api/crew/invite/route.ts'), /Crew accounts cannot invite other crew members/);
   assert.match(src('app/api/crew/seat-checkout/route.ts'), /Crew accounts cannot purchase crew seats/);
   assert.match(src('lib/crew-redaction.ts'), /'paymentSettings'/);
   assert.match(html, /keep access until the end of the month already paid/);
 });
 
-test('trial accounts (not paid yet) get the smaller trial allowance; paid get full', () => {
+test('trial accounts (not paid yet) get the 400-credit wallet; paid get 1,000', () => {
   const now = new Date('2026-11-29T22:00:00Z');
-  for (const f of A.AI_FEATURE_ORDER) {
-    const paid = A.AI_ALLOWANCES[f].included;
-    const trial = A.AI_TRIAL_ALLOWANCES[f];
-    assert.ok(trial > 0 && trial < paid, `${f} trial ${trial} < paid ${paid}`);
-    assert.ok(trial >= Math.floor(paid / 3) && trial <= Math.ceil(paid / 2), `${f} trial is a third to half of paid`);
-    assert.equal(A.featureUsage(f, 0, 0, 'trial').included, trial);
-    assert.equal(A.featureUsage(f, 0, 0, 'paid').included, paid);
-    assert.equal(A.featureUsage(f, 0).included, paid);
-  }
-  // Card trial (Stripe trialing) and card-free promo (trialing, no Stripe sub) → trial
   assert.equal(A.allowanceTier({ status: 'trialing', stripeSubscriptionId: 'sub_1', currentPeriodEnd: '2026-12-10T00:00:00Z' }, now), 'trial');
   assert.equal(A.allowanceTier({ status: 'trialing', createdAt: '2026-10-01T00:00:00Z', trialEndsAt: '2027-04-01T00:00:00Z' }, now), 'trial');
   assert.equal(A.allowanceTier({ status: 'none', trialEndsAt: '2026-12-05T00:00:00Z' }, now), 'trial');
@@ -362,41 +405,31 @@ test('trial accounts (not paid yet) get the smaller trial allowance; paid get fu
   assert.equal(A.allowanceTier({ status: 'active', stripeSubscriptionId: 'sub_1' }, now), 'paid');
   assert.equal(A.allowanceTier({ status: 'past_due', stripeSubscriptionId: 'sub_1' }, now), 'paid');
   assert.equal(A.allowanceTier(null, now), 'paid');
-  // Card trial window ends on the trial end → first paid month is a fresh window.
+  assert.ok(A.AI_MONTHLY_CREDITS.trial / A.AI_MONTHLY_CREDITS.paid === 0.4);
   const trialP = A.allowancePeriod({ status: 'trialing', stripeSubscriptionId: 'sub_1', currentPeriodEnd: '2026-12-10T15:00:00Z', trialEndsAt: '2026-12-10T15:00:00Z' }, now);
   assert.equal(trialP.tier, 'trial');
   assert.equal(trialP.periodEnd, '2026-12-10T15:00:00.000Z');
-  assert.equal(trialP.trialEndsAt, '2026-12-10T15:00:00Z');
   const paidP = A.allowancePeriod({ status: 'active', stripeSubscriptionId: 'sub_1', currentPeriodEnd: '2027-01-10T15:00:00Z' }, new Date('2026-12-11T00:00:00Z'));
   assert.equal(paidP.tier, 'paid');
   assert.equal(paidP.periodStart, '2026-12-10');
-  assert.notEqual(paidP.periodStart, trialP.periodStart);
 });
 
-test('trial limit payload explains the smaller trial allowance and keeps the pack', () => {
-  const p = A.allowanceReachedPayload({ feature: 'photo_estimate', used: 8, limit: 8, periodEnd: '2026-12-13T15:00:00Z', tier: 'trial', trialEndsAt: '2026-12-13T15:00:00Z' });
-  assert.equal(p.tier, 'trial');
-  assert.equal(p.paidIncluded, 20);
-  assert.equal(p.trialEndsAt, '2026-12-13T15:00:00Z');
-  assert.equal(p.packKey, 'photo_25');
-  assert.match(p.error, /free trial includes a smaller AI allowance; the paid plan includes 20 a month/);
-  const paid = A.allowanceReachedPayload({ feature: 'photo_estimate', used: 20, limit: 20, periodEnd: '2026-12-13T15:00:00Z' });
-  assert.equal(paid.tier, 'paid');
-  assert.equal(paid.trialEndsAt, null);
-  assert.doesNotMatch(paid.error, /trial/);
+test('trial out-of-credits payload tells them the paid plan has 1,000 a month', () => {
+  const p = A.allowanceReachedPayload({ feature: 'photo_estimate', needed: 11, used: 400, limit: 400, periodEnd: '2026-12-13T15:00:00Z', tier: 'trial', trialEndsAt: '2026-12-13T15:00:00Z' });
+  assert.deepEqual([p.tier, p.paidMonthly, p.trialEndsAt, p.limit], ['trial', 1000, '2026-12-13T15:00:00Z', 400]);
+  const paid = A.allowanceReachedPayload({ feature: 'photo_estimate', needed: 11, used: 1000, limit: 1000, periodEnd: '2026-12-13T15:00:00Z' });
+  assert.deepEqual([paid.tier, paid.trialEndsAt], ['paid', null]);
 });
 
-test('reserve passes the trial allowance to the RPC for a trialing owner', async () => {
+test('reserve passes the 400-credit trial wallet to the RPC for a trialing owner', async () => {
   const seen = [];
   const admin = fakeAdmin({
     sub: { status: 'trialing', stripe_subscription_id: null, current_period_end: null, created_at: '2026-11-13T15:00:00Z', trial_ends_at: '2027-05-13T15:00:00Z' },
-    rpc: { ai_usage_reserve: (args) => { seen.push(args); return { data: [{ allowed: false, used: 8, bonus: 0 }], error: null }; } },
+    rpc: { ai_usage_reserve: (args) => { seen.push(args); return { data: [{ allowed: false, used: 395, bonus: 0 }], error: null }; } },
   });
-  const res = await S.reserveAiAllowance(new Request('https://x/api/photo-estimate', { method: 'POST' }), 'owner-1', 'photo_estimate', 1, { admin, now: new Date('2026-11-29T22:00:00Z'), env: {} });
-  assert.equal(seen[0].p_included, 8);
+  const res = await S.reserveAiAllowance(new Request('https://x/api/photo-estimate', { method: 'POST' }), 'owner-1', 'photo_estimate', 9, { admin, now: new Date('2026-11-29T22:00:00Z'), env: {} });
+  assert.deepEqual([seen[0].p_included, seen[0].p_count, seen[0].p_feature], [400, 9, 'ai_credits']);
   assert.equal(res.status, 402);
   const body = await res.json();
-  assert.equal(body.tier, 'trial');
-  assert.equal(body.limit, 8);
-  assert.equal(body.paidIncluded, 20);
+  assert.deepEqual([body.tier, body.limit, body.remaining, body.paidMonthly], ['trial', 400, 5, 1000]);
 });
