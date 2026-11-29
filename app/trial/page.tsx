@@ -19,7 +19,6 @@ import { trackSignupConversion } from '@/lib/meta-pixel';
 
 const APP_HOME = '/';
 const DEFAULT_TRIAL_DAYS = 14;
-const CAPPED_OFFER_LIMIT = 20;
 
 type Plan = 'monthly' | 'yearly';
 type Offer = 'standard' | '2mo' | '6mo';
@@ -47,7 +46,7 @@ const OFFER_DAYS: Record<Offer, number> = {
   '6mo': 180,
 };
 
-type Spots = { limit: number; remaining: number; open: boolean } | null;
+type Spots = { open: boolean } | null;
 
 function TrialForm() {
   const searchParams = useSearchParams();
@@ -111,12 +110,9 @@ function TrialForm() {
     fetch(`/api/billing/promo-spots?promo=${offer}`, { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (cancelled || !d || typeof d.remaining !== 'number') return;
-        setSpots({
-          limit: Number(d.limit) || CAPPED_OFFER_LIMIT,
-          remaining: Math.max(0, Number(d.remaining) || 0),
-          open: d.open !== false,
-        });
+        // Only the open/closed flag is used in the UI. Counts stay server-side.
+        if (cancelled || !d || typeof d.open !== 'boolean') return;
+        setSpots({ open: d.open });
       })
       .catch(() => {
         /* server still enforces the cap */
@@ -133,9 +129,9 @@ function TrialForm() {
     () =>
       (cardRequired
         ? `Your ${trialLabel} free trial lasts ${trialDays} days and you won't be charged until it ends. After the trial, your plan is billed at ${planPrice} (${planLabel.toLowerCase()}) unless you cancel. Cancel anytime before the trial ends in Profile → Billing → Manage billing and you won't be charged.`
-        : `No credit card is needed to start. This ${trialLabel} free trial (${trialDays} days) is limited to the first ${spots?.limit ?? CAPPED_OFFER_LIMIT} signups. When it ends, you'll need to subscribe at ${planPrice} (${planLabel.toLowerCase()}) to keep access. You won't be charged unless you subscribe. Cancel anytime in Profile → Billing → Manage billing.`) +
+        : `No credit card is needed to start. This ${trialLabel} free trial (${trialDays} days). Limited free trials remain. When it ends, you'll need to subscribe at ${planPrice} (${planLabel.toLowerCase()}) to keep access. You won't be charged unless you subscribe. Cancel anytime in Profile → Billing → Manage billing.`) +
       ` ${PROMO_COVERS_MEMBERSHIP_ONLY}`,
-    [cardRequired, planPrice, planLabel, trialDays, trialLabel, spots?.limit]
+    [cardRequired, planPrice, planLabel, trialDays, trialLabel]
   );
 
   /** Send a just-signed-up user to Stripe Checkout to add a card and start the trial. */
@@ -213,8 +209,8 @@ function TrialForm() {
         });
         const latest = await spotsRes.json().catch(() => ({}));
         if (spotsRes.ok && latest.open === false) {
-          setSpots({ limit: Number(latest.limit) || CAPPED_OFFER_LIMIT, remaining: 0, open: false });
-          setError(`This ${trialLabel} offer is full. All ${latest.limit || CAPPED_OFFER_LIMIT} spots are taken.`);
+          setSpots({ open: false });
+          setError(`This ${trialLabel} offer is full. Please start the standard free trial instead.`);
           return;
         }
       } catch {
@@ -288,11 +284,10 @@ function TrialForm() {
           trialStarted = trialRes.ok;
           if (cappedOffer && !trialRes.ok) {
             if (trialJson.full) {
-              setSpots({ limit: Number(trialJson.limit) || CAPPED_OFFER_LIMIT, remaining: 0, open: false });
+              setSpots({ open: false });
             }
             setError(
-              (trialJson.error ||
-                `This ${trialLabel} offer is full. All ${CAPPED_OFFER_LIMIT} spots are taken.`) +
+              (trialJson.error || `This ${trialLabel} offer is full.`) +
                 ' Your account was created — log in to start the standard free trial.'
             );
             return;
@@ -412,7 +407,7 @@ function TrialForm() {
                 ? ' You will not be charged until the trial ends. Cancel anytime before then and you pay nothing. '
                 : ' No credit card is required to start. After the trial you will need to subscribe to the plan you choose below to keep access. '}
               Then use the same email and password to log in at app.estimateace.com.
-              {cappedOffer ? ` This offer is limited to the first ${spots?.limit ?? CAPPED_OFFER_LIMIT} signups.` : ''}{' '}
+              {cappedOffer ? ' Limited free trials remain.' : ''}{' '}
               {PROMO_COVERS_MEMBERSHIP_ONLY}
             </p>
           </div>
@@ -437,8 +432,7 @@ function TrialForm() {
           {cappedOffer && offerFull && (
             <div className="rounded-2xl border border-red-200 bg-red-50 text-red-900 text-sm p-4 leading-snug space-y-2">
               <p>
-                <strong>This {trialLabel} offer is full.</strong> All {spots?.limit ?? CAPPED_OFFER_LIMIT}{' '}
-                spots have been taken.
+                <strong>This {trialLabel} offer is full.</strong>
               </p>
               <p>
                 You can still try EstimateAce free with our standard{' '}
@@ -452,9 +446,9 @@ function TrialForm() {
               </Link>
             </div>
           )}
-          {cappedOffer && !offerFull && spots && (
+          {cappedOffer && !offerFull && (
             <p className="text-sm font-semibold text-emerald-700">
-              {spots.remaining} of {spots.limit} spots left.
+              Limited free trials remain.
             </p>
           )}
 

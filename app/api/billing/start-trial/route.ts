@@ -131,7 +131,7 @@ export async function POST(request: NextRequest) {
             {
               error: claim.error
                 ? `Could not reserve a ${label} spot right now. Please try again, or start the standard free trial.`
-                : `This ${label} offer is full. All ${claim.limit} spots are taken. You can still start the standard free trial.`,
+                : `This ${label} offer is full. You can still start the standard free trial.`,
               full: !claim.error,
               limit: claim.limit,
               remaining: 0,
