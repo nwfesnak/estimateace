@@ -57,7 +57,7 @@ function logStoreError(label: string, error: { code?: string; message?: string }
   console.warn(`${label}:`, error?.message || error);
 }
 
-/** The owner's current allowance period (billing-anchored, else calendar month ET). */
+/** The owner's current allowance period (billing-anchored, else signup anniversary). */
 export async function loadAllowancePeriod(
   ownerId: string,
   admin: Admin | null = getSupabaseAdmin(),
@@ -67,15 +67,25 @@ export async function loadAllowancePeriod(
   try {
     const { data } = await admin
       .from('subscriptions')
-      .select('status, stripe_subscription_id, current_period_end')
+      .select('status, stripe_subscription_id, current_period_end, created_at')
       .eq('user_id', ownerId)
       .maybeSingle();
     const row = (data || null) as
-      | { status?: string | null; stripe_subscription_id?: string | null; current_period_end?: string | null }
+      | {
+          status?: string | null;
+          stripe_subscription_id?: string | null;
+          current_period_end?: string | null;
+          created_at?: string | null;
+        }
       | null;
     return allowancePeriod(
       row
-        ? { status: row.status, stripeSubscriptionId: row.stripe_subscription_id, currentPeriodEnd: row.current_period_end }
+        ? {
+            status: row.status,
+            stripeSubscriptionId: row.stripe_subscription_id,
+            currentPeriodEnd: row.current_period_end,
+            createdAt: row.created_at,
+          }
         : null,
       now
     );

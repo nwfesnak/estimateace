@@ -78,7 +78,22 @@ test('one-time packs: approved prices, credits and live Stripe price ids (env ov
   assert.ok(p.receptionist_50.requiresReceptionistAddon);
 });
 
-test('period: promo / card-free trial / no subscription → calendar month in New York', () => {
+test('period: 6-month promo / card-free trial → monthly from the signup date (anniversary)', () => {
+  const promo = { status: 'trialing', stripeSubscriptionId: null, currentPeriodEnd: null, createdAt: '2026-11-28T17:41:55Z' };
+  assert.deepEqual(A.allowancePeriod(promo, new Date('2026-11-29T12:00:00Z')), {
+    periodStart: '2026-11-28',
+    periodEnd: '2026-12-28T17:41:55.000Z',
+    basis: 'anniversary',
+  });
+  assert.equal(A.allowancePeriod(promo, new Date('2027-03-01T00:00:00Z')).periodStart, '2027-02-28');
+  assert.equal(A.allowancePeriod(promo, new Date('2026-12-28T17:41:54Z')).periodStart, '2026-11-28');
+  assert.equal(A.allowancePeriod(promo, new Date('2026-12-28T17:41:56Z')).periodStart, '2026-12-28');
+  const jan31 = { status: 'trialing', createdAt: '2027-01-31T10:00:00Z' };
+  assert.equal(A.allowancePeriod(jan31, new Date('2027-03-05T00:00:00Z')).periodStart, '2027-02-28');
+  assert.equal(A.allowancePeriod(jan31, new Date('2027-04-05T00:00:00Z')).periodStart, '2027-03-31');
+});
+
+test('period: no signup date or subscription → calendar month in New York', () => {
   // 03:00 UTC on Dec 1 is still Nov 30 in New York.
   const now = new Date('2026-12-01T03:00:00Z');
   const promo = A.allowancePeriod({ status: 'trialing', stripeSubscriptionId: null, currentPeriodEnd: '2027-05-30T00:00:00Z' }, now);

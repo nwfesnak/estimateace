@@ -14,7 +14,9 @@
  *    anchored to the subscription's renewal day, e.g. renews the 14th → allowance resets
  *    on the 14th of every month. Yearly members get the same MONTHLY allowance.
  *  - No Stripe subscription (6-month promo, card-free trials, comped accounts):
- *    calendar month in America/New_York (resets on the 1st).
+ *    monthly windows from the signup date (subscriptions.created_at), i.e. the
+ *    "signup anniversary" described on website/whats-included.html.
+ *  - Neither known: calendar month in America/New_York (resets on the 1st).
  */
 
 export const ALLOWANCE_TIME_ZONE = 'America/New_York';
@@ -142,7 +144,7 @@ export function packForFeature(feature: AiFeature): AiPackKey | null {
 // Periods
 // ---------------------------------------------------------------------------
 
-export type AllowanceBasis = 'billing' | 'calendar';
+export type AllowanceBasis = 'billing' | 'anniversary' | 'calendar';
 export type AllowancePeriod = {
   /** YYYY-MM-DD key for the counters. */
   periodStart: string;
@@ -155,6 +157,8 @@ export type AllowanceSubscription = {
   status?: string | null;
   stripeSubscriptionId?: string | null;
   currentPeriodEnd?: string | null;
+  /** Signup / subscriptions row creation time (anniversary anchor without Stripe billing). */
+  createdAt?: string | null;
 };
 
 const BILLING_STATUSES = new Set(['active', 'trialing', 'past_due']);
@@ -222,6 +226,17 @@ export function allowancePeriod(sub: AllowanceSubscription | null | undefined, n
       const start = addMonthsClamped(end, -k);
       if (start.getTime() <= now.getTime()) {
         return { periodStart: isoDay(start), periodEnd: addMonthsClamped(end, -(k - 1)).toISOString(), basis: 'billing' };
+      }
+    }
+  }
+  const created = sub?.createdAt ? new Date(sub.createdAt) : null;
+  if (created && !Number.isNaN(created.getTime()) && created.getTime() <= now.getTime()) {
+    const approx =
+      (now.getUTCFullYear() - created.getUTCFullYear()) * 12 + (now.getUTCMonth() - created.getUTCMonth());
+    for (let k = Math.max(0, approx + 1); k >= 0; k--) {
+      const start = addMonthsClamped(created, k);
+      if (start.getTime() <= now.getTime()) {
+        return { periodStart: isoDay(start), periodEnd: addMonthsClamped(created, k + 1).toISOString(), basis: 'anniversary' };
       }
     }
   }

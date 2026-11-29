@@ -32,7 +32,7 @@ export type AiUsageResponse = {
   enforced: boolean;
   periodStart: string;
   periodEnd: string;
-  basis: 'billing' | 'calendar';
+  basis: 'billing' | 'anniversary' | 'calendar';
   features: FeatureUsage[];
   receptionist: { active: boolean; minutesUsed: number; minutesCap: number; minutesIncluded: number; periodEnd: string } | null;
   isCrew?: boolean;
@@ -85,7 +85,7 @@ export function AiUsageMeter({
           <h3 className="font-semibold text-lg text-[#1e293b]">🤖 AI usage this month</h3>
           <p className="text-sm text-gray-600">
             Your plan includes a monthly AI allowance{reset ? `. It resets on ${reset}` : ''}
-            {usage.basis === 'billing' ? ' (your billing date)' : ''}. You&apos;ll see a heads-up at {WARN_PERCENT}%.
+            {usage.basis === 'billing' ? ' (your billing date)' : usage.basis === 'anniversary' ? ' (your signup date)' : ''}. You&apos;ll see a heads-up at {WARN_PERCENT}%.
           </p>
         </div>
         {!usage.available && (
