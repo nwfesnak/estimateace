@@ -4,8 +4,6 @@ import { getSupabaseAdmin } from '@/lib/supabase/admin';
 import { runInactivityDigest } from '@/lib/inactivity-digest-runner';
 import { buildInactivityDigestDeps } from '@/lib/inactivity-digest-deps';
 
-export const inactivityDigestMaxDuration = 60;
-
 function authorized(request: NextRequest, secret: string): boolean {
   const got = Buffer.from(String(request.headers.get('authorization') || ''));
   const want = Buffer.from(`Bearer ${secret}`);

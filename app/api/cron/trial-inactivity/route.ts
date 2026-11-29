@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
-import { handleInactivityDigestCron, inactivityDigestMaxDuration } from '@/lib/inactivity-digest-cron';
+import { handleInactivityDigestCron } from '@/lib/inactivity-digest-cron';
 
-export const maxDuration = inactivityDigestMaxDuration;
+export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
 
 /**
