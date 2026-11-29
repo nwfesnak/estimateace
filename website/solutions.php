@@ -1,6 +1,6 @@
 <?php
 $page_title = 'Solutions | EstimateAce for Home & Commercial Service Pros';
-$page_description = 'Estimating, AI pricing, scheduling, invoicing, and field documentation solutions for HVAC, plumbing, electrical, remodeling, and more.';
+$page_description = 'Photo estimates, LiDAR room scan on Pro iPhones, AI concept renderings, scheduling, invoicing, and field documentation for HVAC, plumbing, electrical, remodeling, and more.';
 include __DIR__ . '/includes/header.php';
 $app_url = 'https://app.estimateace.com';
 ?>
@@ -9,12 +9,27 @@ $app_url = 'https://app.estimateace.com';
   <div class="container">
     <span class="eyebrow">Solutions</span>
     <h1>Software that matches how you actually work</h1>
-    <p class="lead">Every feature in EstimateAce maps to a real job-site problem—quoting, scheduling, documenting, and getting paid without drowning in admin.</p>
+    <p class="lead">Scan a room with your iPhone. Get a priced estimate from photos. Then schedule the work, document the job, and get paid — without drowning in admin.</p>
   </div>
 </section>
 
 <section>
   <div class="container cards-2">
+    <article class="card icon-card" id="photo-estimate">
+      <div class="icon">CAM</div>
+      <h3>Photo estimates</h3>
+      <p>Snap 1–5 job photos, add a note, and AI drafts priced, editable line items — with upsell suggestions you can keep or drop.</p>
+    </article>
+    <article class="card icon-card" id="room-scan">
+      <div class="icon">SCAN</div>
+      <h3>LiDAR room scan</h3>
+      <p>On LiDAR-equipped Pro iPhones (iPhone 12 Pro or newer Pro models, iOS 16+), scan a room to auto-fill floor and wall area, perimeter, ceiling height, and door and window counts. Other iPhones use manual length, width, and height. The iPhone app listing is coming soon and is not published yet. Measurements are a starting point, not a guarantee.</p>
+    </article>
+    <article class="card icon-card" id="renderings">
+      <div class="icon">AI</div>
+      <h3>Concept renderings</h3>
+      <p>Before-and-after AI concept renderings on the estimate and customer approval page, clearly labelled as concept renderings.</p>
+    </article>
     <article class="card icon-card" id="estimating">
       <div class="icon">EST</div>
       <h3>Estimating & proposals</h3>
@@ -23,7 +38,7 @@ $app_url = 'https://app.estimateace.com';
     <article class="card icon-card" id="ai-pricing">
       <div class="icon">AI</div>
       <h3>AI Price Quote</h3>
-      <p>Grok-powered materials and labor research with toggles for what clients see. Price confidently on complex jobs.</p>
+      <p>Grok-powered materials and labor research from photos, notes, or a room scan, with toggles for what clients see. You approve every number.</p>
     </article>
     <article class="card icon-card" id="invoicing">
       <div class="icon">PAY</div>
