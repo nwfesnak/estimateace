@@ -252,34 +252,21 @@ test('export: CSV + JSON contents, secrets stripped, formulas defused', async ()
   assert.ok(!byName['crew.json'].includes('crew_user_id'));
 });
 
-test('wiring: cron secret, dry-run by default, vercel cron, migration safety', () => {
+test('legacy trial-inactivity cron path is now the admin digest and cannot delete', () => {
   const route = src('app/api/cron/trial-inactivity/route.ts');
-  assert.match(route, /timingSafeEqual/);
-  assert.match(route, /const dryRun = forceDry \|\| mode !== 'live'/);
+  assert.match(route, /handleInactivityDigestCron/);
+  assert.doesNotMatch(route, /runTrialInactivity|purgeClosedAccount|deleteAccount/);
   const vercel = JSON.parse(src('vercel.json'));
-  assert.ok(vercel.crons.some((c) => c.path === '/api/cron/trial-inactivity'));
-  const sql = src('supabase/trial-inactivity-2026-11.sql');
-  assert.match(sql, /WHERE sub\.status = 'trialing'/);
-  assert.match(sql, /AND sub\.account_closes_at IS NULL/);
-  assert.match(sql, /crew_members cm WHERE cm\.crew_user_id = u\.id/);
-  assert.match(sql, /crew_seat_subscriptions cs/);
-  assert.match(sql, /receptionist_accounts ra/);
-  assert.match(sql, /VALUES \('account-exports', 'account-exports', false\)/);
-  assert.match(sql, /REVOKE ALL ON FUNCTION public\.trial_inactivity_candidates/);
-  assert.match(sql, /WHERE cleared_at IS NULL AND deleted_at IS NULL/);
-  const deps = src('lib/trial-inactivity-deps.ts');
-  assert.match(deps, /idempotencyKey: `trial-warning\/\$\{cycle\.id\}`/);
-  assert.match(deps, /idempotencyKey: `trial-export\/\$\{cycle\.id\}`/);
-  assert.match(deps, /deleteAccount: \(userId\) => purgeClosedAccount\(userId\)/);
-  assert.match(deps, /stripe\.invoices\.list/);
+  assert.ok(!vercel.crons.some((c) => c.path === '/api/cron/trial-inactivity'));
+  assert.ok(vercel.crons.some((c) => c.path === '/api/cron/inactivity-digest' && c.schedule === '0 15 * * *'));
 });
 
-test('signup + terms + privacy explain the rule', () => {
+test('signup + terms + privacy no longer threaten inactivity deletion', () => {
   const trial = src('app/trial/page.tsx');
-  assert.match(trial, /offer === '2mo' && \(/);
-  assert.match(trial, /TRIAL_INACTIVITY_NOTICE/);
-  assert.match(T.TRIAL_INACTIVITY_NOTICE, /20 days/);
-  assert.match(T.TRIAL_INACTIVITY_NOTICE, /30 days total/);
+  assert.doesNotMatch(trial, /TRIAL_INACTIVITY_NOTICE/);
+  assert.doesNotMatch(trial, /trial account deleted/);
   assert.match(src('app/terms/page.tsx'), /id="trial-inactivity"/);
-  assert.match(src('app/privacy/page.tsx'), /Inactive promotional trials/);
+  assert.match(src('app/terms/page.tsx'), /We do not delete your account or your data just because you have not signed in/);
+  assert.doesNotMatch(src('app/privacy/page.tsx'), /Inactive promotional trials/);
+  assert.match(src('app/privacy/page.tsx'), /we do not delete your account or your data solely because the/);
 });
