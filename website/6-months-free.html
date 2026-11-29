@@ -150,6 +150,38 @@
     <footer class="bg-slate-900 text-white/70 text-sm py-8 text-center">
         <p>© 2026 EstimateAce. All rights reserved.</p>
     </footer>
+    <script id="utm-forward">
+      // Forward the ad's utm_* / fbclid params to the app's /trial links so each
+      // signup records which post or ad it came from. Same allow-list and caps as
+      // lib/signup-attribution.ts (the app sanitizes again server-side).
+      (function () {
+        var MAX = { utm_source: 100, utm_medium: 100, utm_campaign: 150, utm_content: 150, fbclid: 255 };
+        function clean(v, max) {
+          v = String(v || '').slice(0, 2000).replace(/\s+/g, ' ').replace(/[^A-Za-z0-9 _\-.:\/+|~()%]/g, '').replace(/ {2,}/g, ' ').trim();
+          return v.slice(0, max).trim();
+        }
+        var incoming = new URLSearchParams(window.location.search);
+        var keep = [];
+        Object.keys(MAX).forEach(function (k) {
+          var v = clean(incoming.get(k), MAX[k]);
+          if (v) keep.push([k, v]);
+        });
+        function forward() {
+          if (!keep.length) return;
+          document.querySelectorAll('a[href^="https://app.estimateace.com/trial"]').forEach(function (link) {
+            try {
+              var url = new URL(link.getAttribute('href'));
+              keep.forEach(function (kv) {
+                if (!url.searchParams.has(kv[0])) url.searchParams.set(kv[0], kv[1]);
+              });
+              link.setAttribute('href', url.toString());
+            } catch (e) {}
+          });
+        }
+        window.eaForwardUtms = forward;
+        forward();
+      })();
+    </script>
     <script>
       (function () {
         var spots = document.getElementById('promo-spots');
@@ -163,6 +195,7 @@
                 link.textContent = 'Offer full — start the 14-day trial';
                 link.setAttribute('href', 'https://app.estimateace.com/trial?plan=monthly');
               });
+              if (window.eaForwardUtms) window.eaForwardUtms();
               return;
             }
             if (spots) spots.textContent = data.remaining + ' of 20 spots left. No credit card to start.';

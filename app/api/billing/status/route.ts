@@ -21,6 +21,7 @@ import { getSupabaseAdmin } from '@/lib/supabase/admin';
 import { purgeIfAccountClosed } from '@/lib/account-purge';
 import { seedSettingsFromSignupMetadata, signupFieldsFromMetadata } from '@/lib/signup-profile';
 import { maybeSendAndPersistWelcomeOnboarding, welcomeSkipReason } from '@/lib/welcome-onboarding';
+import { attributionFromMetadata, persistSignupAttribution } from '@/lib/signup-attribution';
 
 function rowToSnapshot(row: any): BillingSnapshot {
   if (!row) return { ...DEFAULT_BILLING_SNAPSHOT };
@@ -46,6 +47,9 @@ export async function GET(request: NextRequest) {
 
     const admin = getSupabaseAdmin();
     let snapshot = { ...DEFAULT_BILLING_SNAPSHOT };
+    // Set when THIS call started a capped card-free promo trial (email-confirm signups):
+    // the app fires the Meta Pixel signup conversion once.
+    let signupConversion: string | null = null;
 
     if (admin) {
       // If close date passed, purge and force re-login
@@ -109,6 +113,7 @@ export async function GET(request: NextRequest) {
           (data.status === 'none' && withTrial.status === 'trialing')
         ) {
           snapshot = withTrial;
+          if (promoDays != null && freeOffer) signupConversion = freeOffer;
           await admin.from('subscriptions').upsert({
             user_id: user.id,
             status: snapshot.status,
@@ -172,6 +177,18 @@ export async function GET(request: NextRequest) {
             }
           }
         }
+        // Email-confirm signups: first billing poll (new subscription row) stores which
+        // post / ad they came from, from user_metadata.attribution saved at signup.
+        if (!data && (user.app_metadata as { is_crew?: boolean } | null)?.is_crew !== true) {
+          const attribution = attributionFromMetadata(user);
+          if (attribution) {
+            const userId = user.id;
+            const promo = String(meta.promo || '');
+            after(async () => {
+              await persistSignupAttribution(admin, userId, attribution, promo);
+            });
+          }
+        }
         try {
           await seedSettingsFromSignupMetadata(admin, user);
         } catch (seedErr) {
@@ -198,6 +215,7 @@ export async function GET(request: NextRequest) {
       enforced: isBillingEnforced() || closed,
       stripeConfigured: isStripeConfigured(),
       stripe: stripeDiag,
+      ...(signupConversion ? { signupConversion } : {}),
     });
   } catch (e) {
     console.error('billing/status:', e);
