@@ -17,7 +17,7 @@ export default function PrivacyPage() {
           </Link>
         </p>
         <h1>Privacy Policy</h1>
-        <p className="text-sm text-slate-500">Last updated: November 20, 2026</p>
+        <p className="text-sm text-slate-500">Last updated: November 29, 2026</p>
 
         <p>
           This Privacy Policy explains how EstimateAce (&quot;we&quot;, &quot;us&quot;) collects and
@@ -66,6 +66,7 @@ export default function PrivacyPage() {
           <li>Stripe — payments</li>
           <li>Resend / Twilio — email/SMS when you enable notifications</li>
           <li>Meta Platforms — advertising measurement on our website only (see section 5C)</li>
+          <li>X Corp. (Twitter) — advertising measurement on our website only (see section 5D)</li>
         </ul>
 
         <h2>4. AI processing (including xAI)</h2>
@@ -98,7 +99,8 @@ export default function PrivacyPage() {
         <p>
           We do not sell your personal information. We share data with processors only as needed to
           run the Service, or if required by law, or with your direction (e.g. payment links you open
-          to third-party apps). Our website also uses the Meta Pixel described in section 5C.
+          to third-party apps). Our website also uses the Meta Pixel and, when it is turned on,
+          the X Pixel described in sections 5C and 5D.
         </p>
         <p>
           <strong>Mobile phone numbers:</strong> We do not sell, rent, or share mobile phone numbers
@@ -129,7 +131,7 @@ export default function PrivacyPage() {
           <li>
             The apps open the same EstimateAce service as the website and store your data in the same
             account. They do not use advertising identifiers and do not track you across other
-            companies&apos; apps or websites; the advertising pixel used on our website is not loaded
+            companies&apos; apps or websites; the advertising pixels used on our website are not loaded
             in the apps.
           </li>
           <li>
@@ -196,6 +198,45 @@ export default function PrivacyPage() {
           </li>
         </ul>
 
+        <h2>5D. Advertising cookies on our website (X Pixel)</h2>
+        <p>
+          Our websites (estimateace.com and app.estimateace.com in a web browser) also use the{' '}
+          <strong>X Pixel</strong> (formerly Twitter), a small piece of code from X Corp., so we can
+          measure how well our X ads work and show EstimateAce ads to people who have visited our
+          website (retargeting). The X Pixel can be turned off with a configuration switch.
+        </p>
+        <ul>
+          <li>
+            <strong>What it collects:</strong> when a page loads, your browser may send X the page
+            address (URL) and the referring page, the fact that the page was viewed, your IP address,
+            browser and device information, the time of the visit, and cookie identifiers. We do not
+            send X your email address, name, phone number, company name, estimates, invoices,
+            customer details, or other business content.
+          </li>
+          <li>
+            <strong>How it is used:</strong> X uses this information to tell us how many people visit
+            after seeing an ad, to build audiences for our ads, and for its own purposes as described
+            in{' '}
+            <a href="https://x.com/privacy" target="_blank" rel="noopener noreferrer">
+              X&apos;s Privacy Policy
+            </a>
+            .
+          </li>
+          <li>
+            <strong>Not in the mobile apps:</strong> the X Pixel is turned off inside the EstimateAce
+            iPhone and Android apps and is never loaded there.
+          </li>
+          <li>
+            <strong>How to opt out:</strong> block third-party cookies or clear cookies in your browser
+            settings, or use a browser or extension that blocks trackers such as static.ads-twitter.com.
+            You can also use the industry opt-out at{' '}
+            <a href="https://optout.aboutads.info" target="_blank" rel="noopener noreferrer">
+              optout.aboutads.info
+            </a>
+            . Opting out does not affect your use of EstimateAce.
+          </li>
+        </ul>
+
         <h2>6. Retention and account deletion</h2>
         <p>
           We retain account and job data while your account is active and as needed for backups,
@@ -238,7 +279,7 @@ export default function PrivacyPage() {
         <ul>
           <li>Update profile and job data in the app</li>
           <li>Manage or cancel subscription via Stripe customer portal when available</li>
-          <li>Opt out of website advertising cookies (see section 5C)</li>
+          <li>Opt out of website advertising cookies (see sections 5C and 5D)</li>
           <li>
             Delete your account in the app or on the web (see section 6), or contact{' '}
             <a href={`mailto:${SUPPORT}`}>{SUPPORT}</a> for access or deletion requests

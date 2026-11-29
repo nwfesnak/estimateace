@@ -16,6 +16,7 @@ import { TRIAL_INACTIVITY_NOTICE } from '@/lib/trial-inactivity';
 import { PROMO_COVERS_MEMBERSHIP_ONLY } from '@/lib/billing';
 import { captureAttribution, type SignupAttribution } from '@/lib/signup-attribution';
 import { trackSignupConversion } from '@/lib/meta-pixel';
+import { trackXPromoClaim } from '@/lib/x-pixel';
 
 const APP_HOME = '/';
 const DEFAULT_TRIAL_DAYS = 14;
@@ -312,9 +313,10 @@ function TrialForm() {
           return;
         }
 
-        // 6-month promo signup succeeded: Meta Pixel conversion (website only, once).
+        // 6-month promo signup succeeded: Meta + X Pixel conversions (website only, once).
         if (cappedOffer && trialStarted) {
           trackSignupConversion(data.session.user.id, '6mo');
+          trackXPromoClaim(data.session.user.id);
         }
         setInfo('Account created — starting your free trial…');
         clearSignupForm();
