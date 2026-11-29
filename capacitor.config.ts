@@ -15,7 +15,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
  *
  * The "EstimateAceApp" user-agent token lets the website (client AND server) know it is
  * running inside the store app: purchase buttons/pricing are hidden (Apple 3.1.1 /
- * Google Play payments policy) and the Meta pixel is not loaded (no tracking = no ATT prompt).
+ * Google Play payments policy) and the Meta and X pixels are not loaded (no tracking = no ATT prompt).
  *
  * On the Mac: see docs/MOBILE_RELEASE.md.
  */

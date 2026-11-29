@@ -81,6 +81,7 @@ import {
 import { buildBillingAccountView } from '@/lib/billing-account';
 import { signupFieldsFromMetadata } from '@/lib/signup-profile';
 import { trackSignupConversion } from '@/lib/meta-pixel';
+import { trackXPromoClaim, trackXTrialSignup } from '@/lib/x-pixel';
 import { isPlatformAdminEmail } from '@/lib/platform-tutorials';
 import {
   approvalBadgeLabel,
@@ -2867,6 +2868,7 @@ export default function Home() {
     const promoParam = params.get('promo');
     const stripeConnect = params.get('stripe_connect');
     const jobPaid = params.get('job_paid');
+    const trialSignup = params.get('trial_signup') === '1';
 
     const cleanUrl = () => {
       const url = new URL(window.location.href);
@@ -2876,6 +2878,7 @@ export default function Home() {
       url.searchParams.delete('promo');
       url.searchParams.delete('stripe_connect');
       url.searchParams.delete('job_paid');
+      url.searchParams.delete('trial_signup');
       url.searchParams.delete('invoice');
       url.searchParams.delete('crew');
       window.history.replaceState({}, '', url.pathname + url.search);
@@ -2939,6 +2942,11 @@ export default function Home() {
     if (!user?.id || !supabase || !billingParam) return;
 
     if (billingParam === 'success') {
+      // Card-required trial Checkout (standard / 2mo) returns with trial_signup=1.
+      // Once-only X conversion; existing subscribers checking out are not tagged.
+      if (trialSignup && user?.id) {
+        trackXTrialSignup(user.id);
+      }
       showMessage('✅ Checkout complete — syncing your subscription…');
       void (async () => {
         try {
@@ -9104,9 +9112,10 @@ export default function Home() {
         setBillingStripeOk(!!data.stripeConfigured || !!data.stripe?.configured);
         setBillingStripeDiag(data.stripe || {});
         // Email-confirm 6-month promo signup: the server just started the trial.
-        // Meta Pixel conversion (website only; once per account per browser).
+        // Meta + X Pixel conversions (website only; once per account per browser).
         if (data.signupConversion === '6mo') {
           trackSignupConversion(user.id, '6mo');
+          trackXPromoClaim(user.id);
         }
       }
     } catch (e) {
