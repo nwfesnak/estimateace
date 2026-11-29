@@ -9,6 +9,7 @@
  *                               confirmation is ON, so there is no session at signup)
  */
 import { sendEmailNotification, sendSmsNotification, formatPhoneE164 } from '@/lib/notifications';
+import { cardFreeOffer } from '@/lib/billing';
 import { claimSubscriptionMarker } from '@/lib/server-markers';
 import { reserveSendQuota } from '@/lib/rate-limit';
 import { getSmsOptIn } from '@/lib/sms-opt-in-store';
@@ -41,6 +42,16 @@ export function getWelcomeAppUrl(): string {
     .replace(/\/$/, '');
 }
 
+/** In-app Contact Us (Profile → Billing / Contact Us). */
+export function getWelcomeContactUrl(): string {
+  return `${getWelcomeAppUrl()}/contact`;
+}
+
+/** True for the 6-month free offer (?promo=6mo and aliases). */
+export function isSixMonthPromo(promo?: string | null): boolean {
+  return cardFreeOffer(promo) === '6mo';
+}
+
 function firstName(name: string): string {
   const n = String(name || '').trim();
   return n ? n.split(/\s+/)[0] : 'there';
@@ -53,10 +64,92 @@ export function buildWelcomeSms(): string {
   return `EstimateAce: Welcome! Watch our quick how-to videos on estimates, invoices & getting paid: ${TUTORIAL_VIDEOS_URL} Reply STOP to opt out.`;
 }
 
-export function buildWelcomeEmail(input: {
+export function buildSixMonthWelcomeEmail(input: {
   name?: string;
   company?: string;
 }): { subject: string; text: string; html: string } {
+  const who = firstName(input.name || '');
+  const appUrl = getWelcomeAppUrl();
+  const contactUrl = getWelcomeContactUrl();
+  const company = String(input.company || '').trim().slice(0, 120);
+  const companyLine = company ? ` for ${company}` : '';
+  const subject = 'Welcome to EstimateAce: your 6 months are free';
+  const text = [
+    `Hi ${who},`,
+    '',
+    `Welcome to EstimateAce${companyLine}!`,
+    '',
+    'You get 6 months (180 days) of EstimateAce membership free, with no card required.',
+    '',
+    'The AI Receptionist and extra crew seats are billed separately if you choose to add them.',
+    '',
+    'After 6 months, it is $29.99/month or $249/year — and only if you choose to stay.',
+    '',
+    'Here are our quick tutorial videos on YouTube. They show you how to build estimates, send them for approval, turn them into invoices, and get paid:',
+    TUTORIAL_VIDEOS_URL,
+    '',
+    'Questions? Send them through Contact Us in the app (Profile → Billing / Contact Us):',
+    contactUrl,
+    '',
+    'Log in to get started:',
+    appUrl,
+    '',
+    'The EstimateAce team',
+    '',
+    'You are receiving this one-time welcome email because you created an EstimateAce account with the 6-month free offer.',
+  ].join('\n');
+
+  const html = `
+    <div style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;line-height:1.5;color:#0f172a;max-width:560px;margin:0 auto">
+      <div style="background:#059669;color:#fff;padding:18px 24px;border-radius:12px 12px 0 0">
+        <div style="font-size:22px;font-weight:800;letter-spacing:-0.02em">EstimateAce</div>
+      </div>
+      <div style="border:1px solid #e2e8f0;border-top:0;padding:24px;border-radius:0 0 12px 12px;background:#fff">
+        <p style="margin:0 0 16px">Hi ${escapeHtml(who)},</p>
+        <p style="margin:0 0 16px"><strong>Welcome to EstimateAce${escapeHtml(companyLine)}!</strong></p>
+        <p style="margin:0 0 16px">You get <strong>6 months (180 days)</strong> of EstimateAce membership free, with <strong>no card required</strong>.</p>
+        <p style="margin:0 0 16px">The AI Receptionist and extra crew seats are billed separately if you choose to add them.</p>
+        <p style="margin:0 0 16px">After 6 months, it is <strong>$29.99/month</strong> or <strong>$249/year</strong> — and only if you choose to stay.</p>
+        <p style="margin:0 0 16px">Here are our quick tutorial videos on YouTube. They show you how to build estimates, send them for approval, turn them into invoices, and get paid:</p>
+        <p style="margin:20px 0">
+          <a href="${escapeAttr(TUTORIAL_VIDEOS_URL)}"
+             style="display:inline-block;background:#059669;color:#fff;text-decoration:none;padding:12px 18px;border-radius:10px;font-weight:700">
+            Watch the tutorial videos
+          </a>
+        </p>
+        <p style="font-size:14px;color:#475569;margin:0 0 16px">Or open this link:<br/>
+          <a href="${escapeAttr(TUTORIAL_VIDEOS_URL)}">${escapeHtml(TUTORIAL_VIDEOS_URL)}</a>
+        </p>
+        <p style="margin:0 0 16px">Questions? Send them through <strong>Contact Us</strong> in the app (Profile → Billing / Contact Us):</p>
+        <p style="margin:20px 0">
+          <a href="${escapeAttr(contactUrl)}"
+             style="display:inline-block;background:#059669;color:#fff;text-decoration:none;padding:12px 18px;border-radius:10px;font-weight:700">
+            Open Contact Us
+          </a>
+        </p>
+        <p style="font-size:14px;color:#475569;margin:0 0 16px">Or open this link:<br/>
+          <a href="${escapeAttr(contactUrl)}" style="color:#059669">${escapeHtml(contactUrl)}</a>
+        </p>
+        <p style="margin:0 0 16px">Log in to get started:<br/>
+          <a href="${escapeAttr(appUrl)}" style="color:#059669">${escapeHtml(appUrl)}</a>
+        </p>
+        <p style="margin:0 0 16px">The EstimateAce team</p>
+        <p style="font-size:12px;color:#94a3b8;margin:0">You are receiving this one-time welcome email because you created an EstimateAce account with the 6-month free offer.</p>
+      </div>
+    </div>
+  `.trim();
+
+  return { subject, text, html };
+}
+
+export function buildWelcomeEmail(input: {
+  name?: string;
+  company?: string;
+  promo?: string | null;
+}): { subject: string; text: string; html: string } {
+  if (isSixMonthPromo(input.promo)) {
+    return buildSixMonthWelcomeEmail(input);
+  }
   const who = firstName(input.name || '');
   const appUrl = getWelcomeAppUrl();
   const company = String(input.company || '').trim().slice(0, 120);
@@ -143,6 +236,8 @@ export async function sendWelcomeOnboarding(input: {
   phone?: string | null;
   name?: string | null;
   company?: string | null;
+  /** When '6mo' (or an alias), send the 6-month-free welcome instead of the tutorial one. */
+  promo?: string | null;
   /** Stable per-account key; Resend drops a second email with the same key within 24h. */
   idempotencyKey?: string;
 }): Promise<WelcomeSendResult> {
@@ -159,7 +254,7 @@ export async function sendWelcomeOnboarding(input: {
 
   if (email && email.includes('@')) {
     try {
-      const msg = buildWelcomeEmail({ name, company });
+      const msg = buildWelcomeEmail({ name, company, promo: input.promo });
       result.email = await sendEmailNotification(email, msg.subject, msg.text, {
         html: msg.html,
         from: WELCOME_FROM,
@@ -241,6 +336,7 @@ export async function maybeSendAndPersistWelcomeOnboarding(input: {
   phone?: string | null;
   name?: string | null;
   company?: string | null;
+  promo?: string | null;
 }): Promise<WelcomeSendResult> {
   const claim = await claimSubscriptionMarker(input.admin, input.userId, 'welcome_onboarding_sent_at');
   if (claim === 'already') {
@@ -260,6 +356,7 @@ export async function maybeSendAndPersistWelcomeOnboarding(input: {
     phone,
     name: input.name,
     company: input.company,
+    promo: input.promo,
     idempotencyKey: `welcome:${input.userId}`,
   });
 }
