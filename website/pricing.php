@@ -12,7 +12,8 @@ $savings = round($monthly * 12 - $annual, 2);
   <div class="container">
     <span class="eyebrow">Pricing</span>
     <h1>AI estimating at a tool price</h1>
-    <p class="lead">Scan a room with your iPhone. Get a priced estimate from photos. Polished scopes, invoices, and ops — one plan. No per-estimate fees.</p>
+    <p class="lead">Scan a room with your iPhone. Get a priced estimate from photos. Polished scopes, invoices, and ops — one plan, with monthly AI allowances.</p>
+    <p style="margin:1rem 0 0;"><a href="/whats-included.html">See what's included</a> — monthly AI allowances, the AI Phone Receptionist add-on, and top-up packs.</p>
   </div>
 </section>
 
@@ -33,6 +34,7 @@ $savings = round($monthly * 12 - $annual, 2);
           <li>Payment provider linking</li>
           <li>PWA — install on home screen</li>
           <li>English, Spanish & French</li>
+          <li>Monthly AI allowances — <a href="/whats-included.html">see what's included</a></li>
         </ul>
         <a class="btn btn-outline btn-lg" href="<?= $app_url ?>/trial?plan=monthly" style="width:100%;">Start Monthly</a>
       </article>
@@ -46,7 +48,7 @@ $savings = round($monthly * 12 - $annual, 2);
           <li>Locked annual rate</li>
           <li>Best for established crews</li>
           <li>Priority onboarding resources</li>
-          <li>Same unlimited AI usage</li>
+          <li>Same monthly AI allowances — <a href="/whats-included.html">see what's included</a></li>
           <li>Appointment reminders included</li>
           <li>Export & archive included</li>
         </ul>

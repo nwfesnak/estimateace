@@ -14,6 +14,7 @@
       <ul>
         <li><a href="/solutions.php">Solutions</a></li>
         <li><a href="/pricing.php">Pricing</a></li>
+        <li><a href="/whats-included.html">What's included</a></li>
         <li><a href="/resources.php">Resources</a></li>
         <li><a href="<?= $app_url ?>">Open App</a></li>
       </ul>

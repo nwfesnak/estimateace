@@ -13,6 +13,7 @@ import {
 } from '@/lib/turnstile';
 import { NATIVE_SIGNUP_TEXT, useIsNativeApp } from '@/lib/native-app';
 import { PROMO_COVERS_MEMBERSHIP_ONLY } from '@/lib/billing';
+import { WHATS_INCLUDED_URL } from '@/lib/whats-included';
 import { captureAttribution, type SignupAttribution } from '@/lib/signup-attribution';
 import { trackSignupConversion } from '@/lib/meta-pixel';
 import { trackXPromoClaim } from '@/lib/x-pixel';
@@ -472,6 +473,19 @@ function TrialForm() {
                 <div className="text-xs text-slate-500">per year after trial</div>
               </button>
             </div>
+            <p className="text-sm text-slate-600 mt-3">
+              <a
+                href={WHATS_INCLUDED_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="whats-included-link"
+                className="font-semibold text-slate-900 underline underline-offset-2"
+              >
+                See what&apos;s included
+              </a>
+              {' '}
+              — monthly AI allowances, the AI Phone Receptionist add-on, and top-up packs.
+            </p>
           </div>
 
           <div className="rounded-2xl border border-amber-200 bg-amber-50 text-amber-950 text-sm p-4 leading-snug">

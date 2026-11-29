@@ -217,8 +217,10 @@ import {
   isNativeApp,
   NATIVE_MANAGE_PLAN_TEXT,
   NATIVE_SIGNUP_TEXT,
+  openExternalUrl,
   useIsNativeApp,
 } from '@/lib/native-app';
+import { WHATS_INCLUDED_URL } from '@/lib/whats-included';
 import { isReviewerDemoEmail } from '@/lib/reviewer-demo';
 import {
   captchaOption,
@@ -16609,6 +16611,27 @@ export default function Home() {
                         }
                   )}
                 />
+              )}
+
+              {profileTab === 'billing' && (
+                <p className="text-sm text-slate-600 -mt-4 mb-6" data-testid="whats-included-link">
+                  <a
+                    href={WHATS_INCLUDED_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-semibold text-[#059669] underline underline-offset-2 hover:text-[#047857]"
+                    onClick={(e) => {
+                      if (nativeApp) {
+                        e.preventDefault();
+                        openExternalUrl(WHATS_INCLUDED_URL);
+                      }
+                    }}
+                  >
+                    See what&apos;s included
+                  </a>
+                  {' '}
+                  — monthly AI allowances, the AI Phone Receptionist add-on, and top-up packs.
+                </p>
               )}
 
               {profileTab === 'billing' && billingPanel === 'overview' && !currentCrew && (
