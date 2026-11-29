@@ -2,7 +2,12 @@ import { requireWorkspaceOwner } from '@/lib/workspace';
 import { NextRequest, NextResponse } from 'next/server';
 import { TWO_STEP_REQUIRED, twoStepPending } from '@/lib/supabase/auth-user';
 import { createClient } from '@supabase/supabase-js';
-import { getXaiApiKey, getXaiChatModel } from '@/lib/xai-config';
+import {
+  getXaiApiKey,
+  getXaiChatModel,
+  reasoningEffortFields,
+  XAI_UNAVAILABLE_USER_MESSAGE,
+} from '@/lib/xai-config';
 import { enforceAppAccess, workspaceOwnerId } from '@/lib/billing-access';
 import { reserveAiQuota } from '@/lib/rate-limit';
 
@@ -98,11 +103,14 @@ export async function POST(request: NextRequest) {
     const apiKey = getXaiApiKey();
 
     if (!apiKey) {
-      return NextResponse.json({ 
-        error: "GROK_API_KEY is missing! In Vercel: go to Settings → Environment Variables → 'Add New'. In the 'Key' field, type exactly GROK_API_KEY (no xai-, no dashes). In the 'Value' field, paste your real key from https://console.x.ai/. Select Production. Save and Redeploy." 
-      }, { status: 500 });
+      console.error('grok: GROK_API_KEY / XAI_API_KEY is not set');
+      return NextResponse.json(
+        { error: XAI_UNAVAILABLE_USER_MESSAGE },
+        { status: 500 }
+      );
     }
 
+    const model = getXaiChatModel();
     const response = await fetch('https://api.x.ai/v1/chat/completions', {
       method: 'POST',
       headers: {
@@ -110,7 +118,7 @@ export async function POST(request: NextRequest) {
         'Authorization': `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model: getXaiChatModel(),
+        model,
         messages: [
           {
             role: "system",
@@ -139,14 +147,17 @@ Style rules:
         ],
         temperature: 0.65,
         max_tokens: 400,
+        ...reasoningEffortFields(model),
       }),
     });
 
     if (!response.ok) {
       const errorText = await response.text();
-      return NextResponse.json({ 
-        error: `xAI API Error: ${errorText}` 
-      }, { status: response.status });
+      console.error('grok xAI error:', response.status, model, errorText.slice(0, 300));
+      return NextResponse.json(
+        { error: XAI_UNAVAILABLE_USER_MESSAGE },
+        { status: 502 }
+      );
     }
 
     const data = await response.json();
@@ -162,8 +173,9 @@ Style rules:
 
   } catch (error) {
     console.error("Grok API error:", error);
-    return NextResponse.json({ 
-      error: "Sorry, Grok AI is temporarily unavailable. Please try again later." 
-    }, { status: 500 });
+    return NextResponse.json(
+      { error: XAI_UNAVAILABLE_USER_MESSAGE },
+      { status: 500 }
+    );
   }
 }

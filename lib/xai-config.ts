@@ -56,6 +56,27 @@ export function reasoningEffortFor(model: string): 'low' | null {
   return /^grok-4\.\d/i.test(String(model || '').trim()) ? 'low' : null;
 }
 
+/** User-facing copy when an xAI/Grok call fails. Never include provider error text. */
+export const XAI_UNAVAILABLE_USER_MESSAGE =
+  'Our AI helper is temporarily unavailable. Please try again in a few minutes.';
+
+/** Chat Completions: spread onto the JSON body when the model supports it. */
+export function reasoningEffortFields(model: string): { reasoning_effort: 'low' } | Record<string, never> {
+  const effort = reasoningEffortFor(model);
+  return effort ? { reasoning_effort: effort } : {};
+}
+
+/**
+ * Responses API (`POST /v1/responses`) equivalent of reasoning_effort.
+ * @see https://docs.x.ai/developers/model-capabilities/text/reasoning
+ */
+export function responsesReasoningFields(
+  model: string
+): { reasoning: { effort: 'low' } } | Record<string, never> {
+  const effort = reasoningEffortFor(model);
+  return effort ? { reasoning: { effort } } : {};
+}
+
 export function getXaiApiKey(): string | undefined {
   return process.env.GROK_API_KEY?.trim() || process.env.XAI_API_KEY?.trim() || undefined;
 }

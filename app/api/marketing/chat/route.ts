@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { clientIp, rateLimit } from '@/lib/rate-limit';
-import { getXaiApiKey, getXaiChatModel } from '@/lib/xai-config';
+import { getXaiApiKey, getXaiChatModel, reasoningEffortFields } from '@/lib/xai-config';
 import { MARKETING_FALLBACK, MARKETING_KNOWLEDGE } from '@/lib/marketing-knowledge';
 import { sendEmailNotification } from '@/lib/notifications';
 
@@ -112,6 +112,7 @@ ${MARKETING_KNOWLEDGE}`;
         .filter(Boolean)
         .join('\n');
 
+      const model = getXaiChatModel();
       const res = await fetch('https://api.x.ai/v1/chat/completions', {
         method: 'POST',
         headers: {
@@ -119,13 +120,14 @@ ${MARKETING_KNOWLEDGE}`;
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          model: getXaiChatModel(),
+          model,
           temperature: 0.2,
           max_tokens: 500,
           messages: [
             { role: 'system', content: system },
             { role: 'user', content: userContent },
           ],
+          ...reasoningEffortFields(model),
         }),
       });
 
@@ -133,6 +135,10 @@ ${MARKETING_KNOWLEDGE}`;
       const raw = String(json?.choices?.[0]?.message?.content || '').trim();
 
       if (!res.ok || !raw) {
+        if (!res.ok) {
+          const errMsg = json && typeof json === 'object' ? (json as { error?: { message?: string } }).error?.message : '';
+          console.error('marketing/chat xAI error:', res.status, model, errMsg || '');
+        }
         needsHuman = true;
         answer = MARKETING_FALLBACK;
       } else if (raw.includes('__NEED_HUMAN__') || !looksLikeConfidentAnswer(raw)) {
