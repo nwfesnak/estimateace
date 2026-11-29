@@ -294,3 +294,17 @@ test('migration is additive only and server-only', () => {
   }
   assert.match(sql, /ON CONFLICT \(stripe_checkout_session_id\) DO NOTHING/);
 });
+
+test("What's included page matches the code (allowances, receptionist minutes, pack prices)", () => {
+  const html = src('website/whats-included.html').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
+  for (const [, v] of Object.entries(A.AI_ALLOWANCES)) {
+    assert.ok(html.toLowerCase().includes(`${v.included} ${v.label.toLowerCase()}`), `page lists ${v.included} ${v.label}`);
+  }
+  assert.match(html, new RegExp(`${C.RECEPTIONIST_CAPS.monthlyAiMinutes} minutes/month \\(${C.RECEPTIONIST_CAPS.dailyAiMinutes}/day max\\)`));
+  for (const k of A.AI_PACK_ORDER) assert.ok(html.includes(A.AI_PACKS[k].priceDisplay.replace('$', '$')), `${k} price`);
+  assert.match(html, /\+25 photo estimates/);
+  assert.match(html, /\+40 text AI quotes and \+10 single-photo analyzes/);
+  assert.match(html, /\+25 job renders/);
+  assert.match(html, /\+50 AI receptionist minutes/);
+  assert.match(html, /signup anniversary/);
+});
