@@ -233,6 +233,7 @@ export async function POST(request: NextRequest) {
         phone,
         name,
         company,
+        promo,
       });
     } catch (welcomeErr) {
       console.warn('start-trial welcome onboarding error:', welcomeErr);

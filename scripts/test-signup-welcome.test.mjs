@@ -279,7 +279,86 @@ test('wiring: hooks in billing/status (after(), fire-and-forget) and start-trial
   assert.match(status, /welcome_onboarding_sent_at/);
   assert.match(trial, /maybeSendAndPersistWelcomeOnboarding/);
   assert.match(trial, /catch \(welcomeErr\)/);
+  assert.match(status, /promo: signup\.promo/);
+  assert.match(trial, /promo,/);
   const src = fs.readFileSync(path.join(root, 'lib/welcome-onboarding.ts'), 'utf8');
   assert.doesNotMatch(src, /skipOptInCheck/);
   assert.doesNotMatch(src, /process\.env\.WELCOME_VIDEO_URL/);
+  const page = fs.readFileSync(path.join(root, 'app/page.tsx'), 'utf8');
+  assert.match(page, /profileParam === 'billing'/);
+  assert.match(page, /openAccountOrProfile\('billing'\)/);
+  assert.ok(fs.existsSync(path.join(root, 'app/contact/page.tsx')));
+});
+
+test('promo=6mo path sends the 6-month welcome (not the tutorial-only one)', async () => {
+  const { W, calls } = setup();
+  assert.equal(W.getWelcomeContactUrl(), 'https://app.estimateace.com/contact');
+  assert.equal(W.isSixMonthPromo('6mo'), true);
+  assert.equal(W.isSixMonthPromo('6months'), true);
+  assert.equal(W.isSixMonthPromo('180'), true);
+  assert.equal(W.isSixMonthPromo('six-months'), true);
+  assert.equal(W.isSixMonthPromo('2mo'), false);
+  assert.equal(W.isSixMonthPromo('standard'), false);
+  assert.equal(W.isSixMonthPromo(''), false);
+  assert.equal(W.isSixMonthPromo(null), false);
+
+  const m = W.buildWelcomeEmail({ name: 'Pat Smith', company: 'Pat <b>Roofing</b>', promo: '6mo' });
+  assert.equal(m.subject, 'Welcome to EstimateAce: your 6 months are free');
+  assert.match(m.text, /^Hi Pat,/);
+  assert.match(m.text, /6 months \(180 days\)/);
+  assert.match(m.text, /no card required/i);
+  assert.match(m.text, /AI Receptionist and extra crew seats are billed separately/);
+  assert.match(m.text, /\$29\.99\/month or \$249\/year/);
+  assert.match(m.text, /only if you choose to stay/);
+  assert.match(m.text, /Contact Us/);
+  assert.ok(m.text.includes('https://app.estimateace.com/contact'));
+  assert.ok(m.html.includes('href="https://app.estimateace.com/contact"'));
+  assert.match(m.html, /EstimateAce/);
+  assert.match(m.html, /#059669/);
+  assert.ok(!m.html.includes('<b>Roofing</b>'));
+  assert.ok(m.html.includes('Pat &lt;b&gt;Roofing&lt;/b&gt;'));
+  assert.doesNotMatch(m.text, /quick tutorial videos/);
+  assert.doesNotMatch(m.text + m.html, /\b\d{1,5}\s+\w+\s+(St|Street|Ave|Avenue|Rd|Road|Blvd|Dr|Lane|Ln)\b/i);
+
+  const r = await W.sendWelcomeOnboarding({
+    email: 'pat@example.com',
+    name: 'Pat',
+    promo: '6mo',
+  });
+  assert.equal(r.email.ok, true);
+  assert.equal(calls.email.length, 1);
+  assert.equal(calls.email[0].subject, 'Welcome to EstimateAce: your 6 months are free');
+  assert.match(calls.email[0].text, /6 months \(180 days\)/);
+  assert.ok(calls.email[0].opts.html.includes('https://app.estimateace.com/contact'));
+  assert.equal(calls.sms.length, 0);
+});
+
+test('non-promo path does not send the 6-month welcome', async () => {
+  for (const promo of [undefined, null, '', 'standard', '2mo', '2months']) {
+    const { W, calls } = setup();
+    const m = W.buildWelcomeEmail({ name: 'Pat', promo });
+    assert.equal(m.subject, 'Welcome to EstimateAce: your quick tutorial videos');
+    assert.doesNotMatch(m.text, /6 months \(180 days\)/);
+    assert.doesNotMatch(m.subject, /6 months are free/);
+    const r = await W.sendWelcomeOnboarding({ email: 'pat@example.com', name: 'Pat', promo });
+    assert.equal(r.email.ok, true);
+    assert.equal(calls.email[0].subject, 'Welcome to EstimateAce: your quick tutorial videos');
+    assert.doesNotMatch(calls.email[0].text, /no card required/i);
+  }
+});
+
+test('promo=6mo never sends twice (same atomic marker as the regular welcome)', async () => {
+  const { W, calls } = setup();
+  const { admin, state } = fakeAdmin();
+  const input = { admin, userId: 'u1', email: 'pat@example.com', name: 'Pat', promo: '6mo' };
+  const first = await W.maybeSendAndPersistWelcomeOnboarding(input);
+  assert.equal(first.attempted, true);
+  assert.equal(calls.email.length, 1);
+  assert.equal(calls.email[0].subject, 'Welcome to EstimateAce: your 6 months are free');
+  assert.ok(state.sentAt);
+  const second = await W.maybeSendAndPersistWelcomeOnboarding(input);
+  assert.equal(second.attempted, false);
+  assert.match(second.skippedReason, /already sent/i);
+  await Promise.all([1, 2, 3].map(() => W.maybeSendAndPersistWelcomeOnboarding(input)));
+  assert.equal(calls.email.length, 1);
 });

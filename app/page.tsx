@@ -2869,6 +2869,8 @@ export default function Home() {
     const stripeConnect = params.get('stripe_connect');
     const jobPaid = params.get('job_paid');
     const trialSignup = params.get('trial_signup') === '1';
+    const profileParam = params.get('profile');
+    const contactParam = params.get('contact');
 
     const cleanUrl = () => {
       const url = new URL(window.location.href);
@@ -2881,6 +2883,8 @@ export default function Home() {
       url.searchParams.delete('trial_signup');
       url.searchParams.delete('invoice');
       url.searchParams.delete('crew');
+      url.searchParams.delete('profile');
+      url.searchParams.delete('contact');
       window.history.replaceState({}, '', url.pathname + url.search);
     };
 
@@ -2935,6 +2939,17 @@ export default function Home() {
       // below shows the "add card to start your free trial" step.
       showMessage('Account created. Add a card to start your free trial — you won’t be charged until it ends.');
       if (user?.id && supabase) void refreshBillingStatus();
+      cleanUrl();
+      return;
+    }
+
+    // Welcome-email /contact deep link: open Profile → Billing / Contact Us once signed in.
+    // Leave the query string until then so the login form can finish.
+    if (contactParam === '1' || profileParam === 'billing' || profileParam === 'contact') {
+      if (!user?.id) return;
+      setProfileTab('billing');
+      setBillingPanel('overview');
+      openAccountOrProfile('billing');
       cleanUrl();
       return;
     }

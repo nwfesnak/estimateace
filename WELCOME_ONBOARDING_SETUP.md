@@ -9,6 +9,15 @@ Both link to the public tutorial videos channel: <https://www.youtube.com/@Estim
 (no login needed, works on any phone). No env var is required; the link is the
 `TUTORIAL_VIDEOS_URL` constant in `lib/welcome-onboarding.ts`.
 
+**6-month promo (`?promo=6mo`):** the same one-time send is used, but the email is the
+6-month welcome instead of the tutorial email. It explains the 180-day free membership
+(no card), that AI Receptionist and extra crew seats are billed separately, that after
+6 months the plan is $29.99/mo or $249/yr only if they choose to stay, and that questions
+go through Contact Us at <https://app.estimateace.com/contact> (opens Profile → Billing /
+Contact Us). Existing accounts are not emailed retroactively: the send runs only at
+signup / first recent confirmation, and only if `welcome_onboarding_sent_at` is still
+empty. No new database column or migration is required.
+
 ## Where it runs (server-side, covers every signup path)
 
 | Path | Hook |

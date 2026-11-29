@@ -147,6 +147,7 @@ export async function GET(request: NextRequest) {
                 phone: signup.phone,
                 name: signup.name,
                 company: signup.company,
+                promo: signup.promo,
               });
             } catch (welcomeErr) {
               console.warn('billing/status welcome onboarding:', welcomeErr);
