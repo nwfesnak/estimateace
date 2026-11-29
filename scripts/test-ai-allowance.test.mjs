@@ -349,7 +349,7 @@ test("What's included page matches the code (credits, tools, no per-item numbers
   const html = raw.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
   assert.ok(html.includes(`${A.formatCredits(A.AI_MONTHLY_CREDITS.paid)} EA credits for AI each month`));
   assert.match(html, /Credits reset each billing month\./);
-  for (const tool of ['AI quotes', 'Photo estimates', 'Photo analysis', 'Line rewrites', 'Receipt scans', 'Job renders', 'Translations', 'In-app receptionist messages']) {
+  for (const tool of ['AI quotes', 'Photo estimates', 'Photo analysis', 'Line rewrites', 'Receipt scans', 'Job renders', 'Language translation', 'In-app receptionist messages']) {
     assert.ok(html.includes(tool), tool);
   }
   // "roughly 500 AI quotes or 75 photo estimates" comes from the cost table.
@@ -432,4 +432,17 @@ test('reserve passes the 400-credit trial wallet to the RPC for a trialing owner
   assert.equal(res.status, 402);
   const body = await res.json();
   assert.deepEqual([body.tier, body.limit, body.remaining, body.paidMonthly], ['trial', 400, 5, 1000]);
+});
+
+test("AI tool names + one-line descriptions: same text in the app and on What's included", () => {
+  const raw = src('website/whats-included.html');
+  const unescape = (t) => t.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'");
+  const items = [...raw.matchAll(/<li class="ai-tool"><strong[^>]*>([^<]+)<\/strong><span[^>]*>([^<]+)<\/span><\/li>/g)].map((m) => [unescape(m[1]), unescape(m[2])]);
+  assert.deepEqual(items, A.AI_FEATURE_ORDER.map((f) => [A.AI_ACTION_COSTS[f].label, A.AI_ACTION_COSTS[f].description]));
+  assert.equal(A.AI_ACTION_COSTS.translation.label, 'Language translation');
+  for (const f of A.AI_FEATURE_ORDER) {
+    const d = A.AI_ACTION_COSTS[f].description;
+    assert.ok(d.length > 20 && d.length <= 110 && d.endsWith('.'), `${f} description is one short sentence`);
+  }
+  assert.match(src('components/AiUsage.tsx'), /\{AI_ACTION_COSTS\[f\]\.description\}/);
 });

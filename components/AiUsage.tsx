@@ -198,7 +198,7 @@ export function AiUsageMeter({
           <h3 className="font-semibold text-lg text-[#1e293b]">⚡ AI credits</h3>
           <p className="text-sm text-gray-600">
             {trial ? 'Your free trial includes a smaller monthly balance of EA credits' : `Your plan includes ${formatCredits(AI_MONTHLY_CREDITS.paid)} EA credits a month`} for
-            AI quotes, photo estimates, rewrites, receipts, renders, translations and more.
+            AI quotes, photo estimates, rewrites, receipts, renders, language translation and more.
             {reset ? ` Credits reset on ${reset}` : ' Credits reset each billing month'}
             {usage.basis === 'billing' ? ' (your billing date)' : usage.basis === 'anniversary' ? ' (your signup date)' : ''}.
           </p>
@@ -230,11 +230,14 @@ export function AiUsageMeter({
 
         <details className="rounded-lg border p-3 text-sm">
           <summary className="cursor-pointer font-medium text-[#1e293b]">What does each AI action cost?</summary>
-          <ul className="mt-2 grid grid-cols-1 gap-1 sm:grid-cols-2" data-testid="ai-credit-costs">
+          <ul className="mt-2 grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2" data-testid="ai-credit-costs">
             {AI_FEATURE_ORDER.map((f) => (
-              <li key={f} className="flex justify-between gap-2">
-                <span>{AI_ACTION_COSTS[f].label}</span>
-                <span className="tabular-nums text-slate-600">{creditCostLabel(f)}</span>
+              <li key={f}>
+                <div className="flex justify-between gap-2">
+                  <span className="font-medium">{AI_ACTION_COSTS[f].label}</span>
+                  <span className="shrink-0 tabular-nums text-slate-600">{creditCostLabel(f)}</span>
+                </div>
+                <p className="text-xs text-slate-500">{AI_ACTION_COSTS[f].description}</p>
               </li>
             ))}
           </ul>

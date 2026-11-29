@@ -23,10 +23,11 @@ test("what's included page lists AI credits, every AI tool, add-ons, and reset n
   assert.match(html, /Limited free trials remain/);
   assert.match(html, /\$29\.99/);
   assert.match(html, /1,000 EA credits for AI each month/);
-  for (const tool of ['AI quotes', 'Photo estimates', 'Photo analysis', 'Line rewrites', 'Receipt scans', 'Job renders', 'Translations', 'In-app receptionist messages']) {
-    assert.match(html, new RegExp(`<li>${tool}</li>`));
+  for (const tool of ['AI quotes', 'Photo estimates', 'Photo analysis', 'Line rewrites', 'Receipt scans', 'Job renders', 'Language translation', 'In-app receptionist messages']) {
+    assert.match(html, new RegExp(`<li class="ai-tool"><strong[^>]*>${tool}</strong>`));
   }
   assert.doesNotMatch(html, /60 text AI quotes|20 photo estimates|15 single-photo/);
+  assert.doesNotMatch(html, /\bTranslations?\b/, "say 'Language translation'");
   assert.match(html, /\$49\.99/);
   assert.match(html, /100 minutes\/month \(30\/day max\)/);
   assert.match(html, /Add more credits anytime/);

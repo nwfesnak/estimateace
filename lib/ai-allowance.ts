@@ -60,6 +60,8 @@ export function monthlyCreditsFor(tier: AllowanceTier = 'paid'): number {
 
 export type AiActionCost = {
   label: string;
+  /** One plain-English line: what the AI tool does for a contractor (app + What's included page). */
+  description: string;
   /** Singular noun for one action ("photo estimate"). */
   noun: string;
   /** Credits per action (photo_estimate: base; see creditCost). */
@@ -75,21 +77,21 @@ export type AiActionCost = {
 /** Credit cost per AI action. Each is ≥ worstCaseUsd / CREDIT_USD (rounded up). */
 export const AI_ACTION_COSTS: Record<AiFeature, AiActionCost> = {
   // extractor: ~1,100 in / 800 + 1,500 reasoning out
-  text_quote: { label: 'AI quotes', noun: 'AI quote', credits: 2, worstCaseUsd: 0.0160 },
+  text_quote: { label: 'AI quotes', description: 'Type the job in your own words and AI matches it to a built-in pricing template to create a priced line item.', noun: 'AI quote', credits: 2, worstCaseUsd: 0.0160 },
   // 1–5 photos: 8 + 1 per photo. 1 photo ≈ $0.065, 5 photos ≈ $0.085 (8,000-token output cap dominates)
-  photo_estimate: { label: 'Photo estimates', noun: 'photo estimate', credits: 8, perPhoto: 1, worstCaseUsd: 0.085 },
+  photo_estimate: { label: 'Photo estimates', description: 'Snap 1–5 job-site photos and get an itemized estimate you can review and send.', noun: 'photo estimate', credits: 8, perPhoto: 1, worstCaseUsd: 0.085 },
   // vision call (1 photo, 900 out) + extractor
-  photo_analyze: { label: 'Photo analysis', noun: 'photo analysis', credits: 5, worstCaseUsd: 0.036 },
+  photo_analyze: { label: 'Photo analysis', description: 'Add one job photo to an AI quote and AI describes the work it sees before pricing it.', noun: 'photo analysis', credits: 5, worstCaseUsd: 0.036 },
   // ~700 in / 400 + 1,500 out
-  line_rewrite: { label: 'Line rewrites', noun: 'line rewrite', credits: 2, worstCaseUsd: 0.0128 },
+  line_rewrite: { label: 'Line rewrites', description: 'Turn rough notes on a line item into a clear, professional description your customer understands.', noun: 'line rewrite', credits: 2, worstCaseUsd: 0.0128 },
   // 1 receipt photo, 600 + 1,500 out
-  receipt_scan: { label: 'Receipt scans', noun: 'receipt scan', credits: 3, worstCaseUsd: 0.0184 },
+  receipt_scan: { label: 'Receipt scans', description: 'Snap a receipt and AI reads the vendor, date, and total for your expenses and tax-deductible receipts.', noun: 'receipt scan', credits: 3, worstCaseUsd: 0.0184 },
   // grok-imagine image edit, up to $0.04 per image
-  job_render: { label: 'Job renders', noun: 'job render', credits: 5, worstCaseUsd: 0.04 },
+  job_render: { label: 'Job renders', description: 'Turn a before photo into a realistic "after" picture of the finished job to show your customer.', noun: 'job render', credits: 5, worstCaseUsd: 0.04 },
   // single text: 4,000 + 1,500 out ≈ $0.035; UI pack (200 strings): 8,000 + 1,500 out ≈ $0.065
-  translation: { label: 'Translations', noun: 'translation', credits: 5, uiPackCredits: 9, worstCaseUsd: 0.065 },
+  translation: { label: 'Language translation', description: 'Translate line-item descriptions into your customer\'s language, or switch the app to another language.', noun: 'language translation', credits: 5, uiPackCredits: 9, worstCaseUsd: 0.065 },
   // ~2,750 in / 800 + 1,500 out
-  receptionist_message: { label: 'In-app receptionist messages', noun: 'receptionist message', credits: 3, worstCaseUsd: 0.0193 },
+  receptionist_message: { label: 'In-app receptionist messages', description: 'Practice a call with your AI receptionist in the app and get an AI summary of the conversation.', noun: 'receptionist message', credits: 3, worstCaseUsd: 0.0193 },
 };
 
 export const AI_FEATURE_ORDER = Object.keys(AI_ACTION_COSTS) as AiFeature[];
