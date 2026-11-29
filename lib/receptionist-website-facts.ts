@@ -3,7 +3,7 @@
  * Reads the pages they entered, then asks xAI only about that text.
  * If the pages have almost no text, asks xAI to browse that domain only.
  */
-import { getXaiApiKey } from '@/lib/xai-config';
+import { getXaiApiKey, responsesReasoningFields } from '@/lib/xai-config';
 import { fetchWebsiteKnowledgeText, resolvePublicWebsiteUrl } from '@/lib/receptionist-website-kb';
 
 const FACTS_MODEL = 'grok-4.7';
@@ -66,13 +66,17 @@ async function askXai(body: Record<string, unknown>, timeoutMs: number): Promise
   if (!key) {
     throw new Error('AI is not configured right now. Type the business facts in the box.');
   }
+  const model = String(body.model || '');
   const res = await fetch('https://api.x.ai/v1/responses', {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${key}`,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify(body),
+    body: JSON.stringify({
+      ...body,
+      ...responsesReasoningFields(model),
+    }),
     signal: AbortSignal.timeout(timeoutMs),
   });
   const json = await res.json().catch(() => ({}));

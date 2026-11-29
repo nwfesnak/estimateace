@@ -6,7 +6,7 @@
  */
 import { getSupabaseAdmin } from '@/lib/supabase/admin';
 import type { EmailLeadSummary } from '@/lib/ai-receptionist';
-import { getXaiApiKey, getXaiChatModel } from '@/lib/xai-config';
+import { getXaiApiKey, getXaiChatModel, reasoningEffortFields } from '@/lib/xai-config';
 
 function settingsId(userId: string) {
   return `SETTINGS-${userId}`;
@@ -123,6 +123,7 @@ export async function summarizeInboundEmail(input: {
   if (!key) return fallback;
 
   try {
+    const model = getXaiChatModel();
     const res = await fetch('https://api.x.ai/v1/chat/completions', {
       method: 'POST',
       headers: {
@@ -130,7 +131,7 @@ export async function summarizeInboundEmail(input: {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        model: getXaiChatModel(),
+        model,
         temperature: 0.2,
         max_tokens: 220,
         messages: [
@@ -144,9 +145,14 @@ export async function summarizeInboundEmail(input: {
             content: `From: ${input.fromName} <${input.fromEmail}>\nSubject: ${subject}\n\n${body || '(empty body)'}`,
           },
         ],
+        ...reasoningEffortFields(model),
       }),
     });
-    if (!res.ok) return fallback;
+    if (!res.ok) {
+      const errorText = await res.text().catch(() => '');
+      console.error('email-inbound xAI error:', res.status, model, errorText.slice(0, 300));
+      return fallback;
+    }
     const json = await res.json().catch(() => ({}));
     const text = String(json?.choices?.[0]?.message?.content || '').trim();
     return text.slice(0, 800) || fallback;

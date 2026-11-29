@@ -3,7 +3,7 @@
  * Deterministic stage machine (need → name → phone → anything_else → techs_sms → thanks).
  * Reliability of ORDER matters more than free-form LLM replies.
  */
-import { getXaiApiKey, getXaiChatModel } from '@/lib/xai-config';
+import { getXaiApiKey, getXaiChatModel, reasoningEffortFields } from '@/lib/xai-config';
 import { formatPhoneForSpeech } from '@/lib/receptionist-twiml';
 import {
   transcriptToText,
@@ -416,6 +416,7 @@ async function answerCallerQuestion(input: {
   const apiKey = getXaiApiKey();
   if (apiKey) {
     try {
+      const model = getXaiChatModel();
       const res = await fetch('https://api.x.ai/v1/chat/completions', {
         method: 'POST',
         headers: {
@@ -424,7 +425,7 @@ async function answerCallerQuestion(input: {
         },
         signal: AbortSignal.timeout(4500),
         body: JSON.stringify({
-          model: getXaiChatModel(),
+          model,
           temperature: 0.2,
           messages: [
             {
@@ -446,9 +447,13 @@ Website excerpt:
 ${web || '(none)'}`,
             },
           ],
+          ...reasoningEffortFields(model),
         }),
       });
       const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        console.error('receptionist-voice answer xAI error:', res.status, model);
+      }
       const parsed = parseAgentJson(String(json.choices?.[0]?.message?.content || '')) as {
         say?: string;
         answered?: boolean;
@@ -782,6 +787,7 @@ isSpam = true for sales, robocall, scam, spam, wrong_number. spamReason = one sh
     : '';
 
   try {
+    const model = getXaiChatModel();
     const res = await fetch('https://api.x.ai/v1/chat/completions', {
       method: 'POST',
       headers: {
@@ -790,7 +796,7 @@ isSpam = true for sales, robocall, scam, spam, wrong_number. spamReason = one sh
       },
       signal: AbortSignal.timeout(12000),
       body: JSON.stringify({
-        model: getXaiChatModel(),
+        model,
         temperature: 0.1,
         messages: [
           {
@@ -810,9 +816,13 @@ ANI: ${input.callerPhone}
 ${text}`,
           },
         ],
+        ...reasoningEffortFields(model),
       }),
     });
     const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      console.error('receptionist-voice summarize xAI error:', res.status, model);
+    }
     const parsed = parseAgentJson(String(json.choices?.[0]?.message?.content || '')) as any;
     if (!parsed) return fallback;
     const categories: VoiceCallSpamCategory[] = ['customer', 'spam', 'sales', 'robocall', 'scam', 'wrong_number'];

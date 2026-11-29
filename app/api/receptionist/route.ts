@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { TWO_STEP_REQUIRED, twoStepPending } from '@/lib/supabase/auth-user';
 import { createClient } from '@supabase/supabase-js';
-import { getXaiApiKey, getXaiChatModel } from '@/lib/xai-config';
+import { getXaiApiKey, getXaiChatModel, reasoningEffortFields } from '@/lib/xai-config';
 import { getSupabaseAdmin } from '@/lib/supabase/admin';
 import { enforceAppAccess, workspaceOwnerId } from '@/lib/billing-access';
 import { crewPermissionDeniedResponse, requireWorkspaceOwner } from '@/lib/workspace';
@@ -331,6 +331,7 @@ ${transcript || '(empty)'}`;
           { role: 'system', content: system },
           { role: 'user', content: userContent },
         ],
+        ...reasoningEffortFields(model),
       }),
     });
 

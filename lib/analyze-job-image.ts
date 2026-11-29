@@ -1,4 +1,9 @@
-import { getXaiVisionModel, requireXaiApiKey } from '@/lib/xai-config';
+import {
+  getXaiVisionModel,
+  reasoningEffortFields,
+  requireXaiApiKey,
+  XAI_UNAVAILABLE_USER_MESSAGE,
+} from '@/lib/xai-config';
 import { isSmallRepairScope } from '@/lib/small-job-pricing';
 
 export type JobImageAnalysis = {
@@ -85,6 +90,7 @@ Return ONLY valid JSON:
   "notes": "Brief note on what you see in the photo"
 }`;
 
+  const model = getXaiVisionModel();
   const response = await fetch('https://api.x.ai/v1/chat/completions', {
     method: 'POST',
     headers: {
@@ -92,7 +98,7 @@ Return ONLY valid JSON:
       Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify({
-      model: getXaiVisionModel(),
+      model,
       messages: [
         {
           role: 'user',
@@ -107,12 +113,14 @@ Return ONLY valid JSON:
       ],
       temperature: 0.2,
       max_tokens: 900,
+      ...reasoningEffortFields(model),
     }),
   });
 
   if (!response.ok) {
     const errorText = await response.text();
-    throw new Error(`Vision API error: ${errorText}`);
+    console.error('analyze-job-image xAI error:', response.status, model, errorText.slice(0, 300));
+    throw new Error(XAI_UNAVAILABLE_USER_MESSAGE);
   }
 
   const data = await response.json();

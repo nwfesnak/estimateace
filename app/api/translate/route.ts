@@ -4,7 +4,7 @@ import { requireWorkspaceOwner } from '@/lib/workspace';
 import { NextRequest, NextResponse } from 'next/server';
 import { TWO_STEP_REQUIRED, twoStepPending } from '@/lib/supabase/auth-user';
 import { createClient } from '@supabase/supabase-js';
-import { getXaiApiKey, getXaiChatModel } from '@/lib/xai-config';
+import { getXaiApiKey, getXaiChatModel, XAI_UNAVAILABLE_USER_MESSAGE } from '@/lib/xai-config';
 import {
   buildXaiChatBody,
   extractChatText,
@@ -87,7 +87,7 @@ async function callGrok(
   if (!response.ok) {
     const errorText = await response.text();
     console.error('Grok translate upstream:', response.status, model, errorText.slice(0, 300));
-    throw new Error(`Grok translation error: ${response.status}`);
+    throw new Error(XAI_UNAVAILABLE_USER_MESSAGE);
   }
 
   const data = await response.json();

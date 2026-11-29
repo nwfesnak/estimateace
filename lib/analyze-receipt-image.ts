@@ -1,4 +1,9 @@
-import { getXaiVisionModel, requireXaiApiKey } from '@/lib/xai-config';
+import {
+  getXaiVisionModel,
+  reasoningEffortFields,
+  requireXaiApiKey,
+  XAI_UNAVAILABLE_USER_MESSAGE,
+} from '@/lib/xai-config';
 import { toLocalDateKey } from '@/lib/local-date';
 
 export type ReceiptScanResult = {
@@ -107,6 +112,7 @@ Rules:
 - If multiple totals exist, use the final amount charged
 - If unreadable, still return best guess with confidence "low"`;
 
+  const model = getXaiVisionModel();
   const response = await fetch('https://api.x.ai/v1/chat/completions', {
     method: 'POST',
     headers: {
@@ -114,7 +120,7 @@ Rules:
       Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify({
-      model: getXaiVisionModel(),
+      model,
       messages: [
         {
           role: 'user',
@@ -129,12 +135,14 @@ Rules:
       ],
       temperature: 0.1,
       max_tokens: 600,
+      ...reasoningEffortFields(model),
     }),
   });
 
   if (!response.ok) {
     const errorText = await response.text();
-    throw new Error(`Receipt vision API error: ${errorText}`);
+    console.error('analyze-receipt-image xAI error:', response.status, model, errorText.slice(0, 300));
+    throw new Error(XAI_UNAVAILABLE_USER_MESSAGE);
   }
 
   const data = await response.json();
