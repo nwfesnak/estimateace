@@ -84,6 +84,8 @@ test('period: 6-month promo / card-free trial → monthly from the signup date (
     periodStart: '2026-11-28',
     periodEnd: '2026-12-28T17:41:55.000Z',
     basis: 'anniversary',
+    tier: 'trial',
+    trialEndsAt: null,
   });
   assert.equal(A.allowancePeriod(promo, new Date('2027-03-01T00:00:00Z')).periodStart, '2027-02-28');
   assert.equal(A.allowancePeriod(promo, new Date('2026-12-28T17:41:54Z')).periodStart, '2026-11-28');
@@ -97,7 +99,7 @@ test('period: no signup date or subscription → calendar month in New York', ()
   // 03:00 UTC on Dec 1 is still Nov 30 in New York.
   const now = new Date('2026-12-01T03:00:00Z');
   const promo = A.allowancePeriod({ status: 'trialing', stripeSubscriptionId: null, currentPeriodEnd: '2027-05-30T00:00:00Z' }, now);
-  assert.deepEqual(promo, { periodStart: '2026-11-01', periodEnd: '2026-12-01T05:00:00.000Z', basis: 'calendar' });
+  assert.deepEqual(promo, { periodStart: '2026-11-01', periodEnd: '2026-12-01T05:00:00.000Z', basis: 'calendar', tier: 'trial', trialEndsAt: null });
   assert.equal(A.allowancePeriod(null, new Date('2026-07-10T12:00:00Z')).periodEnd, '2026-08-01T04:00:00.000Z'); // EDT
   assert.equal(A.allowancePeriod(null, new Date('2026-12-15T12:00:00Z')).periodEnd, '2027-01-01T05:00:00.000Z');
 });
@@ -107,12 +109,12 @@ test('period: Stripe subscription → monthly windows on the renewal day (monthl
     { status: 'active', stripeSubscriptionId: 'sub_1', currentPeriodEnd: '2026-12-14T15:00:00Z' },
     new Date('2026-11-29T12:00:00Z')
   );
-  assert.deepEqual(monthly, { periodStart: '2026-11-14', periodEnd: '2026-12-14T15:00:00.000Z', basis: 'billing' });
+  assert.deepEqual(monthly, { periodStart: '2026-11-14', periodEnd: '2026-12-14T15:00:00.000Z', basis: 'billing', tier: 'paid' });
   const yearly = A.allowancePeriod(
     { status: 'active', stripeSubscriptionId: 'sub_2', currentPeriodEnd: '2027-06-14T15:00:00Z' },
     new Date('2026-11-29T12:00:00Z')
   );
-  assert.deepEqual(yearly, { periodStart: '2026-11-14', periodEnd: '2026-12-14T15:00:00.000Z', basis: 'billing' });
+  assert.deepEqual(yearly, { periodStart: '2026-11-14', periodEnd: '2026-12-14T15:00:00.000Z', basis: 'billing', tier: 'paid' });
   const clamp = A.allowancePeriod(
     { status: 'active', stripeSubscriptionId: 'sub_3', currentPeriodEnd: '2026-03-31T10:00:00Z' },
     new Date('2026-03-01T12:00:00Z')
@@ -277,7 +279,8 @@ test('UI: meter in Billing, watcher mounted once, store apps never show prices o
   assert.match(ui, /Manage on the web/);
   // Meter: packs only on the web for owners.
   assert.match(ui, /const canBuy = AI_PACK_PURCHASE_ENABLED && !nativeApp && !usage\.isCrew/);
-  assert.match(ui, /does not end your free period/);
+  assert.match(ui, /pack during your free trial does not end it/);
+  assert.doesNotMatch(ui, /6-month|14-day/);
 });
 
 test('migration is additive only and server-only', () => {
@@ -306,5 +309,94 @@ test("What's included page matches the code (allowances, receptionist minutes, p
   assert.match(html, /\+40 text AI quotes and \+10 single-photo analyzes/);
   assert.match(html, /\+25 job renders/);
   assert.match(html, /\+50 AI receptionist minutes/);
-  assert.match(html, /signup anniversary/);
+  assert.match(html, /Allowances reset each billing month\./);
+  // Trial allowances are in-app only: the page must not name trial lengths or trial numbers.
+  assert.doesNotMatch(html, /6-month|14-day|2-month|demo pool|signup anniversary/i);
+  for (const f of A.AI_FEATURE_ORDER) {
+    const n = A.AI_TRIAL_ALLOWANCES[f];
+    assert.ok(!html.toLowerCase().includes(`${n} ${A.AI_ALLOWANCES[f].label.toLowerCase()}`), `trial number for ${f} not published`);
+  }
+});
+
+test("What's included crew block matches the crew code (price, tabs, owner-only, AI sharing)", () => {
+  const html = src('website/whats-included.html').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').replace(/&amp;/g, '&');
+  const billing = src('lib/crew-billing.ts');
+  const price = billing.match(/CREW_SEAT_AMOUNT_DISPLAY = '([^']+)'/)[1];
+  assert.match(billing, /CREW_SEAT_AMOUNT_CENTS = 1499/);
+  assert.match(src('app/api/crew/seat-checkout/route.ts'), /interval: 'month'/);
+  assert.ok(html.includes(`Crew member — ${price}/month per crew member`));
+  const tabs = src('lib/crew-tab-access.ts');
+  for (const label of ['Dashboard', 'Estimates', 'Invoices', 'New Estimate', 'Reports', 'Calendar', 'Recurring', 'AI Receptionist']) {
+    assert.match(tabs, new RegExp(`label: '${label}'`));
+    assert.ok(html.includes(label), `crew tab ${label}`);
+  }
+  assert.match(html, /see pricing and whether they can see estimates & financials/);
+  assert.match(html, /crew members share them with you/);
+  // Crew share the owner's allowance: every metered route meters the workspace OWNER id.
+  for (const r of ['ai-quote', 'photo-estimate', 'grok', 'receipts/scan', 'job-render', 'translate', 'receptionist']) {
+    assert.match(src(`app/api/${r}/route.ts`), /reserveAiAllowance\(\s*request,\s*(await workspaceOwnerId\(|[a-zA-Z.]*[oO]wner)/, `${r} meters the owner`);
+  }
+  assert.match(html, /Owner only: Company Profile, billing and subscriptions, top-up packs, adding crew, and payment settings/);
+  assert.match(src('app/api/crew/invite/route.ts'), /Crew accounts cannot invite other crew members/);
+  assert.match(src('app/api/crew/seat-checkout/route.ts'), /Crew accounts cannot purchase crew seats/);
+  assert.match(src('lib/crew-redaction.ts'), /'paymentSettings'/);
+  assert.match(html, /keep access until the end of the month already paid/);
+});
+
+test('trial accounts (not paid yet) get the smaller trial allowance; paid get full', () => {
+  const now = new Date('2026-11-29T22:00:00Z');
+  for (const f of A.AI_FEATURE_ORDER) {
+    const paid = A.AI_ALLOWANCES[f].included;
+    const trial = A.AI_TRIAL_ALLOWANCES[f];
+    assert.ok(trial > 0 && trial < paid, `${f} trial ${trial} < paid ${paid}`);
+    assert.ok(trial >= Math.floor(paid / 3) && trial <= Math.ceil(paid / 2), `${f} trial is a third to half of paid`);
+    assert.equal(A.featureUsage(f, 0, 0, 'trial').included, trial);
+    assert.equal(A.featureUsage(f, 0, 0, 'paid').included, paid);
+    assert.equal(A.featureUsage(f, 0).included, paid);
+  }
+  // Card trial (Stripe trialing) and card-free promo (trialing, no Stripe sub) → trial
+  assert.equal(A.allowanceTier({ status: 'trialing', stripeSubscriptionId: 'sub_1', currentPeriodEnd: '2026-12-10T00:00:00Z' }, now), 'trial');
+  assert.equal(A.allowanceTier({ status: 'trialing', createdAt: '2026-10-01T00:00:00Z', trialEndsAt: '2027-04-01T00:00:00Z' }, now), 'trial');
+  assert.equal(A.allowanceTier({ status: 'none', trialEndsAt: '2026-12-05T00:00:00Z' }, now), 'trial');
+  assert.equal(A.allowanceTier({ status: 'none', trialEndsAt: '2026-11-01T00:00:00Z' }, now), 'paid');
+  assert.equal(A.allowanceTier({ status: 'active', stripeSubscriptionId: 'sub_1' }, now), 'paid');
+  assert.equal(A.allowanceTier({ status: 'past_due', stripeSubscriptionId: 'sub_1' }, now), 'paid');
+  assert.equal(A.allowanceTier(null, now), 'paid');
+  // Card trial window ends on the trial end → first paid month is a fresh window.
+  const trialP = A.allowancePeriod({ status: 'trialing', stripeSubscriptionId: 'sub_1', currentPeriodEnd: '2026-12-10T15:00:00Z', trialEndsAt: '2026-12-10T15:00:00Z' }, now);
+  assert.equal(trialP.tier, 'trial');
+  assert.equal(trialP.periodEnd, '2026-12-10T15:00:00.000Z');
+  assert.equal(trialP.trialEndsAt, '2026-12-10T15:00:00Z');
+  const paidP = A.allowancePeriod({ status: 'active', stripeSubscriptionId: 'sub_1', currentPeriodEnd: '2027-01-10T15:00:00Z' }, new Date('2026-12-11T00:00:00Z'));
+  assert.equal(paidP.tier, 'paid');
+  assert.equal(paidP.periodStart, '2026-12-10');
+  assert.notEqual(paidP.periodStart, trialP.periodStart);
+});
+
+test('trial limit payload explains the smaller trial allowance and keeps the pack', () => {
+  const p = A.allowanceReachedPayload({ feature: 'photo_estimate', used: 8, limit: 8, periodEnd: '2026-12-13T15:00:00Z', tier: 'trial', trialEndsAt: '2026-12-13T15:00:00Z' });
+  assert.equal(p.tier, 'trial');
+  assert.equal(p.paidIncluded, 20);
+  assert.equal(p.trialEndsAt, '2026-12-13T15:00:00Z');
+  assert.equal(p.packKey, 'photo_25');
+  assert.match(p.error, /free trial includes a smaller AI allowance; the paid plan includes 20 a month/);
+  const paid = A.allowanceReachedPayload({ feature: 'photo_estimate', used: 20, limit: 20, periodEnd: '2026-12-13T15:00:00Z' });
+  assert.equal(paid.tier, 'paid');
+  assert.equal(paid.trialEndsAt, null);
+  assert.doesNotMatch(paid.error, /trial/);
+});
+
+test('reserve passes the trial allowance to the RPC for a trialing owner', async () => {
+  const seen = [];
+  const admin = fakeAdmin({
+    sub: { status: 'trialing', stripe_subscription_id: null, current_period_end: null, created_at: '2026-11-13T15:00:00Z', trial_ends_at: '2027-05-13T15:00:00Z' },
+    rpc: { ai_usage_reserve: (args) => { seen.push(args); return { data: [{ allowed: false, used: 8, bonus: 0 }], error: null }; } },
+  });
+  const res = await S.reserveAiAllowance(new Request('https://x/api/photo-estimate', { method: 'POST' }), 'owner-1', 'photo_estimate', 1, { admin, now: new Date('2026-11-29T22:00:00Z'), env: {} });
+  assert.equal(seen[0].p_included, 8);
+  assert.equal(res.status, 402);
+  const body = await res.json();
+  assert.equal(body.tier, 'trial');
+  assert.equal(body.limit, 8);
+  assert.equal(body.paidIncluded, 20);
 });

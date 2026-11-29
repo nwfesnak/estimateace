@@ -32,8 +32,30 @@ const mock: AiUsageResponse = {
   })),
 };
 
+const TRIAL_END = '2026-12-13T15:00:00.000Z';
+const TRIAL_USED: Record<string, number> = {
+  text_quote: 9,
+  photo_estimate: 8,
+  photo_analyze: 2,
+  line_rewrite: 4,
+  receipt_scan: 1,
+  job_render: 3,
+  translation: 6,
+  receptionist_message: 0,
+};
+const trialMock: AiUsageResponse = {
+  ...mock,
+  periodStart: '2026-11-13',
+  periodEnd: TRIAL_END,
+  tier: 'trial',
+  trialEndsAt: TRIAL_END,
+  features: AI_FEATURE_ORDER.map((f) => featureUsage(f, TRIAL_USED[f] || 0, 0, 'trial')),
+  receptionist: null,
+};
+
 export function AiUsagePreview({ state }: { state: string }) {
-  const native = state === 'native' || state === 'native-meter';
+  const native = state === 'native' || state === 'native-meter' || state === 'trial-native';
+  const trial = state.startsWith('trial');
   const noop = () => {};
   return (
     <div className="min-h-screen bg-[#f4f4f4] p-4 sm:p-8">
@@ -41,10 +63,26 @@ export function AiUsagePreview({ state }: { state: string }) {
         <div className="text-xs uppercase tracking-wide text-slate-500">
           Preview · mock data · {native ? 'store app (iOS / Android)' : 'web'}
         </div>
-        <AiUsageMeter usage={mock} nativeApp={native} onBuyPack={noop} />
+        <AiUsageMeter usage={trial ? trialMock : mock} nativeApp={native} onBuyPack={noop} />
       </div>
       {state === 'warning' && (
         <AiUsageWarningBanner feature={featureUsage('photo_estimate', 16)} periodEnd={PERIOD_END} onOpenUsage={noop} onDismiss={noop} />
+      )}
+      {(state === 'trial-limit' || state === 'trial-native') && (
+        <AiLimitReachedDialog
+          limit={allowanceReachedPayload({
+            feature: 'photo_estimate',
+            used: 8,
+            limit: 8,
+            periodEnd: TRIAL_END,
+            tier: 'trial',
+            trialEndsAt: TRIAL_END,
+          })}
+          nativeApp={native}
+          onBuyMore={noop}
+          onOpenUsage={noop}
+          onClose={noop}
+        />
       )}
       {(state === 'limit' || state === 'native') && (
         <AiLimitReachedDialog

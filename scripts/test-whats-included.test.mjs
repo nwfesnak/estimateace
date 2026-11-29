@@ -41,8 +41,13 @@ test("what's included page lists approved allowances, add-on, packs, and reset n
   assert.match(html, /\+50 AI receptionist minutes/);
   assert.match(html, /\$19\.99/);
   assert.match(html, /reset each billing month/i);
-  assert.match(html, /6-month promo users get the same monthly allowances/);
-  assert.match(html, /Free promo covers the EstimateAce membership only/);
+  assert.match(html, /Allowances reset each billing month\./);
+  assert.match(html, /A free trial covers the EstimateAce membership only/);
+  // Nathan 2026-11-29: no trial lengths, promo names, or trial allowance numbers on this page.
+  assert.doesNotMatch(html, /6-month|14-day|2-month|demo pool|signup anniversary|promo/i);
+  // Crew member add-on block
+  assert.match(html, /id="crew-member"/);
+  assert.match(html, /Crew member — \$14\.99\/month per crew member/);
   assert.match(html, /Plus\+Jakarta\+Sans/);
   assert.match(html, /css\/style\.css/);
   assert.match(html, /site-header/);

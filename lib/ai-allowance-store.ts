@@ -67,7 +67,7 @@ export async function loadAllowancePeriod(
   try {
     const { data } = await admin
       .from('subscriptions')
-      .select('status, stripe_subscription_id, current_period_end, created_at')
+      .select('status, stripe_subscription_id, current_period_end, created_at, trial_ends_at')
       .eq('user_id', ownerId)
       .maybeSingle();
     const row = (data || null) as
@@ -76,6 +76,7 @@ export async function loadAllowancePeriod(
           stripe_subscription_id?: string | null;
           current_period_end?: string | null;
           created_at?: string | null;
+          trial_ends_at?: string | null;
         }
       | null;
     return allowancePeriod(
@@ -85,6 +86,7 @@ export async function loadAllowancePeriod(
             stripeSubscriptionId: row.stripe_subscription_id,
             currentPeriodEnd: row.current_period_end,
             createdAt: row.created_at,
+            trialEndsAt: row.trial_ends_at,
           }
         : null,
       now
@@ -116,7 +118,7 @@ export async function reserveAiAllowance(
       p_user_id: ownerId,
       p_period_start: period.periodStart,
       p_feature: feature,
-      p_included: featureUsage(feature, 0).included,
+      p_included: featureUsage(feature, 0, 0, period.tier).included,
       p_count: n,
     });
     if (error) {
@@ -131,9 +133,16 @@ export async function reserveAiAllowance(
       reservations.set(request, list);
       return null;
     }
-    const usage = featureUsage(feature, Number(row.used) || 0, Number(row.bonus) || 0);
+    const usage = featureUsage(feature, Number(row.used) || 0, Number(row.bonus) || 0, period.tier);
     return NextResponse.json(
-      allowanceReachedPayload({ feature, used: usage.used, limit: usage.limit, periodEnd: period.periodEnd }),
+      allowanceReachedPayload({
+        feature,
+        used: usage.used,
+        limit: usage.limit,
+        periodEnd: period.periodEnd,
+        tier: period.tier,
+        trialEndsAt: period.trialEndsAt,
+      }),
       { status: 402, headers: { 'Cache-Control': 'no-store' } }
     );
   } catch (e) {
@@ -207,7 +216,7 @@ export async function loadAiUsageSummary(
   const admin = deps.admin === undefined ? getSupabaseAdmin() : deps.admin;
   const period = await loadAllowancePeriod(ownerId, admin, deps.now);
   const enforced = isAllowanceEnforced(deps.env);
-  const empty = AI_FEATURE_ORDER.map((f) => featureUsage(f, 0));
+  const empty = AI_FEATURE_ORDER.map((f) => featureUsage(f, 0, 0, period.tier));
   if (!admin || !ownerId) return { available: false, enforced, period, features: empty };
   try {
     const { data, error } = await admin
@@ -222,7 +231,7 @@ export async function loadAiUsageSummary(
     const rows = (data || []) as Array<{ feature: string; used: number; bonus: number }>;
     const features = AI_FEATURE_ORDER.map((f) => {
       const r = rows.find((x) => x.feature === f);
-      return featureUsage(f, Number(r?.used) || 0, Number(r?.bonus) || 0);
+      return featureUsage(f, Number(r?.used) || 0, Number(r?.bonus) || 0, period.tier);
     });
     return { available: true, enforced, period, features };
   } catch (e) {

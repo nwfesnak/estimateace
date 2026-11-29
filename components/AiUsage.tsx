@@ -33,6 +33,9 @@ export type AiUsageResponse = {
   periodStart: string;
   periodEnd: string;
   basis: 'billing' | 'anniversary' | 'calendar';
+  /** 'trial' = free trial not paid yet (smaller allowance). */
+  tier?: 'paid' | 'trial';
+  trialEndsAt?: string | null;
   features: FeatureUsage[];
   receptionist: { active: boolean; minutesUsed: number; minutesCap: number; minutesIncluded: number; periodEnd: string } | null;
   isCrew?: boolean;
@@ -76,6 +79,8 @@ export function AiUsageMeter({
   onBuyPack?: (key: AiPackKey) => void;
 }) {
   const reset = formatResetDate(usage.periodEnd);
+  const trial = usage.tier === 'trial';
+  const trialEnd = usage.trialEndsAt ? formatResetDate(usage.trialEndsAt) : '';
   const canBuy = AI_PACK_PURCHASE_ENABLED && !nativeApp && !usage.isCrew && Boolean(onBuyPack);
   const packs = usage.packs.filter((p) => !p.requiresReceptionistAddon || usage.receptionist?.active);
   return (
@@ -84,9 +89,15 @@ export function AiUsageMeter({
         <div>
           <h3 className="font-semibold text-lg text-[#1e293b]">🤖 AI usage this month</h3>
           <p className="text-sm text-gray-600">
-            Your plan includes a monthly AI allowance{reset ? `. It resets on ${reset}` : ''}
+            {trial ? 'Your free trial includes a smaller monthly AI allowance' : 'Your plan includes a monthly AI allowance'}
+            {reset ? `. It resets on ${reset}` : ''}
             {usage.basis === 'billing' ? ' (your billing date)' : usage.basis === 'anniversary' ? ' (your signup date)' : ''}. You&apos;ll see a heads-up at {WARN_PERCENT}%.
           </p>
+          {trial && (
+            <p className="mt-2 rounded-lg border border-sky-200 bg-sky-50 p-2 text-sm text-sky-950" data-testid="ai-usage-trial-note">
+              Full allowances start when your paid plan begins{trialEnd ? ` on ${trialEnd}` : ''}.
+            </p>
+          )}
         </div>
         {!usage.available && (
           <p className="text-sm text-slate-500">Usage numbers will appear here after your first AI request this month.</p>
@@ -159,7 +170,7 @@ export function AiUsageMeter({
               </div>
               <p className="text-xs text-slate-500">
                 Packs are one-time charges (no subscription) and add to this month&apos;s allowance only. Buying a
-                pack during a free trial or the 6-month offer does not end your free period.
+                pack during your free trial does not end it.
               </p>
             </>
           )}
@@ -265,6 +276,8 @@ export function AiLimitReachedDialog({
   const unit = feature ? AI_ALLOWANCES[feature].unit : 'uses';
   const reset = formatResetDate(limit.resetsAt);
   const pack = limit.packKey ? AI_PACKS[limit.packKey] : null;
+  const trial = limit.tier === 'trial';
+  const trialEnd = limit.trialEndsAt ? formatResetDate(limit.trialEndsAt) : '';
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" data-testid="ai-limit-dialog">
       <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4">
@@ -273,7 +286,7 @@ export function AiLimitReachedDialog({
         </div>
         <h2 className="text-xl font-semibold text-[#1e293b]">You&apos;ve used this month&apos;s {limit.label.toLowerCase()}</h2>
         <p className="text-sm text-slate-700">
-          Your plan includes {limit.limit} {unit} a month and you&apos;ve used all of them.{' '}
+          {trial ? 'Your free trial includes' : 'Your plan includes'} {limit.limit} {unit} a month and you&apos;ve used all of them.{' '}
           {reset ? (
             <>
               They reset on <strong>{reset}</strong>.
@@ -283,11 +296,20 @@ export function AiLimitReachedDialog({
           )}{' '}
           Everything else in EstimateAce keeps working.
         </p>
+        {trial && limit.paidIncluded > 0 && (
+          <p className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-950" data-testid="ai-limit-trial-note">
+            Free trials have a smaller AI allowance. When your paid plan starts{trialEnd ? <> on <strong>{trialEnd}</strong></> : null}, you get{' '}
+            <strong>
+              {limit.paidIncluded} {unit}
+            </strong>{' '}
+            a month.
+          </p>
+        )}
         {nativeApp ? (
           <ManageOnWeb />
         ) : pack ? (
           <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-950">
-            Need more now? Add <strong>{pack.short}</strong> for <strong>{pack.priceDisplay}</strong> (one-time, this month only).
+            Need more now? Add <strong>{pack.short}</strong> for <strong>{pack.priceDisplay}</strong> (one-time, this month only{trial ? ', and your free trial keeps going' : ''}).
           </div>
         ) : null}
         <div className="flex flex-wrap gap-2 pt-1">

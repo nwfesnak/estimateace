@@ -49,6 +49,8 @@ export async function GET(request: NextRequest) {
         periodStart: summary.period.periodStart,
         periodEnd: summary.period.periodEnd,
         basis: summary.period.basis,
+        tier: summary.period.tier || 'paid',
+        trialEndsAt: summary.period.trialEndsAt || null,
         features: summary.features,
         receptionist,
         isCrew: ws.isCrew,

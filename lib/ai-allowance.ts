@@ -17,6 +17,14 @@
  *    monthly windows from the signup date (subscriptions.created_at), i.e. the
  *    "signup anniversary" described on website/whats-included.html.
  *  - Neither known: calendar month in America/New_York (resets on the 1st).
+ *
+ * Tiers (Nathan, 2026-11-29 5:57 PM ET): every free-trial account that has not paid yet
+ * — the standard card trial (14-day / 2-month, Stripe status "trialing") and the card-free
+ * 6-month promo — gets the smaller AI_TRIAL_ALLOWANCES so a trial can't run up a large xAI
+ * bill. Once the $29.99 plan is paid (status active / past_due) the full AI_ALLOWANCES
+ * apply. A card trial's last allowance window ends on the trial end date (Stripe's
+ * current_period_end), so the first paid month starts a fresh, full window. Trial
+ * numbers are shown in the app only; the public What's included page doesn't list them.
  */
 
 export const ALLOWANCE_TIME_ZONE = 'America/New_York';
@@ -42,6 +50,28 @@ export const AI_ALLOWANCES: Record<AiFeature, { label: string; unit: string; inc
   translation: { label: 'Translations', unit: 'translations', included: 50 },
   receptionist_message: { label: 'In-app receptionist messages', unit: 'messages', included: 20 },
 };
+
+/**
+ * Free-trial allowances (about 40% of paid), per account per month. Approved direction by
+ * Nathan 2026-11-29; numbers proposed in PR #97. Not published on the marketing page.
+ */
+export const AI_TRIAL_ALLOWANCES: Record<AiFeature, number> = {
+  text_quote: 25,
+  photo_estimate: 8,
+  photo_analyze: 6,
+  line_rewrite: 10,
+  receipt_scan: 4,
+  job_render: 4,
+  translation: 20,
+  receptionist_message: 8,
+};
+
+export type AllowanceTier = 'paid' | 'trial';
+
+/** Included units for a feature on a tier (paid = AI_ALLOWANCES, trial = AI_TRIAL_ALLOWANCES). */
+export function includedFor(feature: AiFeature, tier: AllowanceTier = 'paid'): number {
+  return tier === 'trial' ? AI_TRIAL_ALLOWANCES[feature] : AI_ALLOWANCES[feature].included;
+}
 
 export const AI_FEATURE_ORDER = Object.keys(AI_ALLOWANCES) as AiFeature[];
 
@@ -151,6 +181,10 @@ export type AllowancePeriod = {
   /** ISO instant the allowance resets. */
   periodEnd: string;
   basis: AllowanceBasis;
+  /** 'trial' = free trial not paid yet (smaller allowance). Defaults to 'paid'. */
+  tier?: AllowanceTier;
+  /** Trial end (ISO) when tier is 'trial' and known. */
+  trialEndsAt?: string | null;
 };
 
 export type AllowanceSubscription = {
@@ -159,7 +193,25 @@ export type AllowanceSubscription = {
   currentPeriodEnd?: string | null;
   /** Signup / subscriptions row creation time (anniversary anchor without Stripe billing). */
   createdAt?: string | null;
+  /** subscriptions.trial_ends_at */
+  trialEndsAt?: string | null;
 };
+
+/**
+ * 'trial' while the account is on a free trial it hasn't paid for yet: Stripe/app status
+ * "trialing" (card trial or 6-month promo), or no status yet with a trial end in the
+ * future (same rule as ensureTrialEndsAt in lib/billing.ts). Everything else is 'paid'
+ * (active / past_due members, comped accounts).
+ */
+export function allowanceTier(sub: AllowanceSubscription | null | undefined, now: Date = new Date()): AllowanceTier {
+  const status = String(sub?.status || '').toLowerCase();
+  if (status === 'trialing') return 'trial';
+  if (!status || status === 'none') {
+    const end = sub?.trialEndsAt ? new Date(sub.trialEndsAt).getTime() : NaN;
+    if (!Number.isNaN(end) && end > now.getTime()) return 'trial';
+  }
+  return 'paid';
+}
 
 const BILLING_STATUSES = new Set(['active', 'trialing', 'past_due']);
 
@@ -212,6 +264,12 @@ function isoDay(d: Date): string {
 }
 
 export function allowancePeriod(sub: AllowanceSubscription | null | undefined, now: Date = new Date()): AllowancePeriod {
+  const tier = allowanceTier(sub, now);
+  const base = allowanceWindow(sub, now);
+  return tier === 'trial' ? { ...base, tier, trialEndsAt: sub?.trialEndsAt || null } : { ...base, tier };
+}
+
+function allowanceWindow(sub: AllowanceSubscription | null | undefined, now: Date): AllowancePeriod {
   const status = String(sub?.status || '').toLowerCase();
   const end = sub?.currentPeriodEnd ? new Date(sub.currentPeriodEnd) : null;
   if (
@@ -266,8 +324,8 @@ export type FeatureUsage = {
   level: 0 | 80 | 100;
 };
 
-export function featureUsage(feature: AiFeature, used: number, bonus = 0): FeatureUsage {
-  const included = AI_ALLOWANCES[feature].included;
+export function featureUsage(feature: AiFeature, used: number, bonus = 0, tier: AllowanceTier = 'paid'): FeatureUsage {
+  const included = includedFor(feature, tier);
   const u = Math.max(0, Math.floor(Number(used) || 0));
   const b = Math.max(0, Math.floor(Number(bonus) || 0));
   const limit = included + b;
@@ -293,6 +351,10 @@ export type AllowanceReachedPayload = {
   limit: number;
   resetsAt: string;
   packKey: AiPackKey | null;
+  tier: AllowanceTier;
+  /** Paid-plan allowance for this feature (shown to trial users). */
+  paidIncluded: number;
+  trialEndsAt: string | null;
 };
 
 export function allowanceReachedPayload(input: {
@@ -300,11 +362,16 @@ export function allowanceReachedPayload(input: {
   used: number;
   limit: number;
   periodEnd: string;
+  tier?: AllowanceTier;
+  trialEndsAt?: string | null;
 }): AllowanceReachedPayload {
-  const { label, unit } = AI_ALLOWANCES[input.feature];
+  const { label, unit, included: paidIncluded } = AI_ALLOWANCES[input.feature];
   const reset = formatResetDate(input.periodEnd);
+  const tier: AllowanceTier = input.tier === 'trial' ? 'trial' : 'paid';
+  const trialNote =
+    tier === 'trial' ? ` Your free trial includes a smaller AI allowance; the paid plan includes ${paidIncluded} a month.` : '';
   return {
-    error: `You've used all ${input.limit} ${unit} included this month (${label}). Your allowance resets${reset ? ` on ${reset}` : ' next month'}, or you can add a top-up pack.`,
+    error: `You've used all ${input.limit} ${unit} included this month (${label}). Your allowance resets${reset ? ` on ${reset}` : ' next month'}, or you can add a top-up pack.${trialNote}`,
     code: AI_ALLOWANCE_REACHED,
     feature: input.feature,
     label,
@@ -312,6 +379,9 @@ export function allowanceReachedPayload(input: {
     limit: input.limit,
     resetsAt: input.periodEnd,
     packKey: packForFeature(input.feature),
+    tier,
+    paidIncluded,
+    trialEndsAt: tier === 'trial' ? input.trialEndsAt || null : null,
   };
 }
 
