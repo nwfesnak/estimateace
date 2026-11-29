@@ -1,6 +1,6 @@
 <?php
 $page_title = 'Resources | EstimateAce Contractor Guides';
-$page_description = 'Guides, playbooks, and resources for contractors using EstimateAce.';
+$page_description = 'Guides for photo estimates, LiDAR room scans, concept renderings, pricing, scheduling, and getting paid — written for tradespeople.';
 include __DIR__ . '/includes/header.php';
 $app_url = 'https://app.estimateace.com';
 ?>
@@ -24,6 +24,11 @@ $app_url = 'https://app.estimateace.com';
       <span class="tag">Estimating</span>
       <h3>Estimates customers approve faster</h3>
       <p>Use clear scope language, attach site photos, set deposit expectations upfront, and send the preview while you're still on-site.</p>
+    </article>
+    <article>
+      <span class="tag">New</span>
+      <h3>Photo estimates and LiDAR room scans</h3>
+      <p>Snap 1–5 job photos and a note to draft priced, editable line items, including upsell suggestions. On a LiDAR-equipped Pro iPhone (iPhone 12 Pro or newer Pro models, iOS 16+), scan a room to auto-fill floor and wall area, perimeter, ceiling height, and door and window counts. Other iPhones can enter length, width, and height. The iPhone app listing is coming soon and is not published yet. Measurements are a starting point, not a guarantee. Before-and-after images are AI concept renderings, labelled as such.</p>
     </article>
     <article>
       <span class="tag">AI</span>

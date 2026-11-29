@@ -1,6 +1,6 @@
 <?php
 $page_title = 'EstimateAce | Quote From the Truck. Run the Job in One App.';
-$page_description = 'Grok AI turns photos and rough notes into customer-ready estimates — then invoices, scheduling, payments, and crew. Install as a PWA. Start free trial.';
+$page_description = 'Scan a room with your iPhone. Get a priced estimate from photos. AI drafts priced, editable line items, with LiDAR room scan on Pro iPhones and AI concept renderings.';
 include __DIR__ . '/includes/header.php';
 $app_url = 'https://app.estimateace.com';
 ?>
@@ -8,17 +8,18 @@ $app_url = 'https://app.estimateace.com';
 <section class="hero">
   <div class="container hero-grid">
     <div>
-      <p class="eyebrow" style="margin-bottom:0.75rem;">Built for contractors • Install as a PWA</p>
+      <p class="eyebrow" style="margin-bottom:0.75rem;">Built for contractors • Photo estimates &amp; room scan</p>
       <h1>Quote from the truck. Run the job in one app.</h1>
-      <p class="lead">Grok AI turns photos and rough notes into customer-ready estimates — then handles invoices, scheduling, payments, and crew.</p>
+      <p class="hero-callout">Scan a room with your iPhone. Get a priced estimate from photos.</p>
+      <p class="lead">Snap 1–5 job photos, add a note, and AI drafts priced, editable line items — including upsell suggestions you can keep or drop. Then invoices, scheduling, payments, and crew, in one app.</p>
       <div class="hero-actions">
         <a class="btn btn-primary btn-lg" href="<?= $app_url ?>/trial">14-Day Free Trial</a>
         <a class="btn btn-outline btn-lg" href="/solutions.php">See how it works</a>
       </div>
       <div class="trust-row">
-        <div class="trust-item"><strong>Photo → quote</strong><span>AI line items from the job</span></div>
+        <div class="trust-item"><strong>Photo → quote</strong><span>1–5 photos + a note</span></div>
+        <div class="trust-item"><strong>Room scan</strong><span>LiDAR on Pro iPhones</span></div>
         <div class="trust-item"><strong>$29.99/mo</strong><span>Full stack, not a la carte</span></div>
-        <div class="trust-item"><strong>PWA</strong><span>App Store Coming Soon, No App Store required</span></div>
       </div>
     </div>
     <div class="mockup-wrap">
@@ -52,7 +53,7 @@ $app_url = 'https://app.estimateace.com';
           </div>
         </div>
       </div>
-      <div class="mock-badge"><strong>AI quote ready</strong>Materials & labor priced in seconds</div>
+      <div class="mock-badge"><strong>AI quote ready</strong>Priced from photos or a room scan</div>
     </div>
   </div>
 </section>
@@ -62,6 +63,56 @@ $app_url = 'https://app.estimateace.com';
     <span>HVAC</span><span>PLUMBING</span><span>ELECTRICAL</span><span>REMODELING</span><span>LANDSCAPING</span><span>ROOFING</span><span>HANDYMAN</span>
   </div>
 </div>
+
+
+<section class="scan-features" id="photo-estimate">
+  <div class="container">
+    <div class="section-head">
+      <span class="eyebrow">Photo estimates &amp; room scan</span>
+      <h2>From a photo or a room scan to a priced estimate</h2>
+      <p>Draft the quote on site, then send photos and concept renderings with the estimate so the customer can approve it.</p>
+    </div>
+    <div class="scan-grid">
+      <article class="scan-card">
+        <div class="scan-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4.5 8.5h2.2l1.1-2h6.4l1.1 2H19.5A1.5 1.5 0 0 1 21 10v7.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5V10a1.5 1.5 0 0 1 1.5-1.5Z"/>
+            <circle cx="12" cy="13.5" r="3.1"/>
+          </svg>
+        </div>
+        <h3>Photo estimates</h3>
+        <p>Snap 1–5 job photos, add a short note, and AI drafts priced, editable line items — plus upsell suggestions you can accept or ignore. You stay in control of every number.</p>
+      </article>
+      <article class="scan-card">
+        <div class="scan-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 20V8.5L12 4l7 4.5V20"/>
+            <path d="M5 20h14"/>
+            <path d="M9.5 20v-6h5v6"/>
+            <path d="M8 11h.01M16 11h.01"/>
+            <path d="M4 13.5c1.2-1 2.7-1.5 4.2-1.5"/>
+            <path d="M20 13.5c-1.2-1-2.7-1.5-4.2-1.5"/>
+          </svg>
+        </div>
+        <h3>LiDAR room scan</h3>
+        <p>On a LiDAR-equipped Pro iPhone (iPhone 12 Pro or newer Pro models, iOS 16+), scan a room to auto-fill floor and wall area, perimeter, ceiling height, and door and window counts. On other iPhones, enter length, width, and height yourself.</p>
+      </article>
+      <article class="scan-card">
+        <div class="scan-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="5" width="18" height="14" rx="2"/>
+            <path d="M12 5v14"/>
+            <path d="M7 15.5l2-2 2 1.5"/>
+            <path d="M15 14.5l2-2 2 1"/>
+          </svg>
+        </div>
+        <h3>Concept renderings</h3>
+        <p>Attach before-and-after AI concept renderings to the estimate and the customer approval page. They are labelled as AI concept renderings — a visual of the idea, not a photograph of finished work.</p>
+      </article>
+    </div>
+    <p class="scan-disclaimer">LiDAR room scan works in the EstimateAce iPhone app on LiDAR-equipped Pro iPhones only. The App Store listing is coming soon — it is not published yet. Room measurements are a starting point for your estimate and are not guaranteed exact. You can review and edit every figure before you send the quote.</p>
+  </div>
+</section>
 
 <section class="pillars">
   <div class="container">
@@ -143,10 +194,13 @@ $app_url = 'https://app.estimateace.com';
           <h3>AI built for contractors in the field</h3>
           <p>Describe the job and EstimateAce researches materials, labor, and market pricing. You control what the client sees—full breakdown or clean professional scope.</p>
           <ul class="feature-list">
+            <li>Photo estimates: 1–5 job photos + a note, drafted into priced, editable line items</li>
+            <li>Upsell suggestions you can accept or ignore</li>
+            <li>LiDAR room scan on Pro iPhones (iPhone app; App Store listing coming soon)</li>
+            <li>Before-and-after AI concept renderings, labelled for the customer</li>
             <li>Detailed materials list with qty, unit, and pricing</li>
             <li>Labor hours and rate breakdown</li>
             <li>Toggle client visibility for materials & labor</li>
-            <li>Smart address autocomplete while typing job sites</li>
             <li>AI Receptionist (paid add-on) — live phone answering via call forwarding; collects name, phone &amp; address</li>
           </ul>
           <div class="stat-callout"><strong>Price with confidence</strong> instead of guessing after a long day in the field.</div>
@@ -259,7 +313,7 @@ $app_url = 'https://app.estimateace.com';
     <h2>You've got this. We've got your back.</h2>
     <p>Join contractors who quote faster, look sharper, and get paid without the paperwork headache.</p>
     <a class="btn btn-primary btn-lg" href="<?= $app_url ?>">Start Free Trial</a>
-    <p class="hero-note" style="margin-top:0.75rem;">Not charged until your free trial ends · cancel anytime</p>
+    <p class="hero-note" style="margin-top:0.75rem;">Not charged until the trial ends · then $29.99/month ($249/year) · cancel anytime</p>
     <p class="hero-note" style="margin-top:0.5rem;">Free promo covers the EstimateAce membership only. AI Receptionist and additional crew seats are billed separately at regular price.</p>
   </div>
 </section>

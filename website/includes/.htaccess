@@ -1,0 +1,2 @@
+# Page fragments are included by PHP from disk; never served directly.
+Require all denied

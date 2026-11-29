@@ -1,6 +1,7 @@
 <?php
 $current_page = basename($_SERVER['PHP_SELF'], '.php');
 $app_url = 'https://app.estimateace.com';
+$page_canonical = 'https://estimateace.com' . ($current_page === 'index' ? '/' : '/' . $current_page . '.php');
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -9,6 +10,15 @@ $app_url = 'https://app.estimateace.com';
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="<?= htmlspecialchars($page_description ?? 'EstimateAce is field service software for contractors—estimates, AI pricing, scheduling, invoicing, and client notifications in one platform.') ?>" />
   <title><?= htmlspecialchars($page_title ?? 'EstimateAce | Field Service Management for Contractors') ?></title>
+  <link rel="canonical" href="<?= htmlspecialchars($page_canonical) ?>" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="EstimateAce" />
+  <meta property="og:title" content="<?= htmlspecialchars($page_title ?? 'EstimateAce | Field Service Management for Contractors') ?>" />
+  <meta property="og:description" content="<?= htmlspecialchars($page_description ?? 'EstimateAce is field service software for contractors—estimates, AI pricing, scheduling, invoicing, and client notifications in one platform.') ?>" />
+  <meta property="og:url" content="<?= htmlspecialchars($page_canonical) ?>" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="<?= htmlspecialchars($page_title ?? 'EstimateAce | Field Service Management for Contractors') ?>" />
+  <meta name="twitter:description" content="<?= htmlspecialchars($page_description ?? 'EstimateAce is field service software for contractors—estimates, AI pricing, scheduling, invoicing, and client notifications in one platform.') ?>" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
