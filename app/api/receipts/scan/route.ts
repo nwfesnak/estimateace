@@ -3,13 +3,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getUserFromRequest } from '@/lib/supabase/auth-user';
 import { analyzeReceiptImage } from '@/lib/analyze-receipt-image';
 import { enforceAppAccess, workspaceOwnerId } from '@/lib/billing-access';
+import { reserveAiAllowance, withAiAllowanceRefund } from '@/lib/ai-allowance-store';
 import { rateLimit, reserveAiQuota, tooManyRequests } from '@/lib/rate-limit';
 
 /**
  * AI receipt scan — Grok vision extracts total / vendor / date from a receipt image.
  * Body: { imageUrl?: string, imageBase64?: string }
  */
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   try {
     const { user, error: authError } = await getUserFromRequest(request);
     if (!user) {
@@ -44,6 +45,10 @@ export async function POST(request: NextRequest) {
       const quota = await reserveAiQuota(await workspaceOwnerId(user.id), 'ai');
       if (quota) return quota;
     }
+    {
+      const over = await reserveAiAllowance(request, await workspaceOwnerId(user.id), 'receipt_scan');
+      if (over) return over;
+    }
 
     const result = await analyzeReceiptImage({
       imageUrl: imageUrl || undefined,
@@ -61,3 +66,6 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+// Monthly AI allowance: a failed AI call gives its unit back.
+export const POST = withAiAllowanceRefund(handlePost);

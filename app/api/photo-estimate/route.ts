@@ -8,6 +8,7 @@ import { requireWorkspaceOwner } from '@/lib/workspace';
 import { NextRequest, NextResponse } from 'next/server';
 import { getUserFromRequest } from '@/lib/supabase/auth-user';
 import { enforceAppAccess, workspaceOwnerId } from '@/lib/billing-access';
+import { reserveAiAllowance, withAiAllowanceRefund } from '@/lib/ai-allowance-store';
 import { rateLimit, reserveAiQuota, tooManyRequests } from '@/lib/rate-limit';
 import { getXaiApiKey, getXaiVisionModel, reasoningEffortFor } from '@/lib/xai-config';
 import { resolveRegionalPricing, type QuoteLocationInput } from '@/lib/ai-quote-region';
@@ -29,7 +30,7 @@ const AI_TIMEOUT_MS = 150_000;
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   try {
     const { user, error: authError } = await getUserFromRequest(request);
     if (!user) return NextResponse.json({ error: authError || 'Unauthorized' }, { status: 401 });
@@ -60,6 +61,9 @@ export async function POST(request: NextRequest) {
     // One daily AI unit per photo (crew share the owner's quota).
     const quota = await reserveAiQuota(await workspaceOwnerId(user.id), 'ai', photos.length);
     if (quota) return quota;
+    // Monthly allowance: one photo estimate per request (1–5 photos).
+    const over = await reserveAiAllowance(request, await workspaceOwnerId(user.id), 'photo_estimate');
+    if (over) return over;
 
     const b = body as Record<string, unknown>;
     const note = String(b.note || '').trim().slice(0, PHOTO_ESTIMATE_LIMITS.maxNoteChars);
@@ -171,3 +175,6 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+// Monthly AI allowance: a failed AI call gives its unit back.
+export const POST = withAiAllowanceRefund(handlePost);

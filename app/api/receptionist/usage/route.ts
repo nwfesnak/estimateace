@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getUserFromRequest } from '@/lib/supabase/auth-user';
 import { loadReceptionistConfig } from '@/lib/receptionist-store';
-import { RECEPTIONIST_CAPS } from '@/lib/receptionist-caps';
+import { includedAiMinutesForPeriod, monthlyAiMinutesCap, RECEPTIONIST_CAPS } from '@/lib/receptionist-caps';
 import { currentUsagePeriod, loadReceptionistUsage } from '@/lib/receptionist-usage';
 import { requireWorkspaceOwner } from '@/lib/workspace';
 
@@ -37,7 +37,8 @@ export async function GET(request: NextRequest) {
         periodStart: period.periodStart,
         periodEnd: period.periodEnd,
         aiMinutesUsed: minutes(usage?.monthAiSeconds || 0),
-        aiMinutesCap: caps.monthlyAiMinutes,
+        aiMinutesCap: usage ? monthlyAiMinutesCap(usage) : includedAiMinutesForPeriod(period.periodStart),
+        aiMinutesIncluded: includedAiMinutesForPeriod(period.periodStart),
         aiMinutesToday: minutes(usage?.dayAiSeconds || 0),
         aiMinutesDailyCap: caps.dailyAiMinutes,
         forwardMinutesUsed: minutes(usage?.monthForwardSeconds || 0),

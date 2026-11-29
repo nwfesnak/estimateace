@@ -7,10 +7,12 @@ import { loadReceptionistBilling } from '@/lib/receptionist-billing';
 import {
   alertLevelsReached,
   billedSeconds,
+  includedAiMinutesForPeriod,
   RECEPTIONIST_CAPS,
   usagePeriod,
   type ReceptionistUsage,
 } from '@/lib/receptionist-caps';
+import { loadReceptionistBonusMinutes } from '@/lib/ai-allowance-store';
 
 type Admin = NonNullable<ReturnType<typeof getSupabaseAdmin>>;
 
@@ -45,11 +47,13 @@ export async function loadReceptionistUsage(
     }>;
     const month = rows.find((r) => r.period_kind === 'month' && r.period_start === p.periodStart);
     const day = rows.find((r) => r.period_kind === 'day' && r.period_start === p.day);
+    const bonusMinutes = await loadReceptionistBonusMinutes(userId, p.periodStart, admin);
     return {
       monthAiSeconds: Number(month?.ai_seconds) || 0,
       dayAiSeconds: Number(day?.ai_seconds) || 0,
       monthForwardSeconds: Number(month?.forward_seconds) || 0,
       monthSms: Number(month?.sms_count) || 0,
+      monthAiMinutesCap: includedAiMinutesForPeriod(p.periodStart) + bonusMinutes,
     };
   } catch (e) {
     console.warn('receptionist usage read:', e);
@@ -125,7 +129,10 @@ export async function maybeSendUsageAlerts(input: {
 }): Promise<number[]> {
   const admin = input.admin === undefined ? getSupabaseAdmin() : input.admin;
   if (!admin) return [];
-  const levels = alertLevelsReached(input.monthAiSeconds);
+  const cap =
+    includedAiMinutesForPeriod(input.periodStart) +
+    (await loadReceptionistBonusMinutes(input.userId, input.periodStart, admin));
+  const levels = alertLevelsReached(input.monthAiSeconds, RECEPTIONIST_CAPS, cap);
   if (!levels.length) return [];
 
   const { data: settings } = await admin
@@ -153,7 +160,6 @@ export async function maybeSendUsageAlerts(input: {
     if (error || claimed !== true) continue;
     if (sent.length) continue; // lower level claimed silently when a higher one was just sent
     const used = Math.round(input.monthAiSeconds / 60);
-    const cap = RECEPTIONIST_CAPS.monthlyAiMinutes;
     const subject =
       level >= 100
         ? 'AI Receptionist: monthly minutes used up'

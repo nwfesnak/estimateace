@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { BillingAccountCard } from '@/components/BillingAccountCard';
+import { AiAllowanceWatcher, AiUsageCard } from '@/components/AiUsage';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { TouchDoubleTapTextarea } from '@/components/TouchDoubleTapTextarea';
@@ -6259,6 +6260,19 @@ export default function Home() {
     }
     if (tab) setProfileTab(tab);
     setView('profileView');
+  };
+
+  /** Monthly AI allowance: open Profile → Billing at the "AI usage this month" card. */
+  const getSessionAccessToken = async (): Promise<string | null> => {
+    if (!supabase) return null;
+    const { data } = await supabase.auth.getSession();
+    return data.session?.access_token || null;
+  };
+  const openAiUsage = () => {
+    setProfileTab('billing');
+    setBillingPanel('overview');
+    openAccountOrProfile('billing');
+    setTimeout(() => document.getElementById('ai-usage')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
   };
 
   const openQuickLinesModal = () => setIsQuickLinesModalOpen(true);
@@ -13637,6 +13651,7 @@ export default function Home() {
       `}</style>
 
       <ErrorBoundary>
+        {user && <AiAllowanceWatcher getAccessToken={getSessionAccessToken} onOpenUsage={openAiUsage} />}
         <div className="app-shell bg-[#f4f4f4]">
         {currentCrew && (
           <div className="shrink-0 bg-blue-100 text-blue-800 text-xs p-2 text-center">
@@ -16632,6 +16647,12 @@ export default function Home() {
                   {' '}
                   — monthly AI allowances, the AI Phone Receptionist add-on, and top-up packs.
                 </p>
+              )}
+
+              {profileTab === 'billing' && billingPanel === 'overview' && (
+                <div id="ai-usage" className="mb-8 scroll-mt-20">
+                  <AiUsageCard getAccessToken={getSessionAccessToken} />
+                </div>
               )}
 
               {profileTab === 'billing' && billingPanel === 'overview' && !currentCrew && (

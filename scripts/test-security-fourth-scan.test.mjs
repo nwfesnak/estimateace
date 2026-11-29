@@ -144,7 +144,7 @@ test('receptionist: defaults and modes', () => {
 
 test('receptionist: POST checks paywall and daily AI quota before calling the AI', () => {
   const s = src('app/api/receptionist/route.ts');
-  const post = s.slice(s.indexOf('export async function POST'));
+  const post = s.slice(s.indexOf('async function handlePost'));
   const iPaywall = post.indexOf('await enforceAppAccess(user.id)');
   const iQuota = post.indexOf("reserveAiQuota(await workspaceOwnerId(user.id), 'ai')");
   const iFetch = post.indexOf("fetch('https://api.x.ai/v1/chat/completions'");

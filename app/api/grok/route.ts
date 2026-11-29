@@ -9,6 +9,7 @@ import {
   XAI_UNAVAILABLE_USER_MESSAGE,
 } from '@/lib/xai-config';
 import { enforceAppAccess, workspaceOwnerId } from '@/lib/billing-access';
+import { reserveAiAllowance, withAiAllowanceRefund } from '@/lib/ai-allowance-store';
 import { reserveAiQuota } from '@/lib/rate-limit';
 
 // Simple rate limiter (demo only)
@@ -56,7 +57,7 @@ function checkRateLimit(userId: string) {
   return { allowed: true };
 }
 
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   try {
     // Auth + Rate limit
     const { user, error: authError } = await verifyUser(request);
@@ -86,6 +87,10 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json().catch(() => ({}));
     const description = typeof body?.description === 'string' ? body.description : '';
+    {
+      const over = await reserveAiAllowance(request, await workspaceOwnerId(user.id), 'line_rewrite');
+      if (over) return over;
+    }
 
     if (description.length > 4000) {
       return NextResponse.json(
@@ -179,3 +184,6 @@ Style rules:
     );
   }
 }
+
+// Monthly AI allowance: a failed AI call gives its unit back.
+export const POST = withAiAllowanceRefund(handlePost);

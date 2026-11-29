@@ -5,6 +5,7 @@ import { createClient } from '@supabase/supabase-js';
 import { getSupabaseAdmin } from '@/lib/supabase/admin';
 import { getXaiApiKey, getXaiImageModel } from '@/lib/xai-config';
 import { enforceAppAccess, workspaceOwnerId } from '@/lib/billing-access';
+import { reserveAiAllowance, withAiAllowanceRefund } from '@/lib/ai-allowance-store';
 import { ownedMediaPath } from '@/lib/storage-paths';
 import { reserveAiQuota } from '@/lib/rate-limit';
 
@@ -244,7 +245,7 @@ async function uploadResult(
   return filePath;
 }
 
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   try {
     const { user, error: authError } = await verifyUser(request);
     if (!user) {
@@ -268,6 +269,10 @@ export async function POST(request: NextRequest) {
     {
       const quota = await reserveAiQuota(ownerId, 'render');
       if (quota) return quota;
+    }
+    {
+      const over = await reserveAiAllowance(request, ownerId, 'job_render');
+      if (over) return over;
     }
 
     let body: any = {};
@@ -416,3 +421,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Could not generate job rendering. Please try again.' }, { status: 500 });
   }
 }
+
+// Monthly AI allowance: a failed AI call gives its unit back.
+export const POST = withAiAllowanceRefund(handlePost);

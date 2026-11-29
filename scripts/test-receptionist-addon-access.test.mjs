@@ -100,7 +100,7 @@ test('enable route returns the shared 402 pay-first payload when not entitled', 
 
 test('PATCH /api/receptionist never persists enabled:true without access; OFF is allowed', () => {
   const s = src('app/api/receptionist/route.ts');
-  const patch = s.slice(s.indexOf('export async function PATCH'), s.indexOf('export async function POST'));
+  const patch = s.slice(s.indexOf('export async function PATCH'), s.indexOf('async function handlePost'));
   assert.match(patch, /resolveReceptionistAddonAccess/);
   assert.match(patch, /next\.enabled = false/);
   assert.match(patch, /receptionistAddonPaymentRequiredPayload/);
@@ -111,7 +111,7 @@ test('PATCH /api/receptionist never persists enabled:true without access; OFF is
 
 test('in-app test call POST /api/receptionist requires add-on and returns the same 402', () => {
   const s = src('app/api/receptionist/route.ts');
-  const post = s.slice(s.indexOf('export async function POST'));
+  const post = s.slice(s.indexOf('async function handlePost'));
   assert.match(post, /resolveReceptionistAddonAccess\(ws\.ownerUserId\)/);
   assert.match(post, /receptionistAddonPaymentRequiredPayload\(\)/);
   assert.match(post, /status:\s*402/);

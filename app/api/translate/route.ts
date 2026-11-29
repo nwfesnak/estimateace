@@ -13,6 +13,7 @@ import {
   XAI_CHAT_COMPLETIONS_URL,
 } from '@/lib/xai-chat';
 import { enforceAppAccess, workspaceOwnerId } from '@/lib/billing-access';
+import { reserveAiAllowance, withAiAllowanceRefund } from '@/lib/ai-allowance-store';
 import { reserveAiQuota } from '@/lib/rate-limit';
 
 /** grok-4.x with default (high) reasoning can exceed the platform default. */
@@ -144,7 +145,7 @@ function parseJsonObject(raw: string): Record<string, string> | null {
   return null;
 }
 
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   const { user, error: authError } = await verifyUser(request);
   if (!user) {
     return NextResponse.json({ error: authError || 'Unauthorized' }, { status: 401 });
@@ -165,6 +166,12 @@ export async function POST(request: NextRequest) {
   {
     const quota = await reserveAiQuota(await workspaceOwnerId(user.id), 'translate');
     if (quota) return quota;
+  }
+
+  {
+    // Monthly allowance: one translation per request (a whole UI language pack = 1).
+    const over = await reserveAiAllowance(request, await workspaceOwnerId(user.id), 'translation');
+    if (over) return over;
   }
 
   try {
@@ -244,3 +251,6 @@ Use natural, concise UI wording for contractor/estimating software.`;
     );
   }
 }
+
+// Monthly AI allowance: a failed AI call gives its unit back.
+export const POST = withAiAllowanceRefund(handlePost);

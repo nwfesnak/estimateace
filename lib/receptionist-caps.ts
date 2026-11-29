@@ -11,8 +11,14 @@ import type { ReceptionistBilling } from '@/lib/receptionist-billing';
 export const RECEPTIONIST_CAPS = {
   /** Hard stop for one AI-answered call (the AI wraps up and hangs up). */
   maxCallMinutes: 10,
-  /** AI-answered minutes per billing period (Twilio bills whole minutes per call). */
-  monthlyAiMinutes: 250,
+  /**
+   * AI-answered minutes included per billing period (Twilio bills whole minutes per call).
+   * 100 since Nathan's 2026-11-29 approval; periods that started before the cutover keep
+   * the old 250 until they renew (see includedAiMinutesForPeriod). +50 min packs add more.
+   */
+  monthlyAiMinutes: 100,
+  /** Included minutes for periods that started before RECEPTIONIST_MINUTES_CUTOVER. */
+  legacyMonthlyAiMinutes: 250,
   /** AI-answered minutes per day (America/New_York), stops a runaway day / call loop. */
   dailyAiMinutes: 30,
   /** Calls from one number to one line per hour; more are rejected as busy (not billed). */
@@ -28,6 +34,27 @@ export const RECEPTIONIST_CAPS = {
 } as const;
 
 export type ReceptionistCaps = typeof RECEPTIONIST_CAPS;
+
+/**
+ * First period start (YYYY-MM-DD) that gets the new 100-minute allowance. Override with
+ * RECEPTIONIST_100_MIN_FROM if the change ships later than this date, so nobody's
+ * already-started period shrinks mid-cycle.
+ */
+export const RECEPTIONIST_MINUTES_CUTOVER = '2026-12-01';
+
+export function receptionistMinutesCutover(env: Record<string, string | undefined> = process.env): string {
+  const v = String(env.RECEPTIONIST_100_MIN_FROM || '').trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : RECEPTIONIST_MINUTES_CUTOVER;
+}
+
+/** Included AI minutes for a billing period that started on `periodStart` (before packs). */
+export function includedAiMinutesForPeriod(
+  periodStart: string,
+  caps: ReceptionistCaps = RECEPTIONIST_CAPS,
+  env: Record<string, string | undefined> = process.env
+): number {
+  return String(periodStart || '') < receptionistMinutesCutover(env) ? caps.legacyMonthlyAiMinutes : caps.monthlyAiMinutes;
+}
 
 export const USAGE_TIME_ZONE = 'America/New_York';
 
@@ -77,7 +104,15 @@ export type ReceptionistUsage = {
   dayAiSeconds: number;
   monthForwardSeconds: number;
   monthSms: number;
+  /** This period's AI-minute cap: included (100, or 250 for pre-cutover periods) + purchased packs. */
+  monthAiMinutesCap?: number;
 };
+
+/** The monthly AI-minute cap that applies to `usage` (falls back to the caps constant). */
+export function monthlyAiMinutesCap(usage: Pick<ReceptionistUsage, 'monthAiMinutesCap'> | null | undefined, caps: ReceptionistCaps = RECEPTIONIST_CAPS): number {
+  const v = Number(usage?.monthAiMinutesCap);
+  return Number.isFinite(v) && v > 0 ? v : caps.monthlyAiMinutes;
+}
 
 export type InboundDecision =
   | { action: 'reject'; reason: 'caller_rate_limit' }
@@ -105,7 +140,7 @@ export function decideInboundCall(input: {
   if (!input.usage) {
     reason = 'usage_unavailable';
   } else {
-    const monthLeft = caps.monthlyAiMinutes * 60 - input.usage.monthAiSeconds;
+    const monthLeft = monthlyAiMinutesCap(input.usage, caps) * 60 - input.usage.monthAiSeconds;
     const dayLeft = caps.dailyAiMinutes * 60 - input.usage.dayAiSeconds;
     if (monthLeft < 60) reason = 'monthly_ai_cap';
     else if (dayLeft < 60) reason = 'daily_ai_cap';
@@ -147,8 +182,12 @@ export function callTimeUp(
 }
 
 /** Alert levels newly crossed by the monthly AI minutes (each sent once per period). */
-export function alertLevelsReached(monthAiSeconds: number, caps: ReceptionistCaps = RECEPTIONIST_CAPS): number[] {
-  const pct = (monthAiSeconds / (caps.monthlyAiMinutes * 60)) * 100;
+export function alertLevelsReached(
+  monthAiSeconds: number,
+  caps: ReceptionistCaps = RECEPTIONIST_CAPS,
+  capMinutes: number = caps.monthlyAiMinutes
+): number[] {
+  const pct = (monthAiSeconds / (Math.max(1, capMinutes) * 60)) * 100;
   return caps.alertPercents.filter((p) => pct >= p);
 }
 

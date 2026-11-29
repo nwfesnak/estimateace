@@ -61,7 +61,8 @@
     "test:client-payment-methods": "node --test scripts/test-client-live-payment-methods.test.mjs",
     "test:welcome": "node --test scripts/test-signup-welcome.test.mjs",
     "test:closed-work-match": "node --test scripts/test-closed-work-match.test.mjs",
-    "test": "node --test scripts/test-*.test.mjs"
+    "test": "node --test scripts/test-*.test.mjs",
+    "test:ai-allowance": "node --test scripts/test-ai-allowance.test.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.2",
