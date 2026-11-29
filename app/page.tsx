@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { BillingAccountCard } from '@/components/BillingAccountCard';
 import { AiAllowanceWatcher, AiCreditBarLive, AiUsageCard } from '@/components/AiUsage';
+import type { AiPackKey } from '@/lib/ai-allowance';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { TouchDoubleTapTextarea } from '@/components/TouchDoubleTapTextarea';
@@ -3033,6 +3034,35 @@ export default function Home() {
       } catch {
         /* ignore */
       }
+    } else if (billingParam === 'ai_pack_success') {
+      const sessionId = params.get('session_id') || '';
+      showMessage('✅ Payment received — adding your credits…');
+      setProfileTab('billing');
+      setBillingPanel('overview');
+      openAccountOrProfile('billing');
+      void (async () => {
+        try {
+          const { data: sessionData } = await supabase.auth.getSession();
+          const token = sessionData.session?.access_token;
+          if (token && sessionId) {
+            const res = await fetch('/api/billing/ai-pack/sync', {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ sessionId }),
+            });
+            const json = await res.json().catch(() => ({}));
+            showMessage(json.ok ? `✅ ${json.short || 'Credits'} added to this month.` : json.message || 'Payment received. Your credits will appear in a minute.');
+          }
+        } catch {
+          showMessage('Payment received. Your credits will appear in a minute.');
+        }
+        setAiUsageRefresh((n) => n + 1);
+      })();
+    } else if (billingParam === 'ai_pack_cancel') {
+      showMessage('Checkout canceled — no charge was made.');
+      setProfileTab('billing');
+      setBillingPanel('overview');
+      openAccountOrProfile('billing');
     } else if (billingParam === 'receptionist_cancel') {
       showMessage('AI Receptionist checkout canceled — no charge was made.');
       setProfileTab('billing');
@@ -6268,11 +6298,50 @@ export default function Home() {
     const { data } = await supabase.auth.getSession();
     return data.session?.access_token || null;
   };
+  /** One-time AI credit / receptionist-minute pack (web only; /api/billing/ai-pack refuses the store apps). */
+  const [aiPackBusy, setAiPackBusy] = useState<AiPackKey | null>(null);
+  const [aiUsageRefresh, setAiUsageRefresh] = useState(0);
+  const startAiPackCheckout = async (packKey: AiPackKey) => {
+    if (isNativeApp()) {
+      showMessage(NATIVE_MANAGE_PLAN_TEXT);
+      return;
+    }
+    setAiPackBusy(packKey);
+    try {
+      const token = await getSessionAccessToken();
+      if (!token) {
+        showMessage('Please sign in again to add credits.');
+        return;
+      }
+      const res = await fetch('/api/billing/ai-pack', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ packKey }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.url) {
+        showMessage(json.error || 'Could not open checkout. Please try again.');
+        return;
+      }
+      window.location.href = json.url;
+    } catch {
+      showMessage('Could not open checkout. Please try again.');
+    } finally {
+      setAiPackBusy(null);
+    }
+  };
   const openAiUsage = () => {
     setProfileTab('billing');
     setBillingPanel('overview');
     openAccountOrProfile('billing');
     setTimeout(() => document.getElementById('ai-usage')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
+  };
+  /** Out-of-credits "Add credits": open Billing at the credit pack choices (+500 / +1,500). */
+  const openAiAddCredits = () => {
+    setProfileTab('billing');
+    setBillingPanel('overview');
+    openAccountOrProfile('billing');
+    setTimeout(() => document.getElementById('ai-add-credits')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 300);
   };
 
   const openQuickLinesModal = () => setIsQuickLinesModalOpen(true);
@@ -13651,7 +13720,9 @@ export default function Home() {
       `}</style>
 
       <ErrorBoundary>
-        {user && <AiAllowanceWatcher getAccessToken={getSessionAccessToken} onOpenUsage={openAiUsage} />}
+        {user && (
+          <AiAllowanceWatcher getAccessToken={getSessionAccessToken} onOpenUsage={openAiUsage} onAddCredits={openAiAddCredits} />
+        )}
         <div className="app-shell bg-[#f4f4f4]">
         {currentCrew && (
           <div className="shrink-0 bg-blue-100 text-blue-800 text-xs p-2 text-center">
@@ -16654,7 +16725,12 @@ export default function Home() {
 
               {profileTab === 'billing' && billingPanel === 'overview' && (
                 <div id="ai-usage" className="mb-8 scroll-mt-20">
-                  <AiUsageCard getAccessToken={getSessionAccessToken} />
+                  <AiUsageCard
+                    getAccessToken={getSessionAccessToken}
+                    onBuyPack={(k) => void startAiPackCheckout(k)}
+                    busyPack={aiPackBusy}
+                    refreshKey={aiUsageRefresh}
+                  />
                 </div>
               )}
 

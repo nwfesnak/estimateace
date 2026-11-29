@@ -52,8 +52,8 @@ export type AiUsageResponse = {
   }>;
 };
 
-/** Packs can be bought from the web app (Phase 2 wires Stripe Checkout). */
-export const AI_PACK_PURCHASE_ENABLED = false;
+/** Packs can be bought from the web app (one-time Stripe Checkout; each pack also needs its price id). */
+export const AI_PACK_PURCHASE_ENABLED = true;
 
 export const MANAGE_ON_WEB_TEXT = 'AI credits are managed in your EstimateAce account on the web at estimateace.com.';
 
