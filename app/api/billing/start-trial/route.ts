@@ -18,6 +18,7 @@ import { EMAIL_NOT_CONFIRMED_MESSAGE, isEmailConfirmed } from '@/lib/send-guard'
 import { rateLimit, serverError, tooManyRequests } from '@/lib/rate-limit';
 import { refuseInAppPurchase } from '@/lib/native-app-server';
 import { signupFieldsFromMetadata } from '@/lib/signup-profile';
+import { attributionFromMetadata, persistSignupAttribution } from '@/lib/signup-attribution';
 
 /**
  * Called by the /trial page right after signup. Seeds the company profile and
@@ -178,6 +179,17 @@ export async function POST(request: NextRequest) {
     }
     if (subErr) {
       console.warn('start-trial subscriptions:', subErr.message);
+    }
+
+    // Which post / ad the signup came from (utm_* + fbclid). New accounts only, first
+    // write wins, sanitized + length-capped server-side. Never blocks signup.
+    if (firstCreation) {
+      await persistSignupAttribution(
+        admin,
+        user.id,
+        body.attribution ?? attributionFromMetadata(user),
+        promo
+      );
     }
 
     // Company profile seed on SETTINGS

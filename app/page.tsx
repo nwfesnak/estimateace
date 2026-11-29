@@ -80,6 +80,7 @@ import {
 } from '@/lib/billing';
 import { buildBillingAccountView } from '@/lib/billing-account';
 import { signupFieldsFromMetadata } from '@/lib/signup-profile';
+import { trackSignupConversion } from '@/lib/meta-pixel';
 import { isPlatformAdminEmail } from '@/lib/platform-tutorials';
 import {
   approvalBadgeLabel,
@@ -9102,6 +9103,11 @@ export default function Home() {
         );
         setBillingStripeOk(!!data.stripeConfigured || !!data.stripe?.configured);
         setBillingStripeDiag(data.stripe || {});
+        // Email-confirm 6-month promo signup: the server just started the trial.
+        // Meta Pixel conversion (website only; once per account per browser).
+        if (data.signupConversion === '6mo') {
+          trackSignupConversion(user.id, '6mo');
+        }
       }
     } catch (e) {
       console.warn('refreshBillingStatus', e);

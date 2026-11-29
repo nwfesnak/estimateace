@@ -14,6 +14,8 @@ import {
 import { NATIVE_SIGNUP_TEXT, useIsNativeApp } from '@/lib/native-app';
 import { TRIAL_INACTIVITY_NOTICE } from '@/lib/trial-inactivity';
 import { PROMO_COVERS_MEMBERSHIP_ONLY } from '@/lib/billing';
+import { captureAttribution, type SignupAttribution } from '@/lib/signup-attribution';
+import { trackSignupConversion } from '@/lib/meta-pixel';
 
 const APP_HOME = '/';
 const DEFAULT_TRIAL_DAYS = 14;
@@ -88,6 +90,11 @@ function TrialForm() {
   // single use, so the widget is remounted (captchaNonce) after every signup attempt.
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
   const [captchaNonce, setCaptchaNonce] = useState(0);
+  // Which post / ad brought them here (utm_* + fbclid). Saved in localStorage on
+  // arrival so it survives redirects / a later visit; sent with signup + start-trial.
+  useEffect(() => {
+    captureAttribution(searchParams);
+  }, [searchParams]);
 
   const offerFull = cappedOffer && spots?.open === false;
   const standardTrialHref = `/trial${plan === 'yearly' ? '?plan=yearly' : ''}`;
@@ -226,6 +233,7 @@ function TrialForm() {
       return;
     }
     const usedCaptchaToken = captchaToken;
+    const attribution: SignupAttribution | null = captureAttribution(searchParams);
 
     setBusy(true);
     let releaseBusy = true;
@@ -244,6 +252,7 @@ function TrialForm() {
             phone: phone.trim(),
             preferred_plan: plan,
             promo: promo || '',
+            ...(attribution ? { attribution } : {}),
           },
         },
       });
@@ -257,6 +266,7 @@ function TrialForm() {
       if (data.session?.user) {
         const token = data.session.access_token;
         let trialJson: { error?: string; full?: boolean; limit?: number } = {};
+        let trialStarted = false;
         try {
           const trialRes = await fetch('/api/billing/start-trial', {
             method: 'POST',
@@ -271,9 +281,11 @@ function TrialForm() {
               phone: phone.trim(),
               promo: promo || undefined,
               trialDays,
+              ...(attribution ? { attribution } : {}),
             }),
           });
           trialJson = await trialRes.json().catch(() => ({}));
+          trialStarted = trialRes.ok;
           if (cappedOffer && !trialRes.ok) {
             if (trialJson.full) {
               setSpots({ limit: Number(trialJson.limit) || CAPPED_OFFER_LIMIT, remaining: 0, open: false });
@@ -300,6 +312,10 @@ function TrialForm() {
           return;
         }
 
+        // 6-month promo signup succeeded: Meta Pixel conversion (website only, once).
+        if (cappedOffer && trialStarted) {
+          trackSignupConversion(data.session.user.id, '6mo');
+        }
         setInfo('Account created — starting your free trial…');
         clearSignupForm();
         setSignupComplete(true);

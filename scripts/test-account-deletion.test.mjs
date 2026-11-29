@@ -33,6 +33,8 @@ const LIVE_PUBLIC_TABLES = [
   'receptionist_accounts',
   'receptionist_blocked_numbers',
   'receptionist_call_finalizations',
+  // supabase/signup-attributions-2026-11.sql (not yet applied)
+  'signup_attributions',
   'sms_opt_ins',
   'stripe_disputes',
   'subscriptions',
