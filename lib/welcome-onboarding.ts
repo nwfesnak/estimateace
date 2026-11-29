@@ -85,6 +85,9 @@ export function buildSixMonthWelcomeEmail(input: {
     '',
     'After 6 months, it is $29.99/month or $249/year — and only if you choose to stay.',
     '',
+    'Here are our quick tutorial videos on YouTube. They show you how to build estimates, send them for approval, turn them into invoices, and get paid:',
+    TUTORIAL_VIDEOS_URL,
+    '',
     'Questions? Send them through Contact Us in the app (Profile → Billing / Contact Us):',
     contactUrl,
     '',
@@ -107,6 +110,16 @@ export function buildSixMonthWelcomeEmail(input: {
         <p style="margin:0 0 16px">You get <strong>6 months (180 days)</strong> of EstimateAce membership free, with <strong>no card required</strong>.</p>
         <p style="margin:0 0 16px">The AI Receptionist and extra crew seats are billed separately if you choose to add them.</p>
         <p style="margin:0 0 16px">After 6 months, it is <strong>$29.99/month</strong> or <strong>$249/year</strong> — and only if you choose to stay.</p>
+        <p style="margin:0 0 16px">Here are our quick tutorial videos on YouTube. They show you how to build estimates, send them for approval, turn them into invoices, and get paid:</p>
+        <p style="margin:20px 0">
+          <a href="${escapeAttr(TUTORIAL_VIDEOS_URL)}"
+             style="display:inline-block;background:#059669;color:#fff;text-decoration:none;padding:12px 18px;border-radius:10px;font-weight:700">
+            Watch the tutorial videos
+          </a>
+        </p>
+        <p style="font-size:14px;color:#475569;margin:0 0 16px">Or open this link:<br/>
+          <a href="${escapeAttr(TUTORIAL_VIDEOS_URL)}">${escapeHtml(TUTORIAL_VIDEOS_URL)}</a>
+        </p>
         <p style="margin:0 0 16px">Questions? Send them through <strong>Contact Us</strong> in the app (Profile → Billing / Contact Us):</p>
         <p style="margin:20px 0">
           <a href="${escapeAttr(contactUrl)}"

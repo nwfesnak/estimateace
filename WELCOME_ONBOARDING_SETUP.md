@@ -14,7 +14,8 @@ Both link to the public tutorial videos channel: <https://www.youtube.com/@Estim
 (no card), that AI Receptionist and extra crew seats are billed separately, that after
 6 months the plan is $29.99/mo or $249/yr only if they choose to stay, and that questions
 go through Contact Us at <https://app.estimateace.com/contact> (opens Profile → Billing /
-Contact Us). Existing accounts are not emailed retroactively: the send runs only at
+Contact Us). It also includes the same YouTube tutorial videos button and link
+(<https://www.youtube.com/@EstimateAce>) as the generic welcome. Existing accounts are not emailed retroactively: the send runs only at
 signup / first recent confirmation, and only if `welcome_onboarding_sent_at` is still
 empty. No new database column or migration is required.
 

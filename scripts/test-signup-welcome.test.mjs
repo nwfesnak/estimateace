@@ -317,7 +317,10 @@ test('promo=6mo path sends the 6-month welcome (not the tutorial-only one)', asy
   assert.match(m.html, /#059669/);
   assert.ok(!m.html.includes('<b>Roofing</b>'));
   assert.ok(m.html.includes('Pat &lt;b&gt;Roofing&lt;/b&gt;'));
-  assert.doesNotMatch(m.text, /quick tutorial videos/);
+  assert.match(m.text, /Here are our quick tutorial videos on YouTube\. They show you how to build estimates, send them for approval, turn them into invoices, and get paid:/);
+  assert.ok(m.text.includes('https://www.youtube.com/@EstimateAce'));
+  assert.ok(m.html.includes('href="https://www.youtube.com/@EstimateAce"'));
+  assert.match(m.html, /Watch the tutorial videos/);
   assert.doesNotMatch(m.text + m.html, /\b\d{1,5}\s+\w+\s+(St|Street|Ave|Avenue|Rd|Road|Blvd|Dr|Lane|Ln)\b/i);
 
   const r = await W.sendWelcomeOnboarding({
@@ -330,6 +333,8 @@ test('promo=6mo path sends the 6-month welcome (not the tutorial-only one)', asy
   assert.equal(calls.email[0].subject, 'Welcome to EstimateAce: your 6 months are free');
   assert.match(calls.email[0].text, /6 months \(180 days\)/);
   assert.ok(calls.email[0].opts.html.includes('https://app.estimateace.com/contact'));
+  assert.ok(calls.email[0].text.includes('https://www.youtube.com/@EstimateAce'));
+  assert.ok(calls.email[0].opts.html.includes('Watch the tutorial videos'));
   assert.equal(calls.sms.length, 0);
 });
 
