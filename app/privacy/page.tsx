@@ -255,11 +255,8 @@ export default function PrivacyPage() {
           consent records for phone numbers. Routine backups roll off within about 30 days.
         </p>
         <p>
-          <strong>Inactive promotional trials:</strong> if your account is on the 2-month launch-promotion
-          trial, has never been paid for, and nobody signs in for 30 days, we email you a reminder at 20
-          days, then email you a copy of all the data you entered (with download links for your photos and
-          files, valid for about 30 days) and delete the account as described above. Those export copies
-          are stored privately and removed when the links expire. See{' '}
+          <strong>Inactivity:</strong> we do not delete your account or your data solely because the
+          account has been inactive. See{' '}
           <Link href="/terms#trial-inactivity">Terms section 2B</Link>.
         </p>
         <p>
