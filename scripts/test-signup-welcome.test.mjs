@@ -96,6 +96,26 @@ function fakeAdmin({ rowExists = true, sentAt = null } = {}) {
 
 const { W: W0 } = setup();
 
+
+function assertHomeScreenCopy(text, html) {
+  assert.match(text, /Put EstimateAce on your home screen/);
+  assert.match(html, /Put EstimateAce on your home screen/);
+  assert.match(text, /iPhone \(Safari\)/);
+  assert.match(text, /Share \(the square with an up arrow\)/);
+  assert.match(text, /••• menu next to the address bar/);
+  assert.match(text, /View More/);
+  assert.match(text, /Add to Home Screen/);
+  assert.match(text, /Android \(Chrome\)/);
+  assert.match(text, /3-dot menu/);
+  assert.match(text, /Add to Home screen/);
+  assert.match(text, /Install app/);
+  assert.match(text, /Install and create shortcut/);
+  assert.ok(text.includes('https://app.estimateace.com'));
+  assert.ok(html.includes('href="https://app.estimateace.com"'));
+  assert.match(html, /<table role="presentation"/);
+  assert.doesNotMatch(text + html, /Tip: on your phone, open the app/);
+}
+
 test('link target is the public YouTube channel', () => {
   assert.equal(W0.TUTORIAL_VIDEOS_URL, 'https://www.youtube.com/@EstimateAce');
   assert.equal(W0.getWelcomeVideoUrl(), W0.TUTORIAL_VIDEOS_URL);
@@ -125,6 +145,7 @@ test('email copy: subject, plain text, html, link, from/reply-to, no address', (
   assert.doesNotMatch(m.text + m.html, /\b\d{1,5}\s+\w+\s+(St|Street|Ave|Avenue|Rd|Road|Blvd|Dr|Lane|Ln)\b/i);
   // no name falls back to "there", never the email local part
   assert.match(W0.buildWelcomeEmail({}).text, /^Hi there,/);
+  assertHomeScreenCopy(m.text, m.html);
 });
 
 test('phone + email: both sent; email uses admin@ from / reply-to / idempotency key; SMS to E.164', async () => {
@@ -321,6 +342,7 @@ test('promo=6mo path sends the 6-month welcome (not the tutorial-only one)', asy
   assert.ok(m.text.includes('https://www.youtube.com/@EstimateAce'));
   assert.ok(m.html.includes('href="https://www.youtube.com/@EstimateAce"'));
   assert.match(m.html, /Watch the tutorial videos/);
+  assertHomeScreenCopy(m.text, m.html);
   assert.doesNotMatch(m.text + m.html, /\b\d{1,5}\s+\w+\s+(St|Street|Ave|Avenue|Rd|Road|Blvd|Dr|Lane|Ln)\b/i);
 
   const r = await W.sendWelcomeOnboarding({
@@ -366,4 +388,15 @@ test('promo=6mo never sends twice (same atomic marker as the regular welcome)', 
   assert.match(second.skippedReason, /already sent/i);
   await Promise.all([1, 2, 3].map(() => W.maybeSendAndPersistWelcomeOnboarding(input)));
   assert.equal(calls.email.length, 1);
+});
+
+test('home-screen section is shared, short, and in both welcome emails', () => {
+  const section = W0.buildHomeScreenSection('https://app.estimateace.com');
+  assertHomeScreenCopy(section.text, section.html);
+  const generic = W0.buildWelcomeEmail({ name: 'Pat' });
+  const promo = W0.buildWelcomeEmail({ name: 'Pat', promo: '6mo' });
+  assert.ok(generic.text.includes(section.text));
+  assert.ok(promo.text.includes(section.text));
+  assert.ok(generic.html.includes(section.html));
+  assert.ok(promo.html.includes(section.html));
 });

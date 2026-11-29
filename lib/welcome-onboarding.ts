@@ -94,6 +94,8 @@ export function buildSixMonthWelcomeEmail(input: {
     'Log in to get started:',
     appUrl,
     '',
+    buildHomeScreenSection(appUrl).text,
+    '',
     'The EstimateAce team',
     '',
     'You are receiving this one-time welcome email because you created an EstimateAce account with the 6-month free offer.',
@@ -133,7 +135,8 @@ export function buildSixMonthWelcomeEmail(input: {
         <p style="margin:0 0 16px">Log in to get started:<br/>
           <a href="${escapeAttr(appUrl)}" style="color:#059669">${escapeHtml(appUrl)}</a>
         </p>
-        <p style="margin:0 0 16px">The EstimateAce team</p>
+        ${buildHomeScreenSection(appUrl).html}
+        <p style="margin:16px 0">The EstimateAce team</p>
         <p style="font-size:12px;color:#94a3b8;margin:0">You are receiving this one-time welcome email because you created an EstimateAce account with the 6-month free offer.</p>
       </div>
     </div>
@@ -166,7 +169,7 @@ export function buildWelcomeEmail(input: {
     'Ready to start? Log in here:',
     appUrl,
     '',
-    'Tip: on your phone, open the app link in Safari (iPhone) or Chrome (Android) and choose Add to Home Screen so it opens like a regular app.',
+    buildHomeScreenSection(appUrl).text,
     '',
     'Questions? Just reply to this email.',
     '',
@@ -192,10 +195,7 @@ export function buildWelcomeEmail(input: {
       <p>Ready to start? Log in here:<br/>
         <a href="${escapeAttr(appUrl)}">${escapeHtml(appUrl)}</a>
       </p>
-      <p style="font-size:13px;color:#64748b">
-        Tip: on your phone, open the app in Safari (iPhone) or Chrome (Android) and choose
-        <strong>Add to Home Screen</strong> so it opens like a regular app.
-      </p>
+      ${buildHomeScreenSection(appUrl).html}
       <p style="font-size:13px;color:#64748b">Questions? Just reply to this email.</p>
       <p>The EstimateAce team</p>
       <p style="font-size:12px;color:#94a3b8">You are receiving this one-time welcome email because you created an EstimateAce account.</p>
@@ -215,6 +215,36 @@ function escapeHtml(s: string): string {
 
 function escapeAttr(s: string): string {
   return escapeHtml(s).replace(/'/g, '&#39;');
+}
+
+/**
+ * Short, email-safe steps for saving the web app to the phone home screen.
+ * Covers iOS 18 Share-button and iOS 26+ ••• then Share, plus current and
+ * still-rolling-out Chrome for Android menu labels.
+ */
+export function buildHomeScreenSection(appUrl = getWelcomeAppUrl()): { text: string; html: string } {
+  const url = String(appUrl || 'https://app.estimateace.com').trim().replace(/\/$/, '') || 'https://app.estimateace.com';
+  const text = [
+    'Put EstimateAce on your home screen',
+    '',
+    `iPhone (Safari): Open ${url} in Safari. Tap Share (the square with an up arrow), or on newer iPhones tap the ••• menu next to the address bar, then Share. Scroll down or tap View More, then tap Add to Home Screen, then Add.`,
+    '',
+    `Android (Chrome): Open ${url} in Chrome. Tap the 3-dot menu, then tap Add to Home screen, Install app, or Install and create shortcut. Tap Add or Install.`,
+  ].join('\n');
+
+  const html = `
+    <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="margin:20px 0;border-collapse:collapse;border:1px solid #e2e8f0;background:#f8fafc">
+      <tr>
+        <td style="padding:16px 18px;font-family:system-ui,-apple-system,Segoe UI,sans-serif;line-height:1.5;color:#0f172a">
+          <p style="margin:0 0 10px;font-weight:700;color:#0f172a">Put EstimateAce on your home screen</p>
+          <p style="margin:0 0 10px;font-size:14px;color:#334155"><strong>iPhone (Safari):</strong> Open <a href="${escapeAttr(url)}" style="color:#059669">${escapeHtml(url)}</a> in Safari. Tap Share (the square with an up arrow), or on newer iPhones tap the ••• menu next to the address bar, then Share. Scroll down or tap View More, then tap Add to Home Screen, then Add.</p>
+          <p style="margin:0;font-size:14px;color:#334155"><strong>Android (Chrome):</strong> Open <a href="${escapeAttr(url)}" style="color:#059669">${escapeHtml(url)}</a> in Chrome. Tap the 3-dot menu, then tap Add to Home screen, Install app, or Install and create shortcut. Tap Add or Install.</p>
+        </td>
+      </tr>
+    </table>
+  `.trim();
+
+  return { text, html };
 }
 
 export type WelcomeChannelResult = { ok: boolean; error?: string; skipped?: string };
