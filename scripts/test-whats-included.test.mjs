@@ -53,8 +53,12 @@ test('pricing, footer, trial, and Profile Billing link to the page', () => {
   assert.match(pricing, /href="\/whats-included\.html"/);
   assert.match(pricing, /See what's included/);
   assert.doesNotMatch(pricing, /Same unlimited AI usage/);
-  assert.match(pricing, /Same monthly AI allowances/);
+  assert.match(pricing, /Same 1,000 EA credits for AI each month/);
+  assert.doesNotMatch(pricing, /AI allowances?/i, 'pricing says EA credits, not allowances');
+  assert.match(pricing, /1,000 EA credits for AI each month/);
   assert.match(pricing, /Limited free trials remain/);
+
+  for (const f of ['app/trial/page.tsx', 'app/page.tsx']) assert.doesNotMatch(src(f), /monthly AI allowances/, f);
 
   const footer = src('website/includes/footer.php');
   assert.match(footer, /href="\/whats-included\.html"/);
