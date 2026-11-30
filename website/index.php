@@ -141,9 +141,9 @@ $app_url = 'https://app.estimateace.com';
       <div class="pillar-grid">
         <div class="pillar-copy">
           <h3>Send estimates that win the job</h3>
-          <p>Build branded proposals with line items, terms, photos, and deposits. Send a client-ready preview and PDF while you're still in the driveway.</p>
+          <p>Build branded proposals with line items, terms, photos, and deposits. Send a client-ready preview and invoice while you're still in the driveway.</p>
           <ul class="feature-list">
-            <li>Professional estimate & invoice PDFs</li>
+            <li>Professional estimates & invoices</li>
             <li>Discounts, deposits, and approval flows</li>
             <li>Job photos and video attached to documents</li>
             <li>English, Spanish, and French built in</li>
