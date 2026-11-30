@@ -17,32 +17,31 @@ test('shared URL points at the public marketing page', () => {
   assert.match(lib.WHATS_INCLUDED_LABEL, /See what's included/i);
 });
 
-test("what's included page lists approved allowances, add-on, packs, and reset notes", () => {
+test("what's included page lists AI credits, every AI tool, add-ons, and reset notes", () => {
   const html = src(PAGE);
   assert.doesNotMatch(html, /DRAFT NUMBERS/i);
   assert.match(html, /Limited free trials remain/);
   assert.match(html, /\$29\.99/);
-  assert.match(html, /60 text AI quotes/);
-  assert.match(html, /20 photo estimates/);
-  assert.match(html, /15 single-photo analyzes/);
-  assert.match(html, /25 line rewrites/);
-  assert.match(html, /10 receipt scans/);
-  assert.match(html, /10 job renders/);
-  assert.match(html, /50 translations/);
-  assert.match(html, /20 in-app receptionist messages/);
+  assert.match(html, /1,000 EA credits for AI each month/);
+  for (const tool of ['AI quotes', 'Photo estimates', 'Photo analysis', 'Line rewrites', 'Receipt scans', 'Job renders', 'Language translation', 'In-app receptionist messages']) {
+    assert.match(html, new RegExp(`<li class="ai-tool"><strong[^>]*>${tool}</strong>`));
+  }
+  assert.doesNotMatch(html, /60 text AI quotes|20 photo estimates|15 single-photo/);
+  assert.doesNotMatch(html, /\bTranslations?\b/, "say 'Language translation'");
   assert.match(html, /\$49\.99/);
   assert.match(html, /100 minutes\/month \(30\/day max\)/);
-  assert.match(html, /\+25 photo estimates/);
-  assert.match(html, /\$7\.99/);
-  assert.match(html, /\+40 text AI quotes and \+10 single-photo analyzes/);
-  assert.match(html, /\$9\.99/);
-  assert.match(html, /\+25 job renders/);
-  assert.match(html, /\$4\.99/);
+  assert.match(html, /Add more credits anytime/);
+  assert.doesNotMatch(html, /\$7\.99|\$9\.99|\$4\.99|Photo pack|Render pack|Estimate pack/);
   assert.match(html, /\+50 AI receptionist minutes/);
   assert.match(html, /\$19\.99/);
   assert.match(html, /reset each billing month/i);
-  assert.match(html, /6-month promo users get the same monthly allowances/);
-  assert.match(html, /Free promo covers the EstimateAce membership only/);
+  assert.match(html, /Credits reset each billing month\./);
+  assert.match(html, /A free trial covers the EstimateAce membership only/);
+  // Nathan 2026-11-29: no trial lengths, promo names, or trial allowance numbers on this page.
+  assert.doesNotMatch(html, /6-month|14-day|2-month|demo pool|signup anniversary|promo/i);
+  // Crew member add-on block
+  assert.match(html, /id="crew-member"/);
+  assert.match(html, /Crew member — \$14\.99\/month per crew member/);
   assert.match(html, /Plus\+Jakarta\+Sans/);
   assert.match(html, /css\/style\.css/);
   assert.match(html, /site-header/);
@@ -54,8 +53,12 @@ test('pricing, footer, trial, and Profile Billing link to the page', () => {
   assert.match(pricing, /href="\/whats-included\.html"/);
   assert.match(pricing, /See what's included/);
   assert.doesNotMatch(pricing, /Same unlimited AI usage/);
-  assert.match(pricing, /Same monthly AI allowances/);
+  assert.match(pricing, /Same 1,000 EA credits for AI each month/);
+  assert.doesNotMatch(pricing, /AI allowances?/i, 'pricing says EA credits, not allowances');
+  assert.match(pricing, /1,000 EA credits for AI each month/);
   assert.match(pricing, /Limited free trials remain/);
+
+  for (const f of ['app/trial/page.tsx', 'app/page.tsx']) assert.doesNotMatch(src(f), /monthly AI allowances/, f);
 
   const footer = src('website/includes/footer.php');
   assert.match(footer, /href="\/whats-included\.html"/);

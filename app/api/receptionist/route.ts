@@ -4,6 +4,7 @@ import { createClient } from '@supabase/supabase-js';
 import { getXaiApiKey, getXaiChatModel, reasoningEffortFields } from '@/lib/xai-config';
 import { getSupabaseAdmin } from '@/lib/supabase/admin';
 import { enforceAppAccess, workspaceOwnerId } from '@/lib/billing-access';
+import { reserveAiAllowance, withAiAllowanceRefund } from '@/lib/ai-allowance-store';
 import { crewPermissionDeniedResponse, requireWorkspaceOwner } from '@/lib/workspace';
 import { reserveAiQuota } from '@/lib/rate-limit';
 import { normalizeReceptionistInput, RECEPTIONIST_MAX_TOKENS } from '@/lib/receptionist-input';
@@ -228,7 +229,7 @@ export async function PATCH(request: NextRequest) {
  *   urgentKeywords?: string,
  * }
  */
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   try {
     const { user, error: authError } = await verifyUser(request);
     if (!user) {
@@ -248,6 +249,10 @@ export async function POST(request: NextRequest) {
     {
       const quota = await reserveAiQuota(await workspaceOwnerId(user.id), 'ai');
       if (quota) return quota;
+    }
+    {
+      const over = await reserveAiAllowance(request, await workspaceOwnerId(user.id), 'receptionist_message');
+      if (over) return over;
     }
 
     const body = await request.json().catch(() => ({}));
@@ -386,3 +391,6 @@ ${transcript || '(empty)'}`;
     return NextResponse.json({ error: 'Server error' }, { status: 500 });
   }
 }
+
+// Monthly AI allowance: a failed AI call gives its unit back.
+export const POST = withAiAllowanceRefund(handlePost);

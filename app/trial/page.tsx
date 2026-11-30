@@ -484,7 +484,7 @@ function TrialForm() {
                 See what&apos;s included
               </a>
               {' '}
-              — monthly AI allowances, the AI Phone Receptionist add-on, and top-up packs.
+              — 1,000 EA credits for AI each month, the AI Phone Receptionist add-on, and credit packs.
             </p>
           </div>
 

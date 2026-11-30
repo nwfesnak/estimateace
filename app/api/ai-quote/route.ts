@@ -25,6 +25,7 @@ import {
   type QuoteFacts,
 } from '@/lib/quote-templates';
 import { enforceAppAccess, workspaceOwnerId } from '@/lib/billing-access';
+import { reserveAiAllowance, withAiAllowanceRefund } from '@/lib/ai-allowance-store';
 import { reserveAiQuota } from '@/lib/rate-limit';
 
 export const maxDuration = 60;
@@ -102,7 +103,7 @@ function parseFactsBody(raw: any): QuoteFacts {
   return out;
 }
 
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   try {
     const { user, error: authError } = await verifyUser(request);
     if (!user) {
@@ -135,6 +136,15 @@ export async function POST(request: NextRequest) {
     let jobDescription = String(body?.description || '').trim();
     const imageBase64 = typeof body?.imageBase64 === 'string' ? body.imageBase64 : undefined;
     const imageUrl = typeof body?.imageUrl === 'string' ? body.imageUrl : undefined;
+    {
+      // EA credits: a quote with a job photo is "photo analysis" (5), text only is 2.
+      const over = await reserveAiAllowance(
+        request,
+        await workspaceOwnerId(user.id),
+        imageBase64 || imageUrl ? 'photo_analyze' : 'text_quote'
+      );
+      if (over) return over;
+    }
     let imageAnalysis: Awaited<ReturnType<typeof analyzeJobImage>> | null = null;
 
     if (imageBase64 || imageUrl) {
@@ -289,3 +299,6 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+// Monthly AI allowance: a failed AI call gives its unit back.
+export const POST = withAiAllowanceRefund(handlePost);

@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { BillingAccountCard } from '@/components/BillingAccountCard';
+import { AiAllowanceWatcher, AiCreditBarLive, AiUsageCard } from '@/components/AiUsage';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { TouchDoubleTapTextarea } from '@/components/TouchDoubleTapTextarea';
@@ -6259,6 +6260,19 @@ export default function Home() {
     }
     if (tab) setProfileTab(tab);
     setView('profileView');
+  };
+
+  /** EA credits: open Profile → Billing at the "AI credits" card. */
+  const getSessionAccessToken = async (): Promise<string | null> => {
+    if (!supabase) return null;
+    const { data } = await supabase.auth.getSession();
+    return data.session?.access_token || null;
+  };
+  const openAiUsage = () => {
+    setProfileTab('billing');
+    setBillingPanel('overview');
+    openAccountOrProfile('billing');
+    setTimeout(() => document.getElementById('ai-usage')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
   };
 
   const openQuickLinesModal = () => setIsQuickLinesModalOpen(true);
@@ -13637,6 +13651,7 @@ export default function Home() {
       `}</style>
 
       <ErrorBoundary>
+        {user && <AiAllowanceWatcher getAccessToken={getSessionAccessToken} onOpenUsage={openAiUsage} />}
         <div className="app-shell bg-[#f4f4f4]">
         {currentCrew && (
           <div className="shrink-0 bg-blue-100 text-blue-800 text-xs p-2 text-center">
@@ -13648,7 +13663,10 @@ export default function Home() {
           <span className="text-sm font-semibold text-[#1e293b] truncate">
             {profile.company || 'EstimateAce'}
           </span>
-          <Button onClick={logout} variant="outline" size="sm">{t('logOut')}</Button>
+          <div className="flex items-center gap-2 shrink-0">
+            {user && <AiCreditBarLive getAccessToken={getSessionAccessToken} onOpenUsage={openAiUsage} />}
+            <Button onClick={logout} variant="outline" size="sm">{t('logOut')}</Button>
+          </div>
         </div>
         <div ref={mainScrollRef} className="app-shell-main px-4 pt-4 md:px-8 md:pt-8">
           {view === 'dashboard' && (
@@ -16630,8 +16648,14 @@ export default function Home() {
                     See what&apos;s included
                   </a>
                   {' '}
-                  — monthly AI allowances, the AI Phone Receptionist add-on, and top-up packs.
+                  — 1,000 EA credits for AI each month, the AI Phone Receptionist add-on, and credit packs.
                 </p>
+              )}
+
+              {profileTab === 'billing' && billingPanel === 'overview' && (
+                <div id="ai-usage" className="mb-8 scroll-mt-20">
+                  <AiUsageCard getAccessToken={getSessionAccessToken} />
+                </div>
               )}
 
               {profileTab === 'billing' && billingPanel === 'overview' && !currentCrew && (
