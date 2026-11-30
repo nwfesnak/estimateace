@@ -142,6 +142,16 @@ export function isCompedSubscriptionRow(
   return !isNaN(end) && new Date(end).getUTCFullYear() >= 2099;
 }
 
+/** Trialing with no Stripe subscription and a trial end still in the future (card-free promo). */
+export function isCardFreeTrialRow(
+  row: { status?: string | null; stripe_subscription_id?: string | null; trial_ends_at?: string | null } | null | undefined,
+  now: Date = new Date()
+): boolean {
+  if (!row || row.status !== 'trialing' || row.stripe_subscription_id) return false;
+  const end = row.trial_ends_at ? new Date(row.trial_ends_at).getTime() : NaN;
+  return !isNaN(end) && end > now.getTime();
+}
+
 /**
  * Pull latest subscription from Stripe for this user and write to Supabase.
  * Used after Checkout when webhooks are delayed/misconfigured.
@@ -161,7 +171,7 @@ export async function syncUserSubscriptionFromStripe(
 
   const { data: row } = await admin
     .from('subscriptions')
-    .select('stripe_customer_id, stripe_subscription_id, status, current_period_end')
+    .select('stripe_customer_id, stripe_subscription_id, status, current_period_end, trial_ends_at')
     .eq('user_id', userId)
     .maybeSingle();
 
@@ -221,6 +231,12 @@ export async function syncUserSubscriptionFromStripe(
         break;
       }
     }
+  }
+
+  // Card-free trial (6-month promo etc.) still running: there is no Stripe subscription
+  // by design. A Stripe customer can exist (one-time AI top-up pack), so never cancel it.
+  if (!sub && isCardFreeTrialRow(row)) {
+    return { ok: true, status: 'trialing' };
   }
 
   // No subscription in Stripe → clear local "active" so app matches Stripe

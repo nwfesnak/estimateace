@@ -15,6 +15,7 @@ import {
   isReceptionistAddonSubscription,
   upsertReceptionistAddonFromStripe,
 } from '@/lib/receptionist-billing';
+import { AI_PACK_PURPOSE, grantAiPackFromCheckout } from '@/lib/ai-packs';
 
 export const runtime = 'nodejs';
 
@@ -47,8 +48,22 @@ export async function POST(request: NextRequest) {
 
   try {
     switch (event.type) {
+      case 'checkout.session.async_payment_succeeded':
       case 'checkout.session.completed': {
         const session = event.data.object as Stripe.Checkout.Session;
+
+        // One-time AI top-up pack — credits the allowance once per session; never touches
+        // subscriptions (promo / trial users keep their free period).
+        if (session.metadata?.purpose === AI_PACK_PURPOSE) {
+          const pack = await grantAiPackFromCheckout(session);
+          if (!pack.ok) {
+            console.error('webhook ai pack:', pack.error);
+            // Retryable (DB not ready / migration missing) → 500 so Stripe retries.
+            if (pack.retry) throw new Error(`ai pack grant failed: ${pack.error}`);
+          }
+          break;
+        }
+        if (event.type === 'checkout.session.async_payment_succeeded') break;
 
         // Job / invoice payment (one-time) — does NOT touch SaaS subscriptions
         if (session.metadata?.purpose === 'job_payment') {
