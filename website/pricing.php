@@ -13,7 +13,7 @@ $savings = round($monthly * 12 - $annual, 2);
     <span class="eyebrow">Pricing</span>
     <h1>AI estimating at a tool price</h1>
     <p class="lead">Scan a room with your iPhone. Get a priced estimate from photos. Polished scopes, invoices, and ops — one plan, with 1,000 EA credits for AI each month.</p>
-    <p style="margin:1rem 0 0;"><a href="/whats-included.html">See what's included</a> — 1,000 EA credits for AI each month, the AI Phone Receptionist add-on, and credit packs.</p>
+    <p style="margin:1rem 0 0;"><a href="/whats-included.html">See what's included</a> — 1,000 EA credits for AI each month (AI quotes, photo estimates, job renders, receipt scans, translation), LiDAR room scan, the AI Phone Receptionist add-on, and credit packs.</p>
   </div>
 </section>
 
@@ -27,8 +27,9 @@ $savings = round($monthly * 12 - $annual, 2);
         <ul class="feature-list" style="margin-bottom:1.5rem;">
           <li>Unlimited estimates & invoices</li>
           <li>Photo estimates: 1–5 photos + a note, priced &amp; editable</li>
-          <li>LiDAR room scan on Pro iPhones (iPhone app; listing coming soon)</li>
-          <li>AI concept renderings, labelled for customers</li>
+          <li>AI quotes, job renders, receipt scans, and language translation</li>
+          <li>LiDAR room scan in the iPhone app on LiDAR-equipped Pro iPhones (iPhone 12 Pro or newer Pro models, iOS 16+). Other devices enter measurements by hand</li>
+          <li>AI concept renderings (job renders), labelled for customers</li>
           <li>Calendar & client notifications</li>
           <li>Photo, video & receipt capture</li>
           <li>Payment provider linking</li>
@@ -60,7 +61,7 @@ $savings = round($monthly * 12 - $annual, 2);
 
 <section class="soft">
   <div class="container cards-2">
-    <article class="card"><h3>Does LiDAR room scan work on every phone?</h3><p>Room scan is in the EstimateAce iPhone app on LiDAR-equipped Pro iPhones (iPhone 12 Pro or newer Pro models, iOS 16+). The App Store listing is coming soon and is not published yet. On other iPhones you enter length, width, and height yourself. Measurements are a starting point for your estimate and are not guaranteed exact.</p></article>
+    <article class="card"><h3>Does LiDAR room scan work on every phone?</h3><p>Room scan is in the EstimateAce iPhone app on LiDAR-equipped Pro iPhones (iPhone 12 Pro or newer Pro models, iOS 16+). The App Store listing is coming soon and is not published yet. On other devices you enter length, width, and height yourself. Measurements are a starting point for your estimate and are not guaranteed exact.</p></article>
     <article class="card"><h3>Is there a free trial?</h3><p>Yes. Start at app.estimateace.com/trial for the standard 14-day trial (not charged until the trial ends · then $29.99/month ($249/year) · cancel anytime). Limited 2-month and 6-month promo offers are also available on their landing pages. Free promo covers the EstimateAce membership only. AI Receptionist and additional crew seats are billed separately at regular price.</p></article>
     <article class="card"><h3>Does the free promo include add-ons?</h3><p>Free promo covers the EstimateAce membership only. AI Receptionist and additional crew seats are billed separately at regular price.</p></article>
 

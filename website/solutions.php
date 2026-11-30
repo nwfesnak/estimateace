@@ -9,6 +9,7 @@ $app_url = 'https://app.estimateace.com';
   <div class="container">
     <span class="eyebrow">Solutions</span>
     <h1>Software that matches how you actually work</h1>
+    <p class="hero-callout">AI photo estimates, job renders, and LiDAR room scan on Pro iPhones.</p>
     <p class="lead">Scan a room with your iPhone. Get a priced estimate from photos. Then schedule the work, document the job, and get paid — without drowning in admin.</p>
   </div>
 </section>
@@ -23,7 +24,7 @@ $app_url = 'https://app.estimateace.com';
     <article class="card icon-card" id="room-scan">
       <div class="icon">SCAN</div>
       <h3>LiDAR room scan</h3>
-      <p>On LiDAR-equipped Pro iPhones (iPhone 12 Pro or newer Pro models, iOS 16+), scan a room to auto-fill floor and wall area, perimeter, ceiling height, and door and window counts. Other iPhones use manual length, width, and height. The iPhone app listing is coming soon and is not published yet. Measurements are a starting point, not a guarantee.</p>
+      <p>On a LiDAR-equipped Pro iPhone (iPhone 12 Pro or newer Pro models, iOS 16+), scan a room in the iPhone app to auto-fill floor and wall area, perimeter, ceiling height, and door and window counts. Other devices can enter length, width, and height. The iPhone app listing is coming soon and is not published yet. Measurements are a starting point, not a guarantee.</p>
     </article>
     <article class="card icon-card" id="renderings">
       <div class="icon">AI</div>
@@ -37,8 +38,8 @@ $app_url = 'https://app.estimateace.com';
     </article>
     <article class="card icon-card" id="ai-pricing">
       <div class="icon">AI</div>
-      <h3>AI Price Quote</h3>
-      <p>Grok-powered materials and labor research from photos, notes, or a room scan, with toggles for what clients see. You approve every number.</p>
+      <h3>AI quotes &amp; tools</h3>
+      <p>Type the job in your own words or add photos, and AI drafts priced line items. Also: job renders, receipt scans, and language translation. Paid plans include 1,000 EA credits for AI each month. You approve every number.</p>
     </article>
     <article class="card icon-card" id="invoicing">
       <div class="icon">PAY</div>

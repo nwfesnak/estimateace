@@ -8,17 +8,17 @@ $app_url = 'https://app.estimateace.com';
 <section class="hero">
   <div class="container hero-grid">
     <div>
-      <p class="eyebrow" style="margin-bottom:0.75rem;">Built for contractors • Photo estimates &amp; room scan</p>
+      <p class="eyebrow" style="margin-bottom:0.75rem;">Built for contractors • AI tools &amp; LiDAR room scan</p>
       <h1>Quote from the truck. Run the job in one app.</h1>
-      <p class="hero-callout">Scan a room with your iPhone. Get a priced estimate from photos.</p>
+      <p class="hero-callout">AI photo estimates and LiDAR room scan on Pro iPhones.</p>
       <p class="lead">Snap 1–5 job photos, add a note, and AI drafts priced, editable line items — including upsell suggestions you can keep or drop. Then invoices, scheduling, payments, and crew, in one app.</p>
       <div class="hero-actions">
         <a class="btn btn-primary btn-lg" href="<?= $app_url ?>/trial">14-Day Free Trial</a>
         <a class="btn btn-outline btn-lg" href="/solutions.php">See how it works</a>
       </div>
       <div class="trust-row">
-        <div class="trust-item"><strong>Photo → quote</strong><span>1–5 photos + a note</span></div>
-        <div class="trust-item"><strong>Room scan</strong><span>LiDAR on Pro iPhones</span></div>
+        <div class="trust-item"><strong>AI photo estimates</strong><span>1–5 photos + a note</span></div>
+        <div class="trust-item"><strong>LiDAR room scan</strong><span>Pro iPhones, iOS 16+</span></div>
         <div class="trust-item"><strong>$29.99/mo</strong><span>Full stack, not a la carte</span></div>
       </div>
     </div>
@@ -68,9 +68,18 @@ $app_url = 'https://app.estimateace.com';
 <section class="scan-features" id="photo-estimate">
   <div class="container">
     <div class="section-head">
-      <span class="eyebrow">Photo estimates &amp; room scan</span>
+      <span class="eyebrow">AI tools &amp; LiDAR</span>
       <h2>From a photo or a room scan to a priced estimate</h2>
-      <p>Draft the quote on site, then send photos and concept renderings with the estimate so the customer can approve it.</p>
+      <p>Draft the quote on site, then send photos and job renders with the estimate so the customer can approve it.</p>
+    </div>
+    <div class="industry-chips" style="margin:0 0 1.75rem;">
+      <a href="/whats-included.html">AI quotes</a>
+      <a href="/whats-included.html">Photo estimates</a>
+      <a href="/whats-included.html">Job renders</a>
+      <a href="/whats-included.html">Receipt scans</a>
+      <a href="/whats-included.html">Language translation</a>
+      <a href="/whats-included.html">LiDAR room scan</a>
+      <a href="/receptionist.php">AI Receptionist (add-on)</a>
     </div>
     <div class="scan-grid">
       <article class="scan-card">
@@ -95,7 +104,7 @@ $app_url = 'https://app.estimateace.com';
           </svg>
         </div>
         <h3>LiDAR room scan</h3>
-        <p>On a LiDAR-equipped Pro iPhone (iPhone 12 Pro or newer Pro models, iOS 16+), scan a room to auto-fill floor and wall area, perimeter, ceiling height, and door and window counts. On other iPhones, enter length, width, and height yourself.</p>
+        <p>On a LiDAR-equipped Pro iPhone (iPhone 12 Pro or newer Pro models, iOS 16+), scan a room in the iPhone app to auto-fill floor and wall area, perimeter, ceiling height, and door and window counts. Other devices can enter length, width, and height. Measurements are a starting point, not a guarantee.</p>
       </article>
       <article class="scan-card">
         <div class="scan-icon" aria-hidden="true">
@@ -125,7 +134,7 @@ $app_url = 'https://app.estimateace.com';
       <button class="pillar-tab active" data-tab="panel-quote" type="button">Win Jobs</button>
       <button class="pillar-tab" data-tab="panel-schedule" type="button">Schedule</button>
       <button class="pillar-tab" data-tab="panel-paid" type="button">Get Paid</button>
-      <button class="pillar-tab" data-tab="panel-ai" type="button">AI Pricing</button>
+      <button class="pillar-tab" data-tab="panel-ai" type="button">AI Tools</button>
     </div>
 
     <div class="pillar-panel active" id="panel-quote">
@@ -192,15 +201,18 @@ $app_url = 'https://app.estimateace.com';
       <div class="pillar-grid">
         <div class="pillar-copy">
           <h3>AI built for contractors in the field</h3>
-          <p>Describe the job and EstimateAce researches materials, labor, and market pricing. You control what the client sees—full breakdown or clean professional scope.</p>
+          <p>Describe the job and EstimateAce researches materials, labor, and market pricing. Paid plans include 1,000 EA credits for AI each month. You control what the client sees—full breakdown or clean professional scope.</p>
           <ul class="feature-list">
+            <li>AI quotes: type the job in your own words for a priced line item</li>
             <li>Photo estimates: 1–5 job photos + a note, drafted into priced, editable line items</li>
             <li>Upsell suggestions you can accept or ignore</li>
-            <li>LiDAR room scan on Pro iPhones (iPhone app; App Store listing coming soon)</li>
-            <li>Before-and-after AI concept renderings, labelled for the customer</li>
+            <li>LiDAR room scan in the iPhone app on LiDAR-equipped Pro iPhones (iPhone 12 Pro or newer Pro models, iOS 16+). Other devices enter measurements by hand</li>
+            <li>Job renders: before-and-after AI concept renderings, labelled for the customer</li>
+            <li>Receipt scans: snap a receipt and AI reads the vendor, date, and total</li>
+            <li>Language translation for line items and the app</li>
             <li>Detailed materials list with qty, unit, and pricing</li>
             <li>Labor hours and rate breakdown</li>
-            <li>Toggle client visibility for materials & labor</li>
+            <li>Toggle client visibility for materials &amp; labor</li>
             <li>AI Receptionist (paid add-on) — live phone answering via call forwarding; collects name, phone &amp; address</li>
           </ul>
           <div class="stat-callout"><strong>Price with confidence</strong> instead of guessing after a long day in the field.</div>
@@ -286,7 +298,7 @@ $app_url = 'https://app.estimateace.com';
   <div class="container">
     <div class="section-head">
       <h2>Simple, transparent pricing</h2>
-      <p>One plan with everything included. No per-estimate fees.</p>
+      <p>One plan with 1,000 EA credits for AI each month. No per-estimate fees.</p>
     </div>
     <div class="pricing-grid" style="max-width:760px;">
       <article class="price-card">
