@@ -166,6 +166,12 @@ export async function GET(request: NextRequest) {
           const signup = signupFieldsFromMetadata(user);
           const userId = user.id;
           const email = user.email || '';
+          // 6-month welcome only when the account actually holds the free promo trial
+          // (not when the spots were full or a free trial was already used). Promo-link
+          // signups never get the welcome text either way.
+          const promoSignup = Boolean(cardFreeOffer(signup.promo));
+          const promoTrialActive = Boolean(snapshot.trialEndsAt) && !snapshot.stripeSubscriptionId;
+          const welcomePromo = promoSignup && !promoTrialActive ? '' : signup.promo;
           after(async () => {
             try {
               await maybeSendAndPersistWelcomeOnboarding({
@@ -175,7 +181,8 @@ export async function GET(request: NextRequest) {
                 phone: signup.phone,
                 name: signup.name,
                 company: signup.company,
-                promo: signup.promo,
+                promo: welcomePromo,
+                promoSignup,
               });
             } catch (welcomeErr) {
               console.warn('billing/status welcome onboarding:', welcomeErr);
