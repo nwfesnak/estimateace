@@ -495,6 +495,11 @@ function ApprovePayInner() {
           <p className="text-emerald-50 mt-1">
             {isEstimate ? 'Estimate' : 'Invoice'} {doc?.invoiceNumber || ''}
           </p>
+          <p className="text-emerald-100 text-sm mt-2" data-testid="approve-page-intro">
+            {isEstimate
+              ? 'Look over the details and photos first. When you are ready, approve and pay at the bottom of this page.'
+              : 'Look over the invoice first. When you are ready, pay at the bottom of this page.'}
+          </p>
         </div>
 
         <div className="p-6 space-y-4">
