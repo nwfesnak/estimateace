@@ -136,7 +136,7 @@ function TrialForm() {
   );
 
   /** Send a just-signed-up user to Stripe Checkout to add a card and start the trial. */
-  const goToCardCheckout = async (token: string) => {
+  const goToCardCheckout = async (token: string, trialAvailable = true) => {
     try {
       const res = await fetch('/api/billing/checkout', {
         method: 'POST',
@@ -148,7 +148,11 @@ function TrialForm() {
       });
       const json = await res.json().catch(() => ({}));
       if (res.ok && json.url) {
-        setInfo('Account created — taking you to secure checkout to start your free trial…');
+        setInfo(
+          trialAvailable
+            ? 'Account created — taking you to secure checkout to start your free trial…'
+            : 'Account created. A free trial was already used with this email or phone number, so this account starts on the paid plan — taking you to secure checkout…'
+        );
         window.location.href = json.url;
         return;
       }
@@ -235,6 +239,24 @@ function TrialForm() {
     setBusy(true);
     let releaseBusy = true;
     try {
+      // Server check first: disposable email domains and too many signups from one
+      // network get a friendly message here (also enforced server-side).
+      try {
+        const checkRes = await fetch('/api/auth/signup-check', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: trimmedEmail }),
+          cache: 'no-store',
+        });
+        if (!checkRes.ok && (checkRes.status === 400 || checkRes.status === 429)) {
+          const check = await checkRes.json().catch(() => ({}));
+          setError(check.error || 'Signup is not available right now. Please try again later.');
+          return;
+        }
+      } catch {
+        /* network hiccup: Supabase + the server still enforce the rules */
+      }
+
       const { data, error: signErr } = await supabase.auth.signUp({
         email: trimmedEmail,
         password,
@@ -262,7 +284,7 @@ function TrialForm() {
       // Session present = logged in immediately; otherwise email confirmation required
       if (data.session?.user) {
         const token = data.session.access_token;
-        let trialJson: { error?: string; full?: boolean; limit?: number } = {};
+        let trialJson: { error?: string; full?: boolean; limit?: number; code?: string; trialAvailable?: boolean } = {};
         let trialStarted = false;
         try {
           const trialRes = await fetch('/api/billing/start-trial', {
@@ -283,6 +305,11 @@ function TrialForm() {
           });
           trialJson = await trialRes.json().catch(() => ({}));
           trialStarted = trialRes.ok;
+          if (cappedOffer && !trialRes.ok && trialJson.code === 'trial_not_available') {
+            // Already had a free trial (or disposable email): account exists, no new trial.
+            setError(trialJson.error || 'A free trial is not available for this account.');
+            return;
+          }
           if (cappedOffer && !trialRes.ok) {
             if (trialJson.full) {
               setSpots({ open: false });
@@ -304,7 +331,7 @@ function TrialForm() {
           clearSignupForm();
           setSignupComplete(true);
           releaseBusy = false;
-          await goToCardCheckout(token);
+          await goToCardCheckout(token, trialJson.trialAvailable !== false);
           return;
         }
 

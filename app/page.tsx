@@ -2014,6 +2014,8 @@ export default function Home() {
   const [billingEnforced, setBillingEnforced] = useState(false);
   /** Days of free trial a brand-new card-required account gets in Checkout (null = none). */
   const [billingCardTrialDays, setBillingCardTrialDays] = useState<number | null>(null);
+  // false when this email / phone already used a free trial: the paywall says so.
+  const [billingTrialUnavailable, setBillingTrialUnavailable] = useState(false);
   const [billingStripeOk, setBillingStripeOk] = useState(false);
   const [billingStripeDiag, setBillingStripeDiag] = useState<{
     hasSecretKey?: boolean;
@@ -9209,6 +9211,7 @@ export default function Home() {
         setBillingCardTrialDays(
           typeof data.cardTrialDays === 'number' && data.cardTrialDays > 0 ? data.cardTrialDays : null
         );
+        setBillingTrialUnavailable(data.trialAvailable === false);
         setBillingStripeOk(!!data.stripeConfigured || !!data.stripe?.configured);
         setBillingStripeDiag(data.stripe || {});
         // Email-confirm 6-month promo signup: the server just started the trial.
@@ -13700,6 +13703,7 @@ export default function Home() {
           busy={billingBusy}
           supportEmail={SUPPORT_EMAIL}
           cardTrialDays={billingCardTrialDays}
+          trialUnavailable={billingTrialUnavailable}
           onCheckout={startSubscriptionCheckout}
           onPortal={openBillingPortal}
           onRefresh={refreshBillingStatus}

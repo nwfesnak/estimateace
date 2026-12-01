@@ -122,7 +122,7 @@ export async function reserveAiAllowance(
       p_user_id: ownerId,
       p_period_start: period.periodStart,
       p_feature: AI_CREDITS_KEY,
-      p_included: monthlyCreditsFor(period.tier),
+      p_included: period.included ?? monthlyCreditsFor(period.tier),
       p_count: n,
     });
     if (error) {
@@ -137,7 +137,7 @@ export async function reserveAiAllowance(
       reservations.set(request, list);
       return null;
     }
-    const usage = creditWallet(Number(row.used) || 0, Number(row.bonus) || 0, period.tier);
+    const usage = creditWallet(Number(row.used) || 0, Number(row.bonus) || 0, period.tier, period.included);
     return NextResponse.json(
       allowanceReachedPayload({
         feature,
@@ -147,6 +147,7 @@ export async function reserveAiAllowance(
         periodEnd: period.periodEnd,
         tier: period.tier,
         trialEndsAt: period.trialEndsAt,
+        trialRampEndsAt: period.trialRampEndsAt,
       }),
       { status: 402, headers: { 'Cache-Control': 'no-store' } }
     );
@@ -221,7 +222,7 @@ export async function loadAiUsageSummary(
   const admin = deps.admin === undefined ? getSupabaseAdmin() : deps.admin;
   const period = await loadAllowancePeriod(ownerId, admin, deps.now);
   const enforced = isAllowanceEnforced(deps.env);
-  const empty = creditWallet(0, 0, period.tier || 'paid');
+  const empty = creditWallet(0, 0, period.tier || 'paid', period.included);
   if (!admin || !ownerId) return { available: false, enforced, period, wallet: empty };
   try {
     const { data, error } = await admin
@@ -236,7 +237,7 @@ export async function loadAiUsageSummary(
     }
     const rows = (data || []) as Array<{ feature: string; used: number; bonus: number }>;
     const r = rows.find((x) => x.feature === AI_CREDITS_KEY);
-    return { available: true, enforced, period, wallet: creditWallet(Number(r?.used) || 0, Number(r?.bonus) || 0, period.tier || 'paid') };
+    return { available: true, enforced, period, wallet: creditWallet(Number(r?.used) || 0, Number(r?.bonus) || 0, period.tier || 'paid', period.included) };
   } catch (e) {
     console.warn('ai allowance summary:', e instanceof Error ? e.message : e);
     return { available: false, enforced, period, wallet: empty };

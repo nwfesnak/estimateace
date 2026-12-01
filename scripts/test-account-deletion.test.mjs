@@ -40,6 +40,9 @@ const LIVE_PUBLIC_TABLES = [
   'subscriptions',
   // supabase/trial-inactivity-2026-11.sql (not yet applied)
   'trial_inactivity_log',
+  // supabase/signup-abuse-guards-2026-12.sql (not yet applied)
+  'trial_identity_history',
+  'promo_threshold_alerts',
 ];
 
 /** Fake service-role client that records every call in order. */

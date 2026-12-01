@@ -297,7 +297,12 @@ export async function sendWelcomeOnboarding(input: {
     if (!result.email.ok) console.warn('welcome email failed:', result.email.error);
   }
 
-  if (phone) {
+  // 6-month promo signups get the welcome EMAIL only: the phone number on that form is
+  // unverified, and texting it let promo spam trigger texts to strangers (Nathan approved
+  // 2026-12-01). Other signups still get the welcome text.
+  if (phone && isSixMonthPromo(input.promo)) {
+    result.sms = { ok: false, skipped: 'promo_signup' };
+  } else if (phone) {
     try {
       const e164 = formatPhoneE164(phone);
       if (!e164) {
@@ -379,7 +384,8 @@ export async function maybeSendAndPersistWelcomeOnboarding(input: {
   let email = String(input.email || '').trim();
   let phone = String(input.phone || '').trim();
   if (email && (await reserveSendQuota(input.userId, 'email', 1))) email = '';
-  if (phone && (await reserveSendQuota(input.userId, 'sms', 1))) phone = '';
+  // No welcome text for 6-month promo signups (see sendWelcomeOnboarding).
+  if (phone && !isSixMonthPromo(input.promo) && (await reserveSendQuota(input.userId, 'sms', 1))) phone = '';
 
   return sendWelcomeOnboarding({
     email,

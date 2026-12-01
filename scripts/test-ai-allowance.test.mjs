@@ -112,6 +112,9 @@ test('period: 6-month promo / card-free trial → monthly from the signup date (
     basis: 'anniversary',
     tier: 'trial',
     trialEndsAt: null,
+    // Day 1 of the trial: first-week limit (Nathan, 2026-12-01 5:03 PM ET).
+    included: 100,
+    trialRampEndsAt: '2026-12-05T17:41:55.000Z',
   });
   assert.equal(A.allowancePeriod(promo, new Date('2027-03-01T00:00:00Z')).periodStart, '2027-02-28');
   assert.equal(A.allowancePeriod(promo, new Date('2026-12-28T17:41:54Z')).periodStart, '2026-11-28');
@@ -125,7 +128,7 @@ test('period: no signup date or subscription → calendar month in New York', ()
   // 03:00 UTC on Dec 1 is still Nov 30 in New York.
   const now = new Date('2026-12-01T03:00:00Z');
   const promo = A.allowancePeriod({ status: 'trialing', stripeSubscriptionId: null, currentPeriodEnd: '2027-05-30T00:00:00Z' }, now);
-  assert.deepEqual(promo, { periodStart: '2026-11-01', periodEnd: '2026-12-01T05:00:00.000Z', basis: 'calendar', tier: 'trial', trialEndsAt: null });
+  assert.deepEqual(promo, { periodStart: '2026-11-01', periodEnd: '2026-12-01T05:00:00.000Z', basis: 'calendar', tier: 'trial', trialEndsAt: null, included: 400, trialRampEndsAt: null });
   assert.equal(A.allowancePeriod(null, new Date('2026-07-10T12:00:00Z')).periodEnd, '2026-08-01T04:00:00.000Z'); // EDT
   assert.equal(A.allowancePeriod(null, new Date('2026-12-15T12:00:00Z')).periodEnd, '2027-01-01T05:00:00.000Z');
 });
@@ -445,4 +448,57 @@ test("AI tool names + one-line descriptions: same text in the app and on What's 
     assert.ok(d.length > 20 && d.length <= 110 && d.endsWith('.'), `${f} description is one short sentence`);
   }
   assert.match(src('components/AiUsage.tsx'), /\{AI_ACTION_COSTS\[f\]\.description\}/);
+});
+
+test('trial ramp: 100 EA credits for the first 7 days of a trial, then 400 (Nathan, 2026-12-01 5:03 PM ET)', async () => {
+  assert.deepEqual({ ...A.AI_TRIAL_RAMP }, { days: 7, credits: 100 });
+  const created = '2026-12-01T15:00:00Z';
+  const sub = { status: 'trialing', stripeSubscriptionId: null, currentPeriodEnd: null, createdAt: created, trialEndsAt: '2027-05-30T15:00:00Z' };
+  const day0 = A.allowancePeriod(sub, new Date('2026-12-01T15:00:00Z'));
+  assert.deepEqual([day0.tier, day0.included, day0.trialRampEndsAt], ['trial', 100, '2026-12-08T15:00:00.000Z']);
+  const day6 = A.allowancePeriod(sub, new Date('2026-12-08T14:59:59Z'));
+  assert.equal(day6.included, 100);
+  const day7 = A.allowancePeriod(sub, new Date('2026-12-08T15:00:00Z'));
+  assert.deepEqual([day7.included, day7.trialRampEndsAt], [400, null]);
+  // Same period (credits used in week one count toward the 400).
+  assert.equal(day0.periodStart, day7.periodStart);
+  // Card trial (Stripe trialing) ramps the same way.
+  const card = A.allowancePeriod({ status: 'trialing', stripeSubscriptionId: 'sub_1', currentPeriodEnd: '2026-12-15T15:00:00Z', createdAt: created, trialEndsAt: '2026-12-15T15:00:00Z' }, new Date('2026-12-03T00:00:00Z'));
+  assert.equal(card.included, 100);
+  // Paid accounts never ramp; unknown trial start → full trial wallet.
+  const paid = A.allowancePeriod({ status: 'active', stripeSubscriptionId: 'sub_1', currentPeriodEnd: '2027-01-01T00:00:00Z', createdAt: created }, new Date('2026-12-02T00:00:00Z'));
+  assert.equal(paid.included, undefined);
+  assert.equal(A.creditWallet(0, 0, paid.tier, paid.included).included, 1000);
+  assert.equal(A.trialIncludedCredits({ status: 'trialing' }, new Date()).included, 400);
+
+  // Wallet + RPC use the ramp amount; packs still add on top.
+  const w = A.creditWallet(90, 0, 'trial', 100);
+  assert.deepEqual([w.included, w.limit, w.remaining], [100, 100, 10]);
+  assert.equal(A.creditWallet(90, 500, 'trial', 100).limit, 600);
+
+  const seen = [];
+  const admin = fakeAdmin({
+    sub: { status: 'trialing', stripe_subscription_id: null, current_period_end: null, created_at: created, trial_ends_at: '2027-05-30T15:00:00Z' },
+    rpc: { ai_usage_reserve: (args) => { seen.push(args); return { data: [{ allowed: false, used: 95, bonus: 0 }], error: null }; } },
+  });
+  const res = await S.reserveAiAllowance(new Request('https://x/api/photo-estimate', { method: 'POST' }), 'owner-1', 'photo_estimate', 11, { admin, now: new Date('2026-12-03T12:00:00Z'), env: {} });
+  assert.equal(seen[0].p_included, 100);
+  assert.equal(res.status, 402);
+  const body = await res.json();
+  assert.deepEqual([body.limit, body.remaining, body.trialRampEndsAt], [100, 5, '2026-12-08T15:00:00.000Z']);
+  const empty = A.allowanceReachedPayload({ feature: 'photo_estimate', needed: 11, used: 100, limit: 100, periodEnd: '2026-12-31T15:00:00Z', tier: 'trial', trialRampEndsAt: '2026-12-08T15:00:00.000Z' });
+  assert.match(empty.error, /first week/);
+  assert.match(empty.error, /December 8/);
+  assert.match(empty.error, /400 EA credits/);
+  // After day 7 the reserve uses 400.
+  seen.length = 0;
+  await S.reserveAiAllowance(new Request('https://x/api/photo-estimate', { method: 'POST' }), 'owner-1', 'photo_estimate', 11, { admin, now: new Date('2026-12-09T12:00:00Z'), env: {} });
+  assert.equal(seen[0].p_included, 400);
+
+  const ui = src('components/AiUsage.tsx');
+  assert.match(ui, /ai-usage-trial-ramp-note/);
+  assert.match(ui, /ai-limit-trial-ramp-note/);
+  assert.match(src('app/api/ai-usage/route.ts'), /trialRampEndsAt/);
+  // Website never publishes trial amounts.
+  assert.ok(!src('website/whats-included.html').includes('100 EA credits'));
 });
