@@ -2,6 +2,13 @@
 
 import * as React from 'react';
 import { createPortal } from 'react-dom';
+import {
+  MAX_AUTO_RESTARTS,
+  computeShellBox,
+  requestStreamWithFallback,
+  stopMediaStream,
+  type ShellBox,
+} from '@/lib/device-camera-session';
 
 /** UI zoom: 1 = widest / normal FOV; user can go higher like a phone camera */
 const MIN_ZOOM = 1;
@@ -176,6 +183,8 @@ export function DeviceCamera({
   const [flashOn, setFlashOn] = React.useState(false);
   const [recording, setRecording] = React.useState(false);
   const [recordMs, setRecordMs] = React.useState(0);
+  /** Visible-area box (iOS keyboard / pinch-zoom / panned visual viewport); null = stylesheet default. */
+  const [shellBox, setShellBox] = React.useState<ShellBox | null>(null);
 
   const videoRef = React.useRef<HTMLVideoElement>(null);
   const canvasRef = React.useRef<HTMLCanvasElement>(null);
@@ -190,6 +199,12 @@ export function DeviceCamera({
   const mediaRecorderRef = React.useRef<MediaRecorder | null>(null);
   const recordedChunksRef = React.useRef<Blob[]>([]);
   const recordTimerRef = React.useRef<ReturnType<typeof setInterval> | null>(null);
+  /** Bumped on every (re)start and on close: a start that finds it changed must stop its own stream. */
+  const sessionRef = React.useRef(0);
+  const openRef = React.useRef(false);
+  const autoRestartsRef = React.useRef(0);
+  const trackCleanupRef = React.useRef<(() => void) | null>(null);
+  const restartRef = React.useRef<(() => void) | null>(null);
 
   // Pinch state
   const pinchStartDistRef = React.useRef(0);
@@ -211,8 +226,10 @@ export function DeviceCamera({
     }
     mediaRecorderRef.current = null;
     recordedChunksRef.current = [];
+    trackCleanupRef.current?.();
+    trackCleanupRef.current = null;
     if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => t.stop());
+      stopMediaStream(streamRef.current);
       streamRef.current = null;
     }
     trackRef.current = null;
@@ -259,6 +276,11 @@ export function DeviceCamera({
   }, []);
 
   const startCamera = React.useCallback(async () => {
+    // Every start gets its own session id. Closing the camera (or a newer start) bumps
+    // sessionRef, and anything this start obtains afterwards is stopped instead of kept.
+    const session = ++sessionRef.current;
+    const cancelled = () => sessionRef.current !== session || !openRef.current;
+
     setError(null);
     setReady(false);
     stopStream();
@@ -290,19 +312,18 @@ export function DeviceCamera({
       { video: true, audio: mode === 'video' },
     ];
 
-    let stream: MediaStream | null = null;
-    let lastErr: unknown;
-    for (const c of attempts) {
-      try {
-        stream = await navigator.mediaDevices.getUserMedia(c);
-        break;
-      } catch (e) {
-        lastErr = e;
-      }
-    }
+    const result = await requestStreamWithFallback(
+      (c: MediaStreamConstraints) => navigator.mediaDevices.getUserMedia(c),
+      attempts,
+      cancelled
+    );
+    // Closed (or restarted) while the permission prompt / camera start was pending:
+    // requestStreamWithFallback already stopped any stream it got, so nothing is left running.
+    if (result.cancelled) return;
+    const stream = result.stream;
 
     if (!stream) {
-      console.error(lastErr);
+      console.error(result.lastError);
       setError('Could not open camera. Allow camera permission and try again.');
       return;
     }
@@ -311,6 +332,23 @@ export function DeviceCamera({
     const track = stream.getVideoTracks()[0] ?? null;
     trackRef.current = track;
 
+    // Preview paused by the OS (call, app switch, camera taken by another app): restart it.
+    if (track) {
+      const onEnded = () => {
+        if (cancelled() || trackRef.current !== track) return;
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') return;
+        if (autoRestartsRef.current >= MAX_AUTO_RESTARTS) {
+          setReady(false);
+          setError('Camera stopped. Tap retry.');
+          return;
+        }
+        autoRestartsRef.current += 1;
+        restartRef.current?.();
+      };
+      track.addEventListener('ended', onEnded);
+      trackCleanupRef.current = () => track.removeEventListener('ended', onEnded);
+    }
+
     const caps = readZoomCaps(track);
     zoomCapsRef.current = caps;
 
@@ -318,11 +356,13 @@ export function DeviceCamera({
     if (track && caps.hardware) {
       await applyHardwareZoom(track, caps.min);
     }
+    if (cancelled()) return;
 
     zoomRef.current = 1;
     setZoom(1);
 
     const attach = async (n = 0): Promise<void> => {
+      if (cancelled()) return;
       const video = videoRef.current;
       if (!video) {
         if (n < 50) {
@@ -339,18 +379,29 @@ export function DeviceCamera({
       video.setAttribute('webkit-playsinline', 'true');
       try {
         await video.play();
+        if (cancelled()) return;
         // Re-assert min zoom after play — some devices reset mid-start
         if (track && caps.hardware) {
           await applyHardwareZoom(track, caps.min);
         }
         setReady(true);
       } catch (e) {
+        if (cancelled()) return;
         console.warn(e);
         setError('Could not start preview. Tap retry.');
       }
     };
     await attach();
   }, [mode, stopStream]);
+
+  React.useEffect(() => {
+    restartRef.current = () => {
+      void startCamera();
+    };
+    return () => {
+      restartRef.current = null;
+    };
+  }, [startCamera]);
 
   // Pinch-to-zoom on the viewfinder (phone-like)
   React.useEffect(() => {
@@ -407,7 +458,10 @@ export function DeviceCamera({
   // Open / close: lock page zoom so browser chrome doesn't steal pinch
   React.useEffect(() => {
     if (!open) {
+      openRef.current = false;
+      sessionRef.current += 1; // invalidate any start that is still waiting on getUserMedia
       stopStream();
+      setShellBox(null);
       setReady(false);
       setError(null);
       zoomRef.current = 1;
@@ -419,8 +473,20 @@ export function DeviceCamera({
       return;
     }
 
+    openRef.current = true;
+    autoRestartsRef.current = 0;
     zoomRef.current = 1;
     setZoom(1);
+
+    // The description textarea usually still has focus when "Take photo" is tapped (iOS buttons
+    // don't take focus). That keeps the keyboard up and the page zoomed/panned under the camera,
+    // which can push the Done button off-screen. Drop focus first.
+    try {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active !== document.body) active.blur();
+    } catch {
+      // ignore
+    }
 
     document.documentElement.classList.add('device-camera-lock');
     const meta = document.querySelector('meta[name="viewport"]');
@@ -431,6 +497,62 @@ export function DeviceCamera({
         'width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover'
       );
     }
+    // Reset any scroll/pan left over from focusing the textarea (iOS pans the page to the caret).
+    try {
+      window.scrollTo(0, 0);
+    } catch {
+      // ignore
+    }
+
+    // Keep the shell on exactly what the user can see (keyboard / pinch-zoom / panned visual
+    // viewport) so Done and the shutter can never sit outside the visible area.
+    let vvFrame = 0;
+    const syncShellBox = () => {
+      vvFrame = 0;
+      const vv = window.visualViewport;
+      const next = computeShellBox(vv, window.innerWidth, window.innerHeight);
+      setShellBox((prev) =>
+        prev && next &&
+        prev.top === next.top && prev.left === next.left &&
+        prev.width === next.width && prev.height === next.height &&
+        prev.reachesBottom === next.reachesBottom
+          ? prev
+          : next
+      );
+      // iOS may pan the layout viewport again (keyboard / focus); keep it at the origin.
+      if (next && (window.scrollX !== 0 || window.scrollY !== 0)) {
+        try {
+          window.scrollTo(0, 0);
+        } catch {
+          // ignore
+        }
+      }
+    };
+    const scheduleSync = () => {
+      if (vvFrame) return;
+      vvFrame = window.requestAnimationFrame(syncShellBox);
+    };
+    const vvTarget = window.visualViewport;
+    vvTarget?.addEventListener('resize', scheduleSync);
+    vvTarget?.addEventListener('scroll', scheduleSync);
+    window.addEventListener('resize', scheduleSync);
+    window.addEventListener('orientationchange', scheduleSync);
+    syncShellBox();
+
+    // Returning from the background (call, app switch, lock screen): a paused/ended preview
+    // is restarted; a merely paused <video> is resumed.
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible' || !openRef.current) return;
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') return;
+      const track = trackRef.current;
+      const video = videoRef.current;
+      if (!track || track.readyState !== 'live') {
+        void startCamera();
+      } else if (video && video.paused) {
+        void video.play().catch(() => void startCamera());
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
 
     // Block page-level pinch / gesture zoom outside the viewfinder
     const blockPagePinch = (e: TouchEvent) => {
@@ -454,7 +576,15 @@ export function DeviceCamera({
 
     return () => {
       window.clearTimeout(t);
+      openRef.current = false;
+      sessionRef.current += 1; // a start still waiting on getUserMedia must stop its stream
       stopStream();
+      if (vvFrame) window.cancelAnimationFrame(vvFrame);
+      vvTarget?.removeEventListener('resize', scheduleSync);
+      vvTarget?.removeEventListener('scroll', scheduleSync);
+      window.removeEventListener('resize', scheduleSync);
+      window.removeEventListener('orientationchange', scheduleSync);
+      document.removeEventListener('visibilitychange', onVisibility);
       document.documentElement.classList.remove('device-camera-lock');
       const m = document.querySelector('meta[name="viewport"]');
       if (m && viewportMetaPrev.current != null) {
@@ -610,6 +740,22 @@ export function DeviceCamera({
   const ui = (
     <div
       className="device-camera-shell"
+      style={
+        shellBox
+          ? {
+              top: shellBox.top,
+              left: shellBox.left,
+              right: 'auto',
+              bottom: 'auto',
+              width: shellBox.width,
+              height: shellBox.height,
+              maxWidth: shellBox.width,
+              maxHeight: shellBox.height,
+              // Keyboard is covering the bottom: no home-indicator inset to reserve there.
+              ...(shellBox.reachesBottom ? null : { paddingBottom: 0 }),
+            }
+          : undefined
+      }
       role="dialog"
       aria-modal="true"
       aria-label={mode === 'photo' ? 'Camera' : 'Video camera'}
@@ -666,7 +812,14 @@ export function DeviceCamera({
             {error && (
               <div className="device-camera-loading">
                 <p className="mb-3 px-4 text-center text-sm text-amber-200">{error}</p>
-                <button type="button" className="device-camera-retry" onClick={() => void startCamera()}>
+                <button
+                  type="button"
+                  className="device-camera-retry"
+                  onClick={() => {
+                    autoRestartsRef.current = 0;
+                    void startCamera();
+                  }}
+                >
                   Retry camera
                 </button>
               </div>
@@ -707,9 +860,16 @@ export function DeviceCamera({
       <footer className="device-camera-bottom">
         <div className="device-camera-shutter-row">
           <div className="device-camera-side-slot">
-            {captured > 0 && (
-              <span className="device-camera-count">{captured}</span>
-            )}
+            {/* Second way out, next to the shutter: stays reachable even if the header scrolls away. */}
+            <button
+              type="button"
+              className="device-camera-footer-done"
+              onClick={handleDone}
+              aria-label={captured > 0 ? `Done, close camera (${captured} saved)` : 'Done, close camera'}
+            >
+              ✕
+              {captured > 0 && <span className="device-camera-count device-camera-count-badge">{captured}</span>}
+            </button>
           </div>
 
           <button
