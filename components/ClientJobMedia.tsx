@@ -2,6 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element -- short-lived signed Supabase URLs, not optimizable */
 import * as React from 'react';
+import { PhotoViewer, type ViewerPhoto } from '@/components/PhotoViewer';
 
 export type ClientJobMediaData = {
   photos?: Array<{ url: string }>;
@@ -19,27 +20,53 @@ type Props = {
   onExpired?: () => void;
 };
 
+const RENDERING_NOTE = 'Concept rendering — AI illustration, not a guarantee.';
+
+/** Small "tap to enlarge" cue printed on a thumbnail corner (the button itself is the tap target). */
+function EnlargeBadge() {
+  return (
+    <span
+      aria-hidden="true"
+      className="pointer-events-none absolute bottom-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/60 text-[11px] leading-none text-white"
+    >
+      ⤢
+    </span>
+  );
+}
+
 /** Customer approve-page gallery: site photos + before/after concept renderings. */
 export function ClientJobMedia({ media, onExpired }: Props) {
   const photos = media?.photos || [];
   const renderings = media?.renderings || [];
   const lineGroups = (media?.siteLinePhotos || []).filter((g) => g.photos?.length);
   const linePhotoTotal = lineGroups.reduce((n, g) => n + g.photos.length, 0);
-  const [zoom, setZoom] = React.useState<{ url: string; alt: string } | null>(null);
+  // Which section's photos the viewer is paging through, and where. The photo list is derived
+  // from `media` on every render, so a refreshed set of signed URLs swaps in while it is open.
+  const [viewer, setViewer] = React.useState<{ section: 'site' | 'renderings'; index: number } | null>(null);
   const expiredRef = React.useRef(false);
 
   React.useEffect(() => {
     expiredRef.current = false;
   }, [media?.expiresAt]);
 
-  React.useEffect(() => {
-    if (!zoom) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setZoom(null);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [zoom]);
+  const siteViewerPhotos = React.useMemo<ViewerPhoto[]>(() => {
+    const out: ViewerPhoto[] = photos.map((p, i) => ({ url: p.url, alt: `Site photo ${i + 1}` }));
+    for (const g of lineGroups) {
+      g.photos.forEach((p, i) => out.push({ url: p.url, alt: `${g.caption} photo ${i + 1}`, caption: g.caption }));
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [media]);
+
+  const renderingViewerPhotos = React.useMemo<ViewerPhoto[]>(() => {
+    const out: ViewerPhoto[] = [];
+    for (const r of renderings) {
+      if (r.beforeUrl) out.push({ url: r.beforeUrl, alt: 'Before (site photo)', caption: r.label || 'Before' });
+      out.push({ url: r.afterUrl, alt: 'After (concept rendering)', caption: r.label || 'After', note: RENDERING_NOTE });
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [media]);
 
   if (photos.length === 0 && renderings.length === 0 && linePhotoTotal === 0) return null;
 
@@ -49,11 +76,17 @@ export function ClientJobMedia({ media, onExpired }: Props) {
     onExpired?.();
   };
 
-  const thumb = (url: string, alt: string, className?: string) => (
+  const thumb = (
+    section: 'site' | 'renderings',
+    index: number,
+    url: string,
+    alt: string,
+    className?: string
+  ) => (
     <button
       type="button"
-      onClick={() => setZoom({ url, alt })}
-      className={`block w-full overflow-hidden rounded-lg border bg-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500 ${className || ''}`}
+      onClick={() => setViewer({ section, index })}
+      className={`relative block w-full overflow-hidden rounded-lg border bg-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500 ${className || ''}`}
       aria-label={`View larger: ${alt}`}
     >
       <img
@@ -65,8 +98,17 @@ export function ClientJobMedia({ media, onExpired }: Props) {
         onError={handleError}
         className="h-full w-full object-cover"
       />
+      <EnlargeBadge />
     </button>
   );
+
+  // Index of each photo inside its section's viewer list (same order as the lists above).
+  let renderingIndex = 0;
+  let siteIndex = 0;
+  const sitePhotoIndexes = photos.map(() => siteIndex++);
+  const lineIndexes = lineGroups.map((g) => g.photos.map(() => siteIndex++));
+
+  const viewerPhotos = viewer?.section === 'renderings' ? renderingViewerPhotos : siteViewerPhotos;
 
   return (
     <div className="space-y-4" data-testid="client-job-media">
@@ -78,36 +120,50 @@ export function ClientJobMedia({ media, onExpired }: Props) {
               Concept rendering: an AI illustration of the finished work, not a photo or a guarantee.
               Actual results may vary; the written estimate controls.
             </p>
+            <p className="mt-1 text-xs font-medium text-slate-600" data-testid="tap-to-enlarge-hint">
+              Tap a picture to enlarge it.
+            </p>
           </div>
-          {renderings.map((r, i) => (
-            <figure key={`${r.afterUrl}-${i}`} className="space-y-1">
-              {r.label ? <figcaption className="text-xs font-medium text-slate-700">{r.label}</figcaption> : null}
-              <div className={`grid gap-2 ${r.beforeUrl ? 'grid-cols-2' : 'grid-cols-1'}`}>
-                {r.beforeUrl ? (
+          {renderings.map((r, i) => {
+            const beforeIdx = r.beforeUrl ? renderingIndex++ : -1;
+            const afterIdx = renderingIndex++;
+            return (
+              <figure key={`${r.afterUrl}-${i}`} className="space-y-1">
+                {r.label ? <figcaption className="text-xs font-medium text-slate-700">{r.label}</figcaption> : null}
+                <div className={`grid gap-2 ${r.beforeUrl ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                  {r.beforeUrl ? (
+                    <div>
+                      {thumb('renderings', beforeIdx, r.beforeUrl, 'Before (site photo)', 'aspect-[4/3]')}
+                      <p className="mt-1 text-center text-[11px] text-slate-600">Before</p>
+                    </div>
+                  ) : null}
                   <div>
-                    {thumb(r.beforeUrl, "Before (site photo)", "aspect-[4/3]")}
-                    <p className="mt-1 text-center text-[11px] text-slate-600">Before</p>
+                    {thumb('renderings', afterIdx, r.afterUrl, 'After (concept rendering)', 'aspect-[4/3]')}
+                    <p className="mt-1 text-center text-[11px] font-medium text-amber-900">
+                      After (concept rendering)
+                    </p>
                   </div>
-                ) : null}
-                <div>
-                  {thumb(r.afterUrl, "After (concept rendering)", "aspect-[4/3]")}
-                  <p className="mt-1 text-center text-[11px] font-medium text-amber-900">
-                    After (concept rendering)
-                  </p>
                 </div>
-              </div>
-            </figure>
-          ))}
+              </figure>
+            );
+          })}
         </section>
       )}
 
       {(photos.length > 0 || linePhotoTotal > 0) && (
         <section className="space-y-2">
-          <p className="text-sm font-semibold text-slate-900">Site photos ({photos.length + linePhotoTotal})</p>
+          <div className="flex items-baseline justify-between gap-2">
+            <p className="text-sm font-semibold text-slate-900">Site photos ({photos.length + linePhotoTotal})</p>
+            <p className="text-xs font-medium text-emerald-700" data-testid="tap-to-enlarge-hint">
+              Tap a photo to enlarge
+            </p>
+          </div>
           {photos.length > 0 && (
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
               {photos.map((p, i) => (
-                <React.Fragment key={`${p.url}-${i}`}>{thumb(p.url, `Site photo ${i + 1}`, 'aspect-square')}</React.Fragment>
+                <React.Fragment key={`${p.url}-${i}`}>
+                  {thumb('site', sitePhotoIndexes[i], p.url, `Site photo ${i + 1}`, 'aspect-square')}
+                </React.Fragment>
               ))}
             </div>
           )}
@@ -116,7 +172,9 @@ export function ClientJobMedia({ media, onExpired }: Props) {
               <p className="text-xs font-medium text-slate-600">{g.caption}</p>
               <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
                 {g.photos.map((p, i) => (
-                  <React.Fragment key={`${p.url}-${i}`}>{thumb(p.url, `${g.caption} photo ${i + 1}`, 'aspect-square')}</React.Fragment>
+                  <React.Fragment key={`${p.url}-${i}`}>
+                    {thumb('site', lineIndexes[gi][i], p.url, `${g.caption} photo ${i + 1}`, 'aspect-square')}
+                  </React.Fragment>
                 ))}
               </div>
             </div>
@@ -124,25 +182,14 @@ export function ClientJobMedia({ media, onExpired }: Props) {
         </section>
       )}
 
-      {zoom && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={zoom.alt}
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/85 p-3"
-          onClick={() => setZoom(null)}
-        >
-          <img
-            src={zoom.url}
-            alt={zoom.alt}
-            referrerPolicy="no-referrer"
-            className="max-h-[85vh] max-w-full rounded-lg object-contain"
-          />
-          <p className="mt-2 text-center text-xs text-white/90">
-            {zoom.alt.includes('concept') ? 'Concept rendering — AI illustration, not a guarantee. ' : ''}
-            Tap anywhere to close
-          </p>
-        </div>
+      {viewer && viewerPhotos.length > 0 && (
+        <PhotoViewer
+          photos={viewerPhotos}
+          index={viewer.index}
+          onIndexChange={(index) => setViewer((v) => (v ? { ...v, index } : v))}
+          onClose={() => setViewer(null)}
+          onImageError={handleError}
+        />
       )}
     </div>
   );
@@ -158,16 +205,29 @@ export function ClientLinePhotoStrip({
   lineLabel: string;
   onExpired?: () => void;
 }) {
-  const [zoom, setZoom] = React.useState<string | null>(null);
+  const [viewerIndex, setViewerIndex] = React.useState<number | null>(null);
   const expiredRef = React.useRef(false);
   const list = (photos || []).filter((p) => p?.url).slice(0, 5);
   React.useEffect(() => {
     expiredRef.current = false;
   }, [photos]);
   if (list.length === 0) return null;
+  const handleError = () => {
+    if (expiredRef.current) return;
+    expiredRef.current = true;
+    onExpired?.();
+  };
+  const viewerPhotos: ViewerPhoto[] = list.map((p, i) => ({
+    url: p.url,
+    alt: `${lineLabel} photo ${i + 1}`,
+    caption: lineLabel,
+  }));
   return (
     <>
-      <div className="mt-2 flex flex-wrap gap-2" data-testid="client-line-photos">
+      <p className="mt-2 text-[11px] font-medium text-emerald-700" data-testid="tap-to-enlarge-hint">
+        Tap a photo to enlarge
+      </p>
+      <div className="mt-1 flex flex-wrap gap-2" data-testid="client-line-photos">
         {list.map((p, i) => (
           <button
             key={`${p.url}-${i}`}
@@ -175,9 +235,9 @@ export function ClientLinePhotoStrip({
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              setZoom(p.url);
+              setViewerIndex(i);
             }}
-            className="h-16 w-16 sm:h-20 sm:w-20 overflow-hidden rounded-md border bg-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            className="relative h-16 w-16 sm:h-20 sm:w-20 overflow-hidden rounded-md border bg-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
             aria-label={`View larger: ${lineLabel} photo ${i + 1}`}
           >
             <img
@@ -186,31 +246,21 @@ export function ClientLinePhotoStrip({
               loading="lazy"
               decoding="async"
               referrerPolicy="no-referrer"
-              onError={() => {
-                if (expiredRef.current) return;
-                expiredRef.current = true;
-                onExpired?.();
-              }}
+              onError={handleError}
               className="h-full w-full object-cover"
             />
+            <EnlargeBadge />
           </button>
         ))}
       </div>
-      {zoom && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`${lineLabel} photo`}
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/85 p-3"
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            setZoom(null);
-          }}
-        >
-          <img src={zoom} alt={`${lineLabel} photo`} referrerPolicy="no-referrer" className="max-h-[85vh] max-w-full rounded-lg object-contain" />
-          <p className="mt-2 text-center text-xs text-white/90">Tap anywhere to close</p>
-        </div>
+      {viewerIndex !== null && (
+        <PhotoViewer
+          photos={viewerPhotos}
+          index={viewerIndex}
+          onIndexChange={setViewerIndex}
+          onClose={() => setViewerIndex(null)}
+          onImageError={handleError}
+        />
       )}
     </>
   );

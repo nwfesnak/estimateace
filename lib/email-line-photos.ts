@@ -11,6 +11,14 @@
  */
 import { LINE_PHOTO_LIMIT } from '@/lib/line-item-photos';
 
+/*
+ * Tappable photos: every thumbnail is wrapped in a link to the SAME /client/approve?token=…
+ * page the main button opens (`linkUrl`), never to the raw signed image URL. That page signs
+ * fresh 15-minute URLs on each visit and has the full-screen photo viewer, so a tap works for
+ * the whole 60-day link life, not just the 14-day email image URLs. Without a `linkUrl`
+ * (it must be https) the thumbnails render unlinked, exactly as before.
+ */
+
 const MAX_LINES = 40;
 
 function httpsUrls(raw: unknown, max: number): string[] {
@@ -57,38 +65,95 @@ export function sanitizeEmailSiteLinePhotos(raw: unknown, includeSitePhotos: boo
 
 type Esc = (s: string) => string;
 
+/** Only a plain https URL may become a photo link; anything else renders unlinked. */
+function safeLink(linkUrl: string | undefined): string {
+  const v = String(linkUrl || '').trim();
+  return /^https:\/\//i.test(v) ? v : '';
+}
+
+function linked(imgHtml: string, esc: Esc, linkUrl: string | undefined, label: string): string {
+  const href = safeLink(linkUrl);
+  if (!href) return imgHtml;
+  return `<a href="${esc(href)}" target="_blank" rel="noopener" aria-label="${esc(label)}" style="text-decoration:none;border:0;display:inline-block;">${imgHtml}</a>`;
+}
+
+/** Small line under a photo group telling the client that a tap opens them larger. */
+export function emailPhotoTapHintHtml(linkUrl: string | undefined, margin = '4px 0 0'): string {
+  if (!safeLink(linkUrl)) return '';
+  return `<p style="font-size:11px;color:#64748b;margin:${margin};">Tap a photo to view it larger</p>`;
+}
+
 /** Thumbnails under one line's description in the email table. */
-export function emailLinePhotoThumbsHtml(urls: string[] | undefined, esc: Esc): string {
+export function emailLinePhotoThumbsHtml(urls: string[] | undefined, esc: Esc, linkUrl?: string): string {
   const list = (urls || []).slice(0, LINE_PHOTO_LIMIT);
   if (!list.length) return '';
   const imgs = list
-    .map(
-      (url) =>
-        `<img src="${esc(url)}" alt="Line photo" width="64" height="64" style="object-fit:cover;border-radius:6px;border:1px solid #e2e8f0;width:64px;height:64px;margin:4px 4px 0 0;" />`
+    .map((url) =>
+      linked(
+        `<img src="${esc(url)}" alt="Line photo" width="64" height="64" style="object-fit:cover;border-radius:6px;border:1px solid #e2e8f0;width:64px;height:64px;margin:4px 4px 0 0;" />`,
+        esc,
+        linkUrl,
+        'View this photo larger'
+      )
     )
     .join('');
   return `<div style="margin-top:4px;">${imgs}</div>`;
 }
 
-function siteThumb(url: string, esc: Esc, alt: string) {
-  return `<img src="${esc(url)}" alt="${esc(alt)}" width="96" height="96" style="object-fit:cover;border-radius:8px;border:1px solid #e2e8f0;width:96px;height:96px;margin:3px;" />`;
+function siteThumb(url: string, esc: Esc, alt: string, linkUrl?: string) {
+  return linked(
+    `<img src="${esc(url)}" alt="${esc(alt)}" width="96" height="96" style="object-fit:cover;border-radius:8px;border:1px solid #e2e8f0;width:96px;height:96px;margin:3px;" />`,
+    esc,
+    linkUrl,
+    'View this photo larger'
+  );
 }
 
 /** The email "Site photos" block: site photos, then captioned line photo groups. '' when empty. */
 export function emailSitePhotosBlockHtml(
   sitePhotoUrls: string[],
   siteLinePhotos: EmailSiteLinePhotoGroup[],
-  esc: Esc
+  esc: Esc,
+  linkUrl?: string
 ): string {
   if (!sitePhotoUrls.length && !siteLinePhotos.length) return '';
-  const site = sitePhotoUrls.map((u) => siteThumb(u, esc, 'Site photo')).join('');
+  const site = sitePhotoUrls.map((u) => siteThumb(u, esc, 'Site photo', linkUrl)).join('');
   const groups = siteLinePhotos
     .map(
       (g) =>
         `<p style="font-size:12px;color:#475569;margin:10px 0 2px;">${esc(g.caption)}</p>${g.urls
-          .map((u) => siteThumb(u, esc, `${g.caption} photo`))
+          .map((u) => siteThumb(u, esc, `${g.caption} photo`, linkUrl))
           .join('')}`
     )
     .join('');
-  return `<div style="margin-top:20px;"><p style="font-size:13px;font-weight:600;margin:0 0 8px;">Site photos</p>${site}${groups}</div>`;
+  return `<div style="margin-top:20px;"><p style="font-size:13px;font-weight:600;margin:0 0 4px;">Site photos</p>${emailPhotoTapHintHtml(linkUrl, '0 0 8px')}${site}${groups}</div>`;
+}
+
+export type EmailRendering = { lineDescription: string; notes: string; beforeUrl: string; afterUrl: string };
+
+/** Before / after concept renderings block (each picture links to the approve page). '' when empty. */
+export function emailRenderingsBlockHtml(renderings: EmailRendering[], esc: Esc, linkUrl?: string): string {
+  if (!renderings.length) return '';
+  const blocks = renderings
+    .map((r) => {
+      const after = r.afterUrl
+        ? linked(
+            `<img src="${esc(r.afterUrl)}" alt="After" width="140" style="max-width:100%;border-radius:8px;border:1px solid #ddd6fe;" />`,
+            esc,
+            linkUrl,
+            'View this picture larger'
+          )
+        : '';
+      const before = r.beforeUrl
+        ? linked(
+            `<img src="${esc(r.beforeUrl)}" alt="Before" width="140" style="max-width:100%;border-radius:8px;border:1px solid #e2e8f0;" />`,
+            esc,
+            linkUrl,
+            'View this picture larger'
+          )
+        : '';
+      return `<div style="margin:8px 0;">${before} ${after}</div>`;
+    })
+    .join('');
+  return `<div style="margin-top:16px;"><p style="font-size:13px;font-weight:600;margin:0 0 4px;">Before / after (concept renderings)</p><p style="font-size:11px;color:#92400e;margin:0 0 8px;">Concept rendering: AI illustration of the finished work, not a guarantee. Actual results may vary; the written estimate controls.</p>${emailPhotoTapHintHtml(linkUrl, '0 0 4px')}${blocks}</div>`;
 }

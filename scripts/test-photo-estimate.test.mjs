@@ -166,6 +166,8 @@ test('renderings say "concept rendering" in the app, PDF preview and email', () 
   assert.match(page, /After \(concept rendering\)/);
   assert.match(page, /Concept rendering — an AI illustration/);
   assert.match(page, /RENDER_FINISH_PRESETS\.map/);
-  assert.match(src('app/api/documents/send/route.ts'), /concept renderings/i);
+  // The email's renderings block lives in lib/email-line-photos.ts (links each picture to the approve page).
+  assert.match(src('lib/email-line-photos.ts'), /concept renderings/i);
+  assert.match(src('app/api/documents/send/route.ts'), /emailRenderingsBlockHtml\(jobRenderings/);
   assert.match(page, /<PhotoEstimateModal/);
 });

@@ -13,10 +13,12 @@ import { stripItemTranslations } from '@/lib/item-translations';
 import { enforceAppAccess } from '@/lib/billing-access';
 import {
   emailLinePhotoThumbsHtml,
+  emailRenderingsBlockHtml,
   emailSitePhotosBlockHtml,
   sanitizeEmailLinePhotoUrls,
   sanitizeEmailSiteLinePhotos,
 } from '@/lib/email-line-photos';
+import { emailButtonLabel, emailButtonSublineText, emailSmsLinkLabel } from '@/lib/email-action-labels';
 import {
   itemBreakdownForEmailHtml,
   itemBreakdownForEmailText,
@@ -219,14 +221,22 @@ export async function POST(request: NextRequest) {
     const totalDueAmount =
       documentType === 'estimate' && depositDue >= 0.5 ? depositDue : amountDueNow;
 
-    const payButtonLabelPlain =
-      documentType === 'estimate'
-        ? amountDueNow >= 0.5
-          ? `Approve and pay ${money(totalDueAmount)}`
-          : 'Approve estimate'
-        : amountDueNow >= 0.5
-          ? `Pay ${money(totalDueAmount)}`
-          : 'View invoice';
+    const hasEmailPhotos =
+      (Array.isArray(body.sitePhotoUrls) && body.sitePhotoUrls.length > 0) ||
+      Object.keys(sanitizeEmailLinePhotoUrls(body.linePhotoUrls)).length > 0 ||
+      (Array.isArray(body.jobRenderings) && body.jobRenderings.length > 0);
+    // The main button says the client can LOOK first (estimate details + photos, or the invoice);
+    // approving / paying happens on the page it opens, and the amount sits in the line under it.
+    const docKind = documentType === 'invoice' ? 'invoice' : 'estimate';
+    const payButtonLabelPlain = emailButtonLabel(docKind, hasEmailPhotos);
+    const payButtonSubline = emailButtonSublineText({
+      documentType: docKind,
+      amountDueNow,
+      totalDueLabel,
+      totalDueAmount,
+      moneyText: money(totalDueAmount),
+    });
+    const smsLinkLabel = emailSmsLinkLabel(docKind);
     const payButtonLabelHtml = escapeHtml(payButtonLabelPlain);
 
     const location = [address, city, state, zipCode].filter(Boolean).join(', ');
@@ -267,7 +277,8 @@ export async function POST(request: NextRequest) {
         ? `Stripe credit card fee: ${money(exampleFee.feeAmount)}\nPay by Stripe credit card: ${money(exampleFee.totalAmount)}\nVenmo, PayPal, Zelle, and mail check stay ${money(totalDueAmount)} with no processing fee.`
         : '',
       '',
-      `Pay now: ${actionUrl}`,
+      `${payButtonLabelPlain}: ${actionUrl}`,
+      payButtonSubline,
       terms && termsDisplayMode === 'link' ? `Terms & Conditions: ${termsUrl}` : '',
       terms && termsDisplayMode === 'printed'
         ? `Terms & Conditions (printed on document):\n${terms.slice(0, 2500)}${terms.length > 2500 ? '\n…' : ''}`
@@ -307,7 +318,7 @@ export async function POST(request: NextRequest) {
           const breakdownHtml = itemBreakdownForEmailHtml(it, presentation);
           return `<tr>
           <td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-size:13px;">${desc}${
-            it.id != null ? emailLinePhotoThumbsHtml(linePhotoUrls[String(it.id)], escapeHtml) : ''
+            it.id != null ? emailLinePhotoThumbsHtml(linePhotoUrls[String(it.id)], escapeHtml, actionUrl) : ''
           }${breakdownHtml}</td>
           <td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;text-align:right;font-size:13px;white-space:nowrap;">${total}</td>
         </tr>`;
@@ -347,21 +358,8 @@ export async function POST(request: NextRequest) {
       : [];
 
     let mediaHtml = '';
-    mediaHtml += emailSitePhotosBlockHtml(sitePhotoUrls, siteLinePhotos, escapeHtml);
-    if (jobRenderings.length > 0) {
-      const blocks = jobRenderings
-        .map((r) => {
-          const after = r.afterUrl
-            ? `<img src="${escapeHtml(r.afterUrl)}" alt="After" width="140" style="max-width:45%;border-radius:8px;border:1px solid #ddd6fe;" />`
-            : '';
-          const before = r.beforeUrl
-            ? `<img src="${escapeHtml(r.beforeUrl)}" alt="Before" width="140" style="max-width:45%;border-radius:8px;border:1px solid #e2e8f0;" />`
-            : '';
-          return `<div style="margin:8px 0;">${before}${after}</div>`;
-        })
-        .join('');
-      mediaHtml += `<div style="margin-top:16px;"><p style="font-size:13px;font-weight:600;margin:0 0 4px;">Before / after (concept renderings)</p><p style="font-size:11px;color:#92400e;margin:0 0 8px;">Concept rendering: AI illustration of the finished work, not a guarantee. Actual results may vary; the written estimate controls.</p>${blocks}</div>`;
-    }
+    mediaHtml += emailSitePhotosBlockHtml(sitePhotoUrls, siteLinePhotos, escapeHtml, actionUrl);
+    mediaHtml += emailRenderingsBlockHtml(jobRenderings, escapeHtml, actionUrl);
     if (clientVideoUrls.length > 0) {
       mediaHtml += `<div style="margin-top:16px;"><p style="font-size:13px;font-weight:600;margin:0 0 6px;">Videos</p><p style="font-size:12px;color:#475569;margin:0;">${clientVideoUrls.length} video(s) available when you open the payment page.</p></div>`;
     }
@@ -385,7 +383,7 @@ export async function POST(request: NextRequest) {
         <!--[if mso]>
         <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" href="${escapeHtml(actionUrl)}" style="height:48px;v-text-anchor:middle;width:260px;" arcsize="12%" fillcolor="#10b981" stroke="f">
           <w:anchorlock/>
-          <center style="color:#ffffff;font-family:sans-serif;font-size:16px;font-weight:bold;">${payButtonLabelPlain}</center>
+          <center style="color:#ffffff;font-family:sans-serif;font-size:16px;font-weight:bold;">${payButtonLabelHtml}</center>
         </v:roundrect>
         <![endif]-->
         <!--[if !mso]><!-- -->
@@ -394,6 +392,7 @@ export async function POST(request: NextRequest) {
           ${payButtonLabelHtml}
         </a>
         <!--<![endif]-->
+        ${payButtonSubline ? `<p style="margin:10px 0 0;font-size:13px;color:#065f46;line-height:1.4;">${escapeHtml(payButtonSubline)}</p>` : ''}
         ${
           terms && termsDisplayMode === 'link'
             ? `<p style="margin:14px 0 0;font-size:13px;"><a href="${escapeHtml(termsUrl)}" style="color:#0f766e;">Read terms</a></p>`
@@ -549,7 +548,7 @@ export async function POST(request: NextRequest) {
       else errors.push(`${email}: ${result.error}`);
     }
 
-    const smsBody = `${company}: ${docLabel} ${invoiceNumber} for ${jobName}. ${totalDueLabel} ${money(totalDueAmount)}. ${payButtonLabelPlain}: ${actionUrl}${companyPhone ? ` Call ${companyPhone}.` : ''}`;
+    const smsBody = `${company}: ${docLabel} ${invoiceNumber} for ${jobName}. ${totalDueLabel} ${money(totalDueAmount)}. ${smsLinkLabel}: ${actionUrl}${companyPhone ? ` Call ${companyPhone}.` : ''}`;
     for (const phone of phones) {
       const result = await sendSmsNotification(phone, smsBody);
       if (result.ok) smsSent.push(phone);
