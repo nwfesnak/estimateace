@@ -260,3 +260,21 @@ export function applyJobSettingsChanges(
   if (!changes) return job;
   return { ...job, ...changes };
 }
+
+/**
+ * Settings from the company Profile that differ from an estimate's own snapshot.
+ * Used when the contractor explicitly clicks "Save Profile" while an estimate is open:
+ * the open estimate is brought in line with what Profile now says (only that estimate;
+ * other saved estimates are never touched). Returns {} when it already matches.
+ */
+export function profileSettingsDifferingFromJob(
+  profileRaw: unknown,
+  currentJob: JobSettingsSnapshot
+): JobSettingsChanges {
+  const next = resolveJobSettingsFromDoc({}, profileRaw);
+  const changes: Record<string, unknown> = {};
+  for (const key of JOB_SETTINGS_SYNC_KEYS) {
+    if (!sameValue(currentJob[key], next[key])) changes[key] = next[key];
+  }
+  return changes as JobSettingsChanges;
+}

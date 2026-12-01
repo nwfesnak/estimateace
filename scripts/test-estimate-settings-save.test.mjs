@@ -127,3 +127,50 @@ test('editor has a per-estimate deposit % field', () => {
   assert.match(page, /data-testid="estimate-deposit-setting"/);
   assert.match(page, /id="estimate-deposit-percent"/);
 });
+
+// ── Save Profile applies to the open estimate (follow-up) ───────────────────────────────
+test('Save Profile: profile at 50% vs estimate at 10% -> only the differing settings are applied', () => {
+  const changes = snap.profileSettingsDifferingFromJob({ ...globalAtCreate, depositPercentage: 50 }, jobSnapshot);
+  assert.deepEqual(changes, { depositPercentage: 50 });
+  const saved = snap.applyJobSettingsChanges(jobSnapshot, changes);
+  assert.equal(saved.depositPercentage, 50);
+  assert.equal(saved.taxesEnabled, jobSnapshot.taxesEnabled);
+});
+
+test('Save Profile: works even if the 50% was typed earlier (no in-session diff needed)', () => {
+  // Settings already saved at 50 before; clicking Save Profile again produces no "diff" vs cache,
+  // but the open estimate (10) must still be brought in line.
+  assert.deepEqual(snap.diffGlobalSettingsForJob({ ...globalAtCreate, depositPercentage: 50 }, { ...globalAtCreate, depositPercentage: 50 }, jobSnapshot), {});
+  const changes = snap.profileSettingsDifferingFromJob({ ...globalAtCreate, depositPercentage: 50 }, jobSnapshot);
+  assert.equal(changes.depositPercentage, 50);
+});
+
+test('Save Profile: nothing to do when the estimate already matches', () => {
+  assert.deepEqual(snap.profileSettingsDifferingFromJob(globalAtCreate, jobSnapshot), {});
+});
+
+test('Save Profile: never touches the per-job AI renderings toggle or other estimates', () => {
+  const job = { ...jobSnapshot, aiJobRenderingEnabled: false };
+  const changes = snap.profileSettingsDifferingFromJob({ ...globalAtCreate, aiJobRenderingEnabled: true }, job);
+  assert.equal('aiJobRenderingEnabled' in changes, false);
+  // a second, different saved estimate is only changed if the caller applies changes to it
+  const other = snap.buildNewJobSettingsSnapshot({ ...globalAtCreate, depositPercentage: 25 });
+  assert.equal(other.depositPercentage, 25);
+});
+
+test('page wiring: saveProfile applies profile settings to the open estimate and says so; other estimates untouched', () => {
+  const fn = page.slice(page.indexOf('const applyProfileSettingsToOpenEstimate'), page.indexOf('const companyProfileFingerprint'));
+  assert.match(fn, /profileSettingsDifferingFromJob\(nextProfile, jobSettingsRef\.current\)/);
+  assert.match(fn, /saveToDB\(\{ quiet: true, jobSettings: merged \}\)/);
+  assert.match(fn, /documentType === 'invoice'/);
+  assert.match(fn, /freshDocumentRef\.current/);
+  assert.match(fn, /await applyProfileSettingsToOpenEstimate\(profile\)/);
+  assert.match(fn, /Your other saved estimates were not changed/);
+});
+
+test('page wiring: loading an estimate does not replace the company deposit default with the estimate\'s own copy', () => {
+  const load = page.slice(page.indexOf('const loadSelectedEstimate = async'), page.indexOf('const loadSelectedEstimate = async') + 12000);
+  assert.match(load, /depositPercentage:\s*cached\.depositPercentage \?\?/);
+  assert.doesNotMatch(load, /depositPercentage: loadedProfile\.depositPercentage \?\?/);
+  assert.match(load, /pendingJobSettingsRef\.current\?\.docId !== loadedDocNumberRef\.current/);
+});
