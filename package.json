@@ -64,7 +64,8 @@
     "test": "node --test scripts/test-*.test.mjs",
     "test:ai-allowance": "node --test scripts/test-ai-allowance.test.mjs",
     "test:ai-packs": "node --test scripts/test-ai-packs.test.mjs",
-    "test:signup-guard": "node --test scripts/test-signup-guard.test.mjs"
+    "test:signup-guard": "node --test scripts/test-signup-guard.test.mjs",
+    "test:estimate-settings-save": "node --test scripts/test-estimate-settings-save.test.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.2",
