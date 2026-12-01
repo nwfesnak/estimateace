@@ -191,3 +191,72 @@ export function resolveJobSettingsFromDoc(
 export function buildNewJobSettingsSnapshot(globalProfileRaw: unknown): JobSettingsSnapshot {
   return resolveJobSettingsFromDoc({}, globalProfileRaw);
 }
+
+/**
+ * Settings that are edited in Profile → Settings (never inside an estimate) and
+ * that each estimate keeps its own copy of. When the contractor changes one of
+ * them while an existing estimate is open and then clicks "Save Estimate", the
+ * new value must be saved onto THAT estimate (otherwise the estimate silently
+ * keeps the old snapshot, e.g. 10% deposit after changing Settings to 50%).
+ *
+ * Intentionally NOT listed:
+ * - aiJobRenderingEnabled: has its own per-job "On this job" toggle that saves immediately.
+ * - tradeId: not a user-facing per-estimate setting.
+ */
+export const JOB_SETTINGS_SYNC_KEYS = [
+  'depositPercentage',
+  'showDepositOnApproval',
+  'depositMinimumAmount',
+  'thirdPartyEscrowEnabled',
+  'escrowMinimumAmount',
+  'chargeCCFee',
+  'ccFeePercentage',
+  'taxesEnabled',
+  'showDiscountOnEstimate',
+  'showClientEstimateDisplay',
+  'termsDisplayMode',
+  'paymentSettings',
+] as const satisfies readonly (keyof JobSettingsSnapshot)[];
+
+export type JobSettingsSyncKey = (typeof JOB_SETTINGS_SYNC_KEYS)[number];
+export type JobSettingsChanges = Partial<Pick<JobSettingsSnapshot, JobSettingsSyncKey>>;
+
+function sameValue(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/**
+ * Which per-estimate settings did the contractor just change in global Settings?
+ *
+ * `prevGlobal` is the last saved global settings (device cache) BEFORE this save and
+ * `nextGlobal` is the profile being saved. A key counts as changed only when the
+ * normalized value differs. If the previous global value is unknown, compare with the
+ * open estimate's own value instead. Settings that did not change are never returned,
+ * so merely saving an old estimate cannot swap its deposit for today's default.
+ */
+export function diffGlobalSettingsForJob(
+  prevGlobalRaw: unknown,
+  nextGlobalRaw: unknown,
+  currentJob: JobSettingsSnapshot
+): JobSettingsChanges {
+  const prev = asObj(prevGlobalRaw);
+  const next = asObj(nextGlobalRaw);
+  const prevNorm = resolveJobSettingsFromDoc({}, prev);
+  const nextNorm = resolveJobSettingsFromDoc({}, next);
+  const changes: Record<string, unknown> = {};
+  for (const key of JOB_SETTINGS_SYNC_KEYS) {
+    const prevKnown = prev[key] !== undefined && prev[key] !== null;
+    const before = prevKnown ? prevNorm[key] : currentJob[key];
+    if (!sameValue(before, nextNorm[key])) changes[key] = nextNorm[key];
+  }
+  return changes as JobSettingsChanges;
+}
+
+/** Merge settings changed during this editing session onto the estimate's own snapshot. */
+export function applyJobSettingsChanges(
+  job: JobSettingsSnapshot,
+  changes: JobSettingsChanges | null | undefined
+): JobSettingsSnapshot {
+  if (!changes) return job;
+  return { ...job, ...changes };
+}

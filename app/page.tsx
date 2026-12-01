@@ -140,6 +140,9 @@ import { mergeFilledPaymentSettings, stripeConnectedFlagFromStatus } from '@/lib
 import {
   DEFAULT_JOB_SETTINGS_SNAPSHOT,
   buildNewJobSettingsSnapshot,
+  diffGlobalSettingsForJob,
+  applyJobSettingsChanges,
+  type JobSettingsChanges,
   resolveDocTaxesEnabled,
   resolveJobSettingsFromDoc,
   type JobSettingsSnapshot,
@@ -1277,6 +1280,11 @@ export default function Home() {
     ...DEFAULT_JOB_SETTINGS_SNAPSHOT,
   }));
   const jobSettingsSnapshottedAtRef = useRef<string>('');
+  /**
+   * Settings changed in Profile → Settings while this existing estimate is open.
+   * Applied to the estimate (and saved) when the contractor clicks Save Estimate.
+   */
+  const pendingJobSettingsRef = useRef<{ docId: string; changes: JobSettingsChanges } | null>(null);
   const jobTaxRateSnapshotRef = useRef<{ rate: number; zip: string; state: string } | null>(null);
   const editorOpenedAsNewRef = useRef(false);
   const jobRenderingsRef = useRef<JobRendering[]>(jobRenderings);
@@ -5489,6 +5497,7 @@ export default function Home() {
     docSyncBaseRef.current = est ? { id: String(est.id || est.invoiceNumber || est.invoicenumber || ''), row: est } : null;
     unsavedNewDocIdRef.current = null;
     loadedDocNumberRef.current = String(est?.invoiceNumber || est?.invoicenumber || est?.id || '');
+    pendingJobSettingsRef.current = null;
     freshDocumentRef.current = false;
     editorOpenedAsNewRef.current = false;
     {
@@ -6070,6 +6079,7 @@ export default function Home() {
     skipAutosaveUntilRef.current = Date.now() + 3000;
     freshDocumentRef.current = true;
     loadedDocNumberRef.current = '';
+    pendingJobSettingsRef.current = null;
     jobTaxRateSnapshotRef.current = null;
     jobSettingsSnapshottedAtRef.current = new Date().toISOString();
     profileHydratingRef.current = true;
@@ -7489,13 +7499,36 @@ export default function Home() {
   const updateEmail = (i: number, value: string) => { const arr = [...emails]; arr[i] = value; setEmails(arr); };
 
   const saveNamedEstimate = async () => {
-    const result = await saveToDB({ quiet: false });
+    // Clicking Save Estimate on an existing estimate saves the settings that were just changed
+    // in Settings (deposit %, payment options, card fee, ...) onto this estimate.
+    const pending = pendingJobSettingsRef.current;
+    const openDocId = String(loadedDocNumberRef.current || '');
+    const pendingChanges =
+      pending && openDocId && pending.docId === openDocId && documentType !== 'invoice'
+        ? pending.changes
+        : null;
+    const hasPendingChanges = !!pendingChanges && Object.keys(pendingChanges).length > 0;
+    const settingsWithChanges = hasPendingChanges
+      ? applyJobSettingsChanges(jobSettingsRef.current, pendingChanges)
+      : undefined;
+    if (settingsWithChanges) {
+      jobSettingsRef.current = settingsWithChanges;
+      setJobSettings(settingsWithChanges);
+    }
+    const result = await saveToDB(
+      settingsWithChanges ? { quiet: false, jobSettings: settingsWithChanges } : { quiet: false }
+    );
     if (result.skipped) {
       showMessage(BLANK_NOTHING_TO_SAVE_MESSAGE);
       return;
     }
     if (result.ok) {
-      showMessage(`✅ Saved as "${jobName || 'Untitled'} - ${result.id || invoiceNumber}"`);
+      if (hasPendingChanges) pendingJobSettingsRef.current = null;
+      showMessage(
+        hasPendingChanges
+          ? `✅ Saved as "${jobName || 'Untitled'} - ${result.id || invoiceNumber}" with your updated settings`
+          : `✅ Saved as "${jobName || 'Untitled'} - ${result.id || invoiceNumber}"`
+      );
     }
     // errors already toasted inside saveToDB
   };
@@ -9904,6 +9937,23 @@ export default function Home() {
       return;
     }
     const run = async () => {
+    // An existing estimate is open: remember which per-estimate settings were just changed
+    // so "Save Estimate" can write them onto that estimate (instead of keeping the old snapshot).
+    if (loadedDocNumberRef.current && !freshDocumentRef.current) {
+      const openDocId = String(loadedDocNumberRef.current);
+      const changed = diffGlobalSettingsForJob(
+        getProfileSettingsCache(),
+        nextProfile,
+        jobSettingsRef.current
+      );
+      if (Object.keys(changed).length > 0) {
+        const prior =
+          pendingJobSettingsRef.current?.docId === openDocId
+            ? pendingJobSettingsRef.current.changes
+            : {};
+        pendingJobSettingsRef.current = { docId: openDocId, changes: { ...prior, ...changed } };
+      }
+    }
     setProfileSettingsCache({
       depositPercentage: nextProfile.depositPercentage,
       showDepositOnApproval: nextProfile.showDepositOnApproval,
@@ -11588,7 +11638,7 @@ export default function Home() {
 
     const interactive = options?.interactive ?? true;
     const isApproved = Boolean(estimateApprovedAt);
-    const depositBase = grandTotal * (profile.depositPercentage || 0) / 100;
+    const depositBase = grandTotal * (jobSettings.depositPercentage || 0) / 100;
     const depositDue = getDepositDueAmount();
 
     if (!isApproved) {
@@ -15484,6 +15534,32 @@ export default function Home() {
                 </div>
               ) : (
                 <>
+                  {canSeeDocumentMath && !currentCrew && isDepositOnApprovalEnabled() && (
+                    <div
+                      className="flex flex-wrap items-center gap-3 mb-4 text-sm"
+                      data-testid="estimate-deposit-setting"
+                    >
+                      <label htmlFor="estimate-deposit-percent" className="font-semibold text-gray-800">
+                        Deposit on approval (this estimate only)
+                      </label>
+                      <Input
+                        id="estimate-deposit-percent"
+                        type="number"
+                        min={0}
+                        max={100}
+                        step="1"
+                        className="w-24"
+                        value={jobSettings.depositPercentage ?? 0}
+                        onChange={(e) => {
+                          const pct = Math.min(100, Math.max(0, parseFloat(e.target.value) || 0));
+                          const withDeposit = { ...jobSettingsRef.current, depositPercentage: pct };
+                          jobSettingsRef.current = withDeposit;
+                          setJobSettings(withDeposit);
+                        }}
+                      />
+                      <span className="text-gray-600">% of total — saved with this estimate when you click Save Estimate</span>
+                    </div>
+                  )}
                   <div className="flex flex-wrap items-center gap-3 mb-8">
                     <Button onClick={() => void saveNamedEstimate()} className="bg-[#1e293b]">
                       {t('saveEstimate')}
