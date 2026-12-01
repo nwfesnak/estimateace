@@ -54,6 +54,15 @@ export const AI_MONTHLY_CREDITS = { paid: 1000, trial: 400 } as const;
 
 export type AllowanceTier = 'paid' | 'trial';
 
+/**
+ * Trial ramp (Nathan approved 2026-12-01 5:03 PM ET): the first 7 days of a free trial get
+ * 100 EA credits; from day 7 the trial wallet is the full 400 (same period, so credits
+ * already used in week one count toward the 400). Day 0 = the account's subscriptions row
+ * creation (signup / first login), the same anchor as the anniversary periods.
+ * Limits damage from throwaway promo signups without hurting real trials.
+ */
+export const AI_TRIAL_RAMP = { days: 7, credits: 100 } as const;
+
 export function monthlyCreditsFor(tier: AllowanceTier = 'paid'): number {
   return tier === 'trial' ? AI_MONTHLY_CREDITS.trial : AI_MONTHLY_CREDITS.paid;
 }
@@ -223,6 +232,10 @@ export type AllowancePeriod = {
   tier?: AllowanceTier;
   /** Trial end (ISO) when tier is 'trial' and known. */
   trialEndsAt?: string | null;
+  /** Credits included this period (trial: 100 in the first 7 days, then 400). */
+  included?: number;
+  /** Trial only: when the first-week 100-credit limit ends (ISO), null when not in the ramp. */
+  trialRampEndsAt?: string | null;
 };
 
 export type AllowanceSubscription = {
@@ -301,10 +314,38 @@ function isoDay(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
+/**
+ * Trial wallet size right now: AI_TRIAL_RAMP.credits until AI_TRIAL_RAMP.days after the
+ * trial started (createdAt), then AI_MONTHLY_CREDITS.trial. Unknown start → full trial wallet.
+ */
+export function trialIncludedCredits(
+  sub: AllowanceSubscription | null | undefined,
+  now: Date = new Date()
+): { included: number; rampEndsAt: string | null } {
+  const start = sub?.createdAt ? new Date(sub.createdAt).getTime() : NaN;
+  if (Number.isFinite(start) && start <= now.getTime()) {
+    const rampEnd = start + AI_TRIAL_RAMP.days * 24 * 60 * 60 * 1000;
+    if (now.getTime() < rampEnd) {
+      return { included: AI_TRIAL_RAMP.credits, rampEndsAt: new Date(rampEnd).toISOString() };
+    }
+  }
+  return { included: AI_MONTHLY_CREDITS.trial, rampEndsAt: null };
+}
+
 export function allowancePeriod(sub: AllowanceSubscription | null | undefined, now: Date = new Date()): AllowancePeriod {
   const tier = allowanceTier(sub, now);
   const base = allowanceWindow(sub, now);
-  return tier === 'trial' ? { ...base, tier, trialEndsAt: sub?.trialEndsAt || null } : { ...base, tier };
+  if (tier === 'trial') {
+    const ramp = trialIncludedCredits(sub, now);
+    return {
+      ...base,
+      tier,
+      trialEndsAt: sub?.trialEndsAt || null,
+      included: ramp.included,
+      trialRampEndsAt: ramp.rampEndsAt,
+    };
+  }
+  return { ...base, tier };
 }
 
 function allowanceWindow(sub: AllowanceSubscription | null | undefined, now: Date): AllowancePeriod {
@@ -369,8 +410,17 @@ export type CreditWallet = {
   tier: AllowanceTier;
 };
 
-export function creditWallet(used: number, bonus = 0, tier: AllowanceTier = 'paid'): CreditWallet {
-  const included = monthlyCreditsFor(tier);
+export function creditWallet(
+  used: number,
+  bonus = 0,
+  tier: AllowanceTier = 'paid',
+  /** Period's included credits (trial ramp); defaults to the tier's monthly credits. */
+  includedOverride?: number | null
+): CreditWallet {
+  const included =
+    includedOverride != null && Number.isFinite(Number(includedOverride)) && Number(includedOverride) >= 0
+      ? Math.floor(Number(includedOverride))
+      : monthlyCreditsFor(tier);
   const u = Math.max(0, Math.floor(Number(used) || 0));
   const b = Math.max(0, Math.floor(Number(bonus) || 0));
   const limit = included + b;
@@ -408,6 +458,8 @@ export type AllowanceReachedPayload = {
   /** Monthly credits on the paid plan (shown to trial users). */
   paidMonthly: number;
   trialEndsAt: string | null;
+  /** Trial first-week limit: when the wallet goes up to the full trial amount (ISO). */
+  trialRampEndsAt: string | null;
 };
 
 export function allowanceReachedPayload(input: {
@@ -418,14 +470,23 @@ export function allowanceReachedPayload(input: {
   periodEnd: string;
   tier?: AllowanceTier;
   trialEndsAt?: string | null;
+  trialRampEndsAt?: string | null;
 }): AllowanceReachedPayload {
   const { label, noun } = AI_ACTION_COSTS[input.feature];
   const reset = formatResetDate(input.periodEnd);
   const tier: AllowanceTier = input.tier === 'trial' ? 'trial' : 'paid';
   const remaining = Math.max(0, input.limit - input.used);
-  const what = remaining > 0 ? `You have ${formatCredits(remaining)} EA credits left and a ${noun} needs ${input.needed}.` : "You've used all your EA credits for this month.";
+  const rampEnd = tier === 'trial' && input.trialRampEndsAt ? formatResetDate(input.trialRampEndsAt) : '';
+  const what = remaining > 0
+    ? `You have ${formatCredits(remaining)} EA credits left and a ${noun} needs ${input.needed}.`
+    : rampEnd
+      ? `You've used the ${formatCredits(AI_TRIAL_RAMP.credits)} EA credits included in your first week.`
+      : "You've used all your EA credits for this month.";
+  const next = rampEnd
+    ? `Add credits to keep going, or wait until ${rampEnd}, when your free trial balance goes up to ${formatCredits(AI_MONTHLY_CREDITS.trial)} EA credits.`
+    : `Add credits to keep going, or wait until they reset${reset ? ` on ${reset}` : ' next month'}.`;
   return {
-    error: `${what} Add credits to keep going, or wait until they reset${reset ? ` on ${reset}` : ' next month'}.`,
+    error: `${what} ${next}`,
     code: AI_ALLOWANCE_REACHED,
     feature: input.feature,
     label,
@@ -437,6 +498,7 @@ export function allowanceReachedPayload(input: {
     tier,
     paidMonthly: AI_MONTHLY_CREDITS.paid,
     trialEndsAt: tier === 'trial' ? input.trialEndsAt || null : null,
+    trialRampEndsAt: tier === 'trial' ? input.trialRampEndsAt || null : null,
   };
 }
 

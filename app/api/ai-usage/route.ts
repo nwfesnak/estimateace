@@ -51,6 +51,7 @@ export async function GET(request: NextRequest) {
         basis: summary.period.basis,
         tier: summary.period.tier || 'paid',
         trialEndsAt: summary.period.trialEndsAt || null,
+        trialRampEndsAt: summary.period.trialRampEndsAt || null,
         wallet: summary.wallet,
         receptionist,
         isCrew: ws.isCrew,

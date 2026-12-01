@@ -270,6 +270,8 @@ export async function sendWelcomeOnboarding(input: {
   promo?: string | null;
   /** Stable per-account key; Resend drops a second email with the same key within 24h. */
   idempotencyKey?: string;
+  /** Signed up on the 6-month promo link (no welcome text even if the promo trial wasn't granted). */
+  promoSignup?: boolean;
 }): Promise<WelcomeSendResult> {
   const email = String(input.email || '').trim();
   const phone = String(input.phone || '').trim();
@@ -297,7 +299,12 @@ export async function sendWelcomeOnboarding(input: {
     if (!result.email.ok) console.warn('welcome email failed:', result.email.error);
   }
 
-  if (phone) {
+  // 6-month promo signups get the welcome EMAIL only: the phone number on that form is
+  // unverified, and texting it let promo spam trigger texts to strangers (Nathan approved
+  // 2026-12-01). Other signups still get the welcome text.
+  if (phone && (input.promoSignup || isSixMonthPromo(input.promo))) {
+    result.sms = { ok: false, skipped: 'promo_signup' };
+  } else if (phone) {
     try {
       const e164 = formatPhoneE164(phone);
       if (!e164) {
@@ -367,6 +374,7 @@ export async function maybeSendAndPersistWelcomeOnboarding(input: {
   name?: string | null;
   company?: string | null;
   promo?: string | null;
+  promoSignup?: boolean;
 }): Promise<WelcomeSendResult> {
   const claim = await claimSubscriptionMarker(input.admin, input.userId, 'welcome_onboarding_sent_at');
   if (claim === 'already') {
@@ -379,7 +387,9 @@ export async function maybeSendAndPersistWelcomeOnboarding(input: {
   let email = String(input.email || '').trim();
   let phone = String(input.phone || '').trim();
   if (email && (await reserveSendQuota(input.userId, 'email', 1))) email = '';
-  if (phone && (await reserveSendQuota(input.userId, 'sms', 1))) phone = '';
+  // No welcome text for 6-month promo signups (see sendWelcomeOnboarding).
+  const promoSignup = Boolean(input.promoSignup) || isSixMonthPromo(input.promo);
+  if (phone && !promoSignup && (await reserveSendQuota(input.userId, 'sms', 1))) phone = '';
 
   return sendWelcomeOnboarding({
     email,
@@ -387,6 +397,7 @@ export async function maybeSendAndPersistWelcomeOnboarding(input: {
     name: input.name,
     company: input.company,
     promo: input.promo,
+    promoSignup,
     idempotencyKey: `welcome:${input.userId}`,
   });
 }

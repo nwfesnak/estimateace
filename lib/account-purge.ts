@@ -7,6 +7,7 @@ import {
   stopAccountBilling,
 } from '@/lib/account-cleanup';
 import { crewSeatReleaseDeps, releaseSeatsForDeletedCrew } from '@/lib/crew-seat-release';
+import { rememberTrialBeforePurge } from '@/lib/trial-history';
 
 /**
  * Every public table that holds a user's data, and the column that ties a row to them.
@@ -51,6 +52,9 @@ export const ACCOUNT_DATA_KEPT: Readonly<Record<string, string>> = {
     'audit trail of the inactive-trial reminder / export / deletion (user id + timestamps + email ids, no personal data); must outlive the account',
   app_tutorials:
     'platform-wide video tutorial catalog managed by EstimateAce admins, not tied to a user account',
+  trial_identity_history:
+    'sha256 hashes of emails / phones that already had a free trial (no raw personal data); must outlive the account so delete + re-sign-up gets no second free trial',
+  promo_threshold_alerts: 'one row per promo alert already emailed to the owner (no user data)',
 };
 
 type DeleteResult = PromiseLike<{ error: { message?: string } | null; count?: number | null }>;
@@ -71,6 +75,12 @@ export type PurgeSteps = {
   releasePhoneLine: (userId: string) => Promise<unknown>;
   deleteMedia: (userId: string) => Promise<{ removed: number; complete: boolean }>;
   deleteCrewLogins: (userId: string) => Promise<number>;
+  /**
+   * Before any data is deleted: if the account ever had a free trial, remember its
+   * email / phone hashes (public.trial_identity_history) so a re-sign-up gets no second
+   * free trial. Throws → purge stops and is retried.
+   */
+  rememberTrial?: (userId: string) => Promise<unknown>;
 };
 
 export type PurgeResult = {
@@ -129,6 +139,16 @@ export async function purgeAccountData(
 
     // 4. Crew logins this owner created (seat access ends with the workspace).
     const crewLoginsDeleted = await steps.deleteCrewLogins(userId);
+
+    // 4b. Remember "this email / phone already had a free trial" (hashes only) before the
+    //     subscriptions row, promo claim and login that prove it are deleted.
+    if (steps.rememberTrial) {
+      try {
+        await steps.rememberTrial(userId);
+      } catch (e) {
+        return { ok: false, error: `trial history failed: ${(e as Error)?.message || e}` };
+      }
+    }
 
     // 5. Every per-user table.
     for (const { table, column } of ACCOUNT_DATA_TABLES) {
@@ -202,6 +222,7 @@ export async function purgeClosedAccount(userId: string): Promise<PurgeResult> {
     releasePhoneLine: (uid) => releaseAccountPhoneLine(uid),
     deleteMedia: (uid) => deleteAllUserMedia(admin, uid),
     deleteCrewLogins: (uid) => deleteOwnerCrewLogins(admin, uid),
+    rememberTrial: (uid) => rememberTrialBeforePurge(admin, uid),
   });
 }
 

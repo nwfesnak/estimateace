@@ -21,6 +21,8 @@ type Props = {
   supportEmail: string;
   /** Set for brand-new standard / 2-month accounts: Checkout starts a free trial of this length. */
   cardTrialDays?: number | null;
+  /** This email / phone already used a free trial (or the email is disposable): no new trial. */
+  trialUnavailable?: boolean;
 };
 
 export function SubscriptionGate({
@@ -33,6 +35,7 @@ export function SubscriptionGate({
   busy,
   supportEmail,
   cardTrialDays,
+  trialUnavailable,
 }: Props) {
   // iOS / Android app: no purchase buttons or prices (store payment rules).
   const nativeApp = useIsNativeApp();
@@ -41,6 +44,8 @@ export function SubscriptionGate({
     ? 'Your EstimateAce plan is not active on this account yet.'
     : startingTrial
     ? `Add a card to start your ${cardTrialDays}-day free trial. You won't be charged until the trial ends, and you can cancel anytime before then.`
+    : trialUnavailable
+    ? 'A free trial was already used with this email or phone number, so a new free trial is not available. Subscribe to start your plan.'
     : accessBlockedReason(billing);
 
   return (

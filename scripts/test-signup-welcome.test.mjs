@@ -300,7 +300,9 @@ test('wiring: hooks in billing/status (after(), fire-and-forget) and start-trial
   assert.match(status, /welcome_onboarding_sent_at/);
   assert.match(trial, /maybeSendAndPersistWelcomeOnboarding/);
   assert.match(trial, /catch \(welcomeErr\)/);
-  assert.match(status, /promo: signup\.promo/);
+  // 6-month welcome only when the promo trial was actually granted; never a promo text.
+  assert.match(status, /const welcomePromo = promoSignup && !promoTrialActive \? '' : signup\.promo/);
+  assert.match(status, /promo: welcomePromo,\s*promoSignup,/);
   assert.match(trial, /promo,/);
   const src = fs.readFileSync(path.join(root, 'lib/welcome-onboarding.ts'), 'utf8');
   assert.doesNotMatch(src, /skipOptInCheck/);
@@ -399,4 +401,39 @@ test('home-screen section is shared, short, and in both welcome emails', () => {
   assert.ok(promo.text.includes(section.text));
   assert.ok(generic.html.includes(section.html));
   assert.ok(promo.html.includes(section.html));
+});
+
+test('6-month promo signups get the welcome email but NO welcome text (Nathan, 2026-12-01 5:03 PM ET)', async () => {
+  const { W, calls } = setup();
+  const r = await W.sendWelcomeOnboarding({ email: 'pat@example.com', phone: '(704) 555-0123', name: 'Pat', promo: '6mo' });
+  assert.equal(r.email.ok, true);
+  assert.deepEqual(r.sms, { ok: false, skipped: 'promo_signup' });
+  assert.equal(calls.sms.length, 0);
+  assert.equal(calls.optInChecks.length, 0);
+  assert.match(calls.email[0].subject, /6 months are free/);
+
+  // Persisted path: no SMS quota reserved, no text sent, email still goes out.
+  const s2 = setup();
+  const { admin } = fakeAdmin();
+  const p = await s2.W.maybeSendAndPersistWelcomeOnboarding({ admin, userId: 'u6', email: 'pat@example.com', phone: '7045550123', promo: '6months' });
+  assert.equal(p.attempted, true);
+  assert.equal(s2.calls.sms.length, 0);
+  assert.deepEqual(s2.calls.quota.map((q) => q.kind), ['email']);
+  assert.equal(s2.calls.email.length, 1);
+
+  // Standard and 2-month signups still get the text.
+  for (const promo of ['', '2mo']) {
+    const s3 = setup();
+    const r3 = await s3.W.sendWelcomeOnboarding({ email: 'pat@example.com', phone: '7045550123', promo });
+    assert.equal(r3.sms.ok, true, `promo=${promo || 'standard'}`);
+    assert.equal(s3.calls.sms.length, 1);
+  }
+});
+
+test('promoSignup flag: promo-link signup that did NOT get the promo trial still gets no welcome text', async () => {
+  const { W, calls } = setup();
+  const r = await W.sendWelcomeOnboarding({ email: 'pat@example.com', phone: '7045550123', promo: '', promoSignup: true });
+  assert.deepEqual(r.sms, { ok: false, skipped: 'promo_signup' });
+  assert.equal(calls.sms.length, 0);
+  assert.doesNotMatch(calls.email[0].subject, /6 months/);
 });
