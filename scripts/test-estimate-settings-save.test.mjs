@@ -74,6 +74,7 @@ test('every Settings-only per-estimate option is carried: deposit toggle/min, es
     showDiscountOnEstimate: true,
     showClientEstimateDisplay: false,
     termsDisplayMode: 'printed',
+    lineItemColumns: { preset: 'price_only' },
     paymentSettings: { venmo: { enabled: true, connected: true, handle: '@pay' } },
   };
   const changes = snap.diffGlobalSettingsForJob(globalAtCreate, next, jobSnapshot);
@@ -88,6 +89,7 @@ test('every Settings-only per-estimate option is carried: deposit toggle/min, es
   assert.equal(saved.taxesEnabled, false);
   assert.equal(saved.showDiscountOnEstimate, true);
   assert.equal(saved.showClientEstimateDisplay, false);
+  assert.equal(saved.lineItemColumns.preset, 'price_only');
   assert.equal(saved.termsDisplayMode, 'printed');
   assert.equal(saved.paymentSettings.venmo.handle, '@pay');
 });

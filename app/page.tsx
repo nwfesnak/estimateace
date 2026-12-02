@@ -149,6 +149,14 @@ import {
   type JobSettingsSnapshot,
 } from '@/lib/job-settings-snapshot';
 import {
+  DEFAULT_LINE_ITEM_COLUMNS,
+  effectiveLineItemColumns,
+  hasLineItemColumns,
+  normalizeLineItemColumns,
+  type LineItemColumns,
+} from '@/lib/line-item-columns';
+import { LineItemColumnsSetting } from '@/components/LineItemColumnsSetting';
+import {
   buildAppointmentNotifyMessages,
   collectEstimateEmails,
   collectEstimatePhones,
@@ -1178,6 +1186,8 @@ export default function Home() {
      * - printed: full terms text shown below the estimate/invoice
      */
     termsDisplayMode: 'link' as 'link' | 'printed',
+    /** Which line-item columns clients see (display only). Standard = today's look. */
+    lineItemColumns: { ...DEFAULT_LINE_ITEM_COLUMNS } as LineItemColumns,
     certificateUrl: '',
     logoUrl: '',
     logoSize: 'medium',
@@ -1643,6 +1653,7 @@ export default function Home() {
     certificateUrl: full.certificateUrl || '',
     disclosure: full.disclosure || '', // terms
     termsDisplayMode: full.termsDisplayMode === 'printed' ? 'printed' : 'link',
+    lineItemColumns: normalizeLineItemColumns(full.lineItemColumns),
     city: full.city || '',
     state: full.state || '',
     zipCode: full.zipCode || '',
@@ -5544,6 +5555,7 @@ export default function Home() {
       chargeCCFee: _jobFee,
       ccFeePercentage: _jobFeePct,
       paymentSettings: _jobPay,
+      lineItemColumns: _jobLineCols,
       ...loadedProfileWithoutBreakdown
     } = loadedProfile;
     setEstimateBreakdownSettings(getBreakdownSettingsFromDoc(loadedProfile));
@@ -5627,6 +5639,12 @@ export default function Home() {
             : loadedProfile.termsDisplayMode === 'printed'
               ? 'printed'
               : 'link') as 'link' | 'printed',
+      // Profile shows the COMPANY default, not this estimate's own copy (that lives in jobSettings).
+      lineItemColumns: hasLineItemColumns(cached.lineItemColumns)
+        ? normalizeLineItemColumns(cached.lineItemColumns)
+        : hasLineItemColumns((serverProfile as any)?.lineItemColumns)
+          ? normalizeLineItemColumns((serverProfile as any).lineItemColumns)
+          : normalizeLineItemColumns(profile.lineItemColumns),
       ...displaySettings,
       appointmentReminderEnabled: 'appointmentReminderEnabled' in loadedProfile
         ? !!loadedProfile.appointmentReminderEnabled
@@ -5843,6 +5861,7 @@ export default function Home() {
           chargeCCFee: _jobFee,
           ccFeePercentage: _jobFeePct,
           paymentSettings: _jobPay,
+          lineItemColumns: _latestLineCols,
           ...loadedWithoutBreakdown
         } = l as any;
 
@@ -5941,6 +5960,11 @@ export default function Home() {
                 : (l as any).termsDisplayMode === 'printed'
                   ? 'printed'
                   : 'link') as 'link' | 'printed',
+          lineItemColumns: hasLineItemColumns(cached.lineItemColumns)
+            ? normalizeLineItemColumns(cached.lineItemColumns)
+            : hasLineItemColumns((serverProfile as any)?.lineItemColumns)
+              ? normalizeLineItemColumns((serverProfile as any).lineItemColumns)
+              : { ...DEFAULT_LINE_ITEM_COLUMNS },
           ...displaySettings,
           appointmentReminderEnabled: 'appointmentReminderEnabled' in (s as any)
             ? !!(s as any).appointmentReminderEnabled
@@ -9993,6 +10017,7 @@ export default function Home() {
       monitoredEmail: String((nextProfile as any).monitoredEmail || '').trim(),
       aiReceptionistAddonActive: (nextProfile as any).aiReceptionistAddonActive === true,
       termsDisplayMode: nextProfile.termsDisplayMode === 'printed' ? 'printed' : 'link',
+      lineItemColumns: normalizeLineItemColumns(nextProfile.lineItemColumns),
       paymentSettings: nextProfile.paymentSettings,
       chargeCCFee: nextProfile.chargeCCFee === true,
       ccFeePercentage: Number.isFinite(Number(nextProfile.ccFeePercentage))
@@ -11606,6 +11631,22 @@ export default function Home() {
 
   const getTermsDisplayMode = (): 'link' | 'printed' =>
     jobSettings.termsDisplayMode === 'printed' ? 'printed' : 'link';
+
+  /** Company Profile default for which line-item columns clients see. */
+  const getGlobalLineItemColumns = (): LineItemColumns => {
+    const cached = getProfileSettingsCache();
+    if (hasLineItemColumns(cached.lineItemColumns)) {
+      return normalizeLineItemColumns(cached.lineItemColumns);
+    }
+    return normalizeLineItemColumns(profile.lineItemColumns);
+  };
+
+  /** This estimate's own copy (client page, email and PDF all read it). */
+  const getJobLineItemColumns = (): LineItemColumns =>
+    normalizeLineItemColumns(jobSettings.lineItemColumns);
+
+  /** Columns the PDF / print view renders for this estimate. */
+  const getPdfLineItemColumns = () => effectiveLineItemColumns(getJobLineItemColumns(), 'pdf');
 
   /** Terms on client-facing docs: hyperlink OR full text printed below the estimate */
   const renderPaySectionDisclosures = (options?: { className?: string }) => {
@@ -16614,10 +16655,10 @@ export default function Home() {
                   <thead>
                     <tr className="border-b-2 border-gray-800">
                       <th className="text-left py-2">Description</th>
-                      <th className="text-right py-2">Qty</th>
-                      <th className="text-right py-2">SF/Unit</th>
-                      <th className="text-right py-2">SF/Unit Price</th>
-                      <th className="text-right py-2">Total</th>
+                      {getPdfLineItemColumns().qty && <th className="text-right py-2">Qty</th>}
+                      {getPdfLineItemColumns().unit && <th className="text-right py-2">SF/Unit</th>}
+                      {getPdfLineItemColumns().unitPrice && <th className="text-right py-2">SF/Unit Price</th>}
+                      {getPdfLineItemColumns().total && <th className="text-right py-2">Total</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -16632,10 +16673,10 @@ export default function Home() {
                             lineNumber={i + 1}
                           />
                         </td>
-                        <td className="py-3 text-right">{item.qty}</td>
-                        <td className="py-3 text-right">{item.unit || '—'}</td>
-                        <td className="py-3 text-right">{canSeePricing ? `$${item.price.toFixed(2)}` : '—'}</td>
-                        <td className="py-3 text-right">{canSeePricing ? `$${item.total.toFixed(2)}` : '—'}</td>
+                        {getPdfLineItemColumns().qty && <td className="py-3 text-right">{item.qty}</td>}
+                        {getPdfLineItemColumns().unit && <td className="py-3 text-right">{item.unit || '—'}</td>}
+                        {getPdfLineItemColumns().unitPrice && <td className="py-3 text-right">{canSeePricing ? `$${item.price.toFixed(2)}` : '—'}</td>}
+                        {getPdfLineItemColumns().total && <td className="py-3 text-right">{canSeePricing ? `$${item.total.toFixed(2)}` : '—'}</td>}
                       </tr>
                     ))}
                   </tbody>
@@ -18554,6 +18595,22 @@ export default function Home() {
                       </div>
                     </div>
 
+                    <LineItemColumnsSetting
+                      value={getGlobalLineItemColumns()}
+                      onChange={async (next) => {
+                        const nextProfile = { ...profile, lineItemColumns: next };
+                        setProfile(nextProfile);
+                        await saveProfileSettings(nextProfile);
+                        showMessage(
+                          next.preset === 'price_only'
+                            ? '✅ Clients will see the line total only.'
+                            : next.preset === 'standard'
+                              ? '✅ Line item columns back to standard.'
+                              : '✅ Line item columns saved.'
+                        );
+                      }}
+                    />
+
                     <div className="border rounded-xl p-4 space-y-4 bg-gray-50">
                       <div>
                         <p className="font-semibold">{t('appointmentReminders')}</p>
@@ -20396,10 +20453,10 @@ export default function Home() {
                   <thead>
                     <tr className="border-b-2 border-gray-800">
                       <th className="text-left py-2">Description</th>
-                      <th className="text-right py-2 border-l border-gray-400 px-3">Qty</th>
-                      <th className="text-right py-2 border-l border-gray-400 px-3">SF/Unit</th>
-                      <th className="text-right py-2 border-l border-gray-400 px-3">SF/Unit Price</th>
-                      <th className="text-right py-2 border-l border-gray-400 px-3">Total</th>
+                      {getPdfLineItemColumns().qty && <th className="text-right py-2 border-l border-gray-400 px-3">Qty</th>}
+                      {getPdfLineItemColumns().unit && <th className="text-right py-2 border-l border-gray-400 px-3">SF/Unit</th>}
+                      {getPdfLineItemColumns().unitPrice && <th className="text-right py-2 border-l border-gray-400 px-3">SF/Unit Price</th>}
+                      {getPdfLineItemColumns().total && <th className="text-right py-2 border-l border-gray-400 px-3">Total</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -20414,10 +20471,10 @@ export default function Home() {
                             lineNumber={i + 1}
                           />
                         </td>
-                        <td className="py-3 text-right border-l border-gray-400 px-3">{item.qty}</td>
-                        <td className="py-3 text-right border-l border-gray-400 px-3">{item.unit || '—'}</td>
-                        <td className="py-3 text-right border-l border-gray-400 px-3">{canSeePricing ? `$${item.price.toFixed(2)}` : '—'}</td>
-                        <td className="py-3 text-right border-l border-gray-400 px-3">{canSeePricing ? `$${item.total.toFixed(2)}` : '—'}</td>
+                        {getPdfLineItemColumns().qty && <td className="py-3 text-right border-l border-gray-400 px-3">{item.qty}</td>}
+                        {getPdfLineItemColumns().unit && <td className="py-3 text-right border-l border-gray-400 px-3">{item.unit || '—'}</td>}
+                        {getPdfLineItemColumns().unitPrice && <td className="py-3 text-right border-l border-gray-400 px-3">{canSeePricing ? `$${item.price.toFixed(2)}` : '—'}</td>}
+                        {getPdfLineItemColumns().total && <td className="py-3 text-right border-l border-gray-400 px-3">{canSeePricing ? `$${item.total.toFixed(2)}` : '—'}</td>}
                       </tr>
                     ))}
                   </tbody>
@@ -21082,6 +21139,7 @@ export default function Home() {
                       showDepositOnApproval: jobSettings.showDepositOnApproval !== false,
                       depositMinimumAmount: Math.max(0, Number(jobSettings.depositMinimumAmount) || 0),
                       termsDisplayMode: getTermsDisplayMode(),
+                      lineItemColumns: getJobLineItemColumns(),
                       chargeCCFee: jobSettings.chargeCCFee === true,
                       ccFeePercentage: Number(jobSettings.ccFeePercentage) || 0,
                       breakdownSettings: {

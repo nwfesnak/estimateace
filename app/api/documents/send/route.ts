@@ -26,6 +26,7 @@ import {
   renderEmailDiscountRowsHtml,
   renderEmailDiscountText,
 } from '@/lib/client-estimate-display';
+import { effectiveLineItemColumns, lineItemDetailText } from '@/lib/line-item-columns';
 
 type LineItem = {
   description?: string;
@@ -246,13 +247,19 @@ export async function POST(request: NextRequest) {
     const openOptionalItems = items.filter(
       (it) => isOptionalLine(it) && !isClientSelectedOption(it)
     );
-    const formatLine = (it: LineItem, i: number) => {
+    // Contractor's choice of line-item columns (display only; totals math never reads it).
+    // Optional add-on lines always keep their price so the client can decide.
+    const lineCols = effectiveLineItemColumns(body.lineItemColumns, 'email');
+    const formatLine = (it: LineItem, i: number, keepTotal = false) => {
       const desc = String(it.description || 'Line item').slice(0, 120);
       const total = money(Number(it.total) || Number(it.qty || 0) * Number(it.price || 0));
+      const detail = lineItemDetailText(it, lineCols, money);
+      const tail = [detail, lineCols.total || keepTotal ? total : '']
+        .filter(Boolean)
+        .join(' — ');
+      const head = tail ? `${i + 1}. ${desc} — ${tail}` : `${i + 1}. ${desc}`;
       const breakdown = itemBreakdownForEmailText(it, presentation);
-      return breakdown
-        ? `${i + 1}. ${desc} — ${total}\n${breakdown}`
-        : `${i + 1}. ${desc} — ${total}`;
+      return breakdown ? `${head}\n${breakdown}` : head;
     };
     const lineLines = includedItems
       .slice(0, 20)
@@ -260,7 +267,7 @@ export async function POST(request: NextRequest) {
       .join('\n');
     const optionalLines = openOptionalItems
       .slice(0, 20)
-      .map((it, i) => formatLine(it, i))
+      .map((it, i) => formatLine(it, i, true))
       .join('\n');
 
     const subject = `${docLabel} ${invoiceNumber} from ${company}`;
@@ -309,23 +316,31 @@ export async function POST(request: NextRequest) {
     // Line photos: always under their own line; also in the Site photos block when the switch is on.
     const linePhotoUrls = sanitizeEmailLinePhotoUrls(body.linePhotoUrls);
     const siteLinePhotos = sanitizeEmailSiteLinePhotos(body.siteLinePhotos, body.includeSitePhotos !== false);
-    const rowHtmlFor = (list: LineItem[]) =>
+    const rowHtmlFor = (list: LineItem[], keepTotal = false) =>
       list
         .slice(0, 15)
         .map((it) => {
           const desc = escapeHtml(String(it.description || 'Line item').slice(0, 100));
           const total = money(Number(it.total) || Number(it.qty || 0) * Number(it.price || 0));
           const breakdownHtml = itemBreakdownForEmailHtml(it, presentation);
+          const detail = lineItemDetailText(it, lineCols, money);
+          const detailHtml = detail
+            ? `<div style="font-size:12px;color:#64748b;margin-top:2px;">${escapeHtml(detail)}</div>`
+            : '';
+          const totalCell =
+            lineCols.total || keepTotal
+              ? `
+          <td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;text-align:right;font-size:13px;white-space:nowrap;">${total}</td>`
+              : '';
           return `<tr>
-          <td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-size:13px;">${desc}${
+          <td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-size:13px;">${desc}${detailHtml}${
             it.id != null ? emailLinePhotoThumbsHtml(linePhotoUrls[String(it.id)], escapeHtml, actionUrl) : ''
-          }${breakdownHtml}</td>
-          <td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;text-align:right;font-size:13px;white-space:nowrap;">${total}</td>
+          }${breakdownHtml}</td>${totalCell}
         </tr>`;
         })
         .join('');
     const rowsHtml = rowHtmlFor(includedItems);
-    const optionalRowsHtml = rowHtmlFor(openOptionalItems);
+    const optionalRowsHtml = rowHtmlFor(openOptionalItems, true);
 
     // Optional media (kept short — below main CTA so primary actions stay visible)
     const sitePhotoUrls: string[] = Array.isArray(body.sitePhotoUrls)
