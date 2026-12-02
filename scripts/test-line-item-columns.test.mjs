@@ -289,3 +289,36 @@ test('Profile card is mounted and saves through saveProfileSettings (applies to 
   assert.ok(page.includes('lineItemColumns: _jobLineCols'));
   assert.ok(page.includes('lineItemColumns: _latestLineCols'));
 });
+
+test('the card is easy to reach: Company Info (not a Settings tab), heading, jump link, and editor link', () => {
+  const page = src('app/page.tsx');
+  // Real tab labels — there is no Settings tab
+  assert.ok(page.includes('>Company Info</button>') || /setProfileTab\('info'\)/.test(page));
+  assert.ok(page.includes('Client Payments'));
+  assert.ok(page.includes('Billing / Contact Us'));
+  assert.ok(!/setProfileTab\('settings'\)/.test(page));
+  // Owner-only Company Info tab still wraps the setting
+  assert.ok(/!currentCrew && profileTab === 'info'/.test(page));
+  // Grouped under a clear heading, next to deposit/tax/discount — not buried after receptionist
+  const heading = page.indexOf('What clients see on estimates');
+  const deposit = page.indexOf('Default Deposit on Approved Estimates');
+  const taxes = page.indexOf('Enable Taxes on Estimates');
+  const card = page.indexOf('<LineItemColumnsSetting');
+  const ai = page.indexOf('When on, show AI Job Renderings on estimates');
+  const receptionist = page.lastIndexOf('AI Receptionist on dashboard');
+  assert.ok(heading > 0 && card > heading, 'card sits under the What clients see heading');
+  assert.ok(deposit < heading && taxes < heading, 'section follows deposit and taxes');
+  assert.ok(card < ai, 'section comes before AI Job Renderings');
+  // The heading occurrence used above is in Company Info, not a later copy
+  assert.ok(receptionist > card, 'AI Receptionist (still lower on the page) is after the card');
+  assert.ok(page.includes('data-testid="what-clients-see-section"'));
+  assert.ok(page.includes('data-testid="company-info-jump-links"'));
+  assert.ok(page.includes('data-testid="jump-what-clients-see"'));
+  assert.ok(page.includes("scrollProfileSectionInView('what-clients-see')"));
+  // Estimate editor: one owner-only link next to Add Line Item
+  assert.ok(page.includes('data-testid="open-line-item-columns-setting"'));
+  assert.ok(page.includes("openCompanyProfileSection('line-item-columns')"));
+  const addLine = page.indexOf("{t('addLineItem')}");
+  const editorLink = page.indexOf('data-testid="open-line-item-columns-setting"');
+  assert.ok(addLine > 0 && editorLink > addLine && editorLink - addLine < 800, 'link is next to Add Line Item');
+});

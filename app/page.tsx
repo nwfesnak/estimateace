@@ -1292,6 +1292,8 @@ export default function Home() {
     ...DEFAULT_JOB_SETTINGS_SNAPSHOT,
   }));
   const jobSettingsSnapshottedAtRef = useRef<string>('');
+  /** After opening Company Profile from a deep link, scroll this section into view. */
+  const pendingProfileScrollRef = useRef<string | null>(null);
   /**
    * Settings changed in Profile → Settings while this existing estimate is open.
    * Applied to the estimate (and saved) when the contractor clicks Save Estimate.
@@ -11072,6 +11074,31 @@ export default function Home() {
   /** Main scrollable app column (editor → preview must reset so docs open at top on mobile). */
   const mainScrollRef = useRef<HTMLDivElement>(null);
 
+  /** Open Company Profile → Company Info and scroll to a section (owner only). */
+  const openCompanyProfileSection = (anchorId: string) => {
+    if (currentCrew) return;
+    pendingProfileScrollRef.current = anchorId;
+    setProfileTab('info');
+    setView('profileView');
+  };
+
+  const scrollProfileSectionInView = (anchorId: string) => {
+    const el = document.getElementById(anchorId);
+    const sc = mainScrollRef.current;
+    if (!el || !sc) return;
+    const top = el.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop - 12;
+    sc.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    if (view !== 'profileView' || profileTab !== 'info') return;
+    const id = pendingProfileScrollRef.current;
+    if (!id) return;
+    pendingProfileScrollRef.current = null;
+    const timer = window.setTimeout(() => scrollProfileSectionInView(id), 80);
+    return () => window.clearTimeout(timer);
+  }, [view, profileTab]);
+
   const debouncedSave = () => {
     if (profileRef.current?.autoSaveEnabled === false) return;
     if (!user?.id || !workspaceUserId || !supabase) return;
@@ -15045,6 +15072,16 @@ export default function Home() {
                 <div className="hidden sm:block w-px h-8 bg-gray-300 mx-1" aria-hidden />
                 <Button onClick={addRow} variant="outline">{t('addLineItem')}</Button>
                 <Button onClick={openQuickLinesModal} variant="outline">{t('quickLines')}</Button>
+                {!currentCrew && (
+                  <button
+                    type="button"
+                    data-testid="open-line-item-columns-setting"
+                    className="text-sm font-semibold text-emerald-700 underline underline-offset-2 px-1 py-2"
+                    onClick={() => openCompanyProfileSection('line-item-columns')}
+                  >
+                    Choose which columns clients see (Qty, unit price, total) →
+                  </button>
+                )}
                 <Button
                   type="button"
                   onClick={() => setPhotoEstimateOpen(true)}
@@ -17808,6 +17845,25 @@ export default function Home() {
                         </span>
                       )}
                     </div>
+                    <nav
+                      className="flex flex-wrap gap-x-3 gap-y-1 text-sm text-emerald-800"
+                      aria-label="Jump to a Company Info section"
+                      data-testid="company-info-jump-links"
+                    >
+                      <span className="text-gray-500">Jump to:</span>
+                      <button type="button" className="font-semibold underline underline-offset-2" onClick={() => scrollProfileSectionInView('profile-deposit-settings')}>
+                        Deposit
+                      </button>
+                      <button type="button" className="font-semibold underline underline-offset-2" data-testid="jump-what-clients-see" onClick={() => scrollProfileSectionInView('what-clients-see')}>
+                        What clients see
+                      </button>
+                      <button type="button" className="font-semibold underline underline-offset-2" onClick={() => scrollProfileSectionInView('profile-terms')}>
+                        Terms
+                      </button>
+                      <button type="button" className="font-semibold underline underline-offset-2" onClick={() => scrollProfileSectionInView('profile-crew')}>
+                        Crew
+                      </button>
+                    </nav>
                     <div className="border rounded-xl p-4 space-y-2 bg-gray-50">
                       <p className="font-semibold">Automatic invoice reminders</p>
                       <p className="text-sm text-gray-500">
@@ -18036,7 +18092,7 @@ export default function Home() {
                       </p>
                     </div>
 
-                    <div>
+                    <div id="profile-terms">
                       <label className="block text-sm font-semibold mb-2">{t('termsConditions')}</label>
                       <Textarea 
                         value={profile.disclosure} 
@@ -18209,7 +18265,7 @@ export default function Home() {
                       </label>
                     </div>
 
-                    <div className="border rounded-xl p-4 space-y-4 bg-gray-50">
+                    <div id="profile-deposit-settings" className="border rounded-xl p-4 space-y-4 bg-gray-50">
                       <div className="flex items-center justify-between">
                         <div>
                           <p className="font-semibold">Default Deposit on Approved Estimates</p>
@@ -18370,6 +18426,84 @@ export default function Home() {
                           <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-[#10b981] rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#10b981]"></div>
                         </label>
                       </div>
+                    </div>
+
+                    <div
+                      id="what-clients-see"
+                      className="space-y-4 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4"
+                      data-testid="what-clients-see-section"
+                    >
+                      <div>
+                        <p className="font-semibold text-[#1e293b]">What clients see on estimates &amp; invoices</p>
+                        <p className="text-sm text-gray-600 mt-1">
+                          Choose how line items, breakdowns, and discounts appear on the client page, the PDF / print view, and the estimate email.
+                          Your own editor always shows everything.
+                        </p>
+                      </div>
+                    <div className="border rounded-xl p-4 space-y-4 bg-gray-50" data-testid="client-estimate-display-card">
+                      <div className="flex items-center justify-between gap-4">
+                        <div>
+                          <p className="font-semibold">Client Estimate Display</p>
+                          <p className="text-sm text-gray-500">
+                            Show material, labor, and cost breakdowns on the customer estimate, PDF, and email.
+                            Use the breakdown buttons on the estimate editor (above Add Line Item) to choose which parts appear.
+                          </p>
+                        </div>
+                        <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                          <input
+                            type="checkbox"
+                            checked={getGlobalShowClientEstimateDisplay()}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              void saveBreakdownProfileSettings({ showClientEstimateDisplay: checked });
+                            }}
+                            className="sr-only peer"
+                          />
+                          <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-[#10b981] rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#10b981]"></div>
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="border rounded-xl p-4 space-y-4 bg-gray-50" data-testid="show-discount-on-estimate-card">
+                      <div className="flex items-center justify-between gap-4">
+                        <div>
+                          <p className="font-semibold">Show Discount on Estimate</p>
+                          <p className="text-sm text-gray-500">Show discount line to clients when a discount name and amount are entered. Hidden discounts still apply to the total.</p>
+                        </div>
+                        <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                          <input
+                            type="checkbox"
+                            checked={getGlobalShowDiscountOnEstimate()}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              void saveBreakdownProfileSettings({ showDiscountOnEstimate: checked });
+                            }}
+                            className="sr-only peer"
+                          />
+                          <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-[#10b981] rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#10b981]"></div>
+                        </label>
+                      </div>
+                    </div>
+
+                    <div id="line-item-columns" className="scroll-mt-2">
+                    <LineItemColumnsSetting
+                      value={getGlobalLineItemColumns()}
+                      onChange={async (next) => {
+                        const nextProfile = { ...profile, lineItemColumns: next };
+                        setProfile(nextProfile);
+                        await saveProfileSettings(nextProfile);
+                        showMessage(
+                          next.preset === 'price_only'
+                            ? '✅ Clients will see the line total only.'
+                            : next.preset === 'standard'
+                              ? '✅ Line item columns back to standard.'
+                              : '✅ Line item columns saved.'
+                        );
+                      }}
+                    />
+                    </div>
+
+
                     </div>
 
                     <div className="border rounded-xl p-4 space-y-4 bg-gray-50">
@@ -18567,67 +18701,6 @@ export default function Home() {
                       </div>
                     </div>
 
-                    <div className="border rounded-xl p-4 space-y-4 bg-gray-50" data-testid="client-estimate-display-card">
-                      <div className="flex items-center justify-between gap-4">
-                        <div>
-                          <p className="font-semibold">Client Estimate Display</p>
-                          <p className="text-sm text-gray-500">
-                            Show material, labor, and cost breakdowns on the customer estimate, PDF, and email.
-                            Use the breakdown buttons on the estimate editor (above Add Line Item) to choose which parts appear.
-                          </p>
-                        </div>
-                        <label className="relative inline-flex items-center cursor-pointer shrink-0">
-                          <input
-                            type="checkbox"
-                            checked={getGlobalShowClientEstimateDisplay()}
-                            onChange={(e) => {
-                              const checked = e.target.checked;
-                              void saveBreakdownProfileSettings({ showClientEstimateDisplay: checked });
-                            }}
-                            className="sr-only peer"
-                          />
-                          <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-[#10b981] rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#10b981]"></div>
-                        </label>
-                      </div>
-                    </div>
-
-                    <div className="border rounded-xl p-4 space-y-4 bg-gray-50" data-testid="show-discount-on-estimate-card">
-                      <div className="flex items-center justify-between gap-4">
-                        <div>
-                          <p className="font-semibold">Show Discount on Estimate</p>
-                          <p className="text-sm text-gray-500">Show discount line to clients when a discount name and amount are entered. Hidden discounts still apply to the total.</p>
-                        </div>
-                        <label className="relative inline-flex items-center cursor-pointer shrink-0">
-                          <input
-                            type="checkbox"
-                            checked={getGlobalShowDiscountOnEstimate()}
-                            onChange={(e) => {
-                              const checked = e.target.checked;
-                              void saveBreakdownProfileSettings({ showDiscountOnEstimate: checked });
-                            }}
-                            className="sr-only peer"
-                          />
-                          <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-[#10b981] rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#10b981]"></div>
-                        </label>
-                      </div>
-                    </div>
-
-                    <LineItemColumnsSetting
-                      value={getGlobalLineItemColumns()}
-                      onChange={async (next) => {
-                        const nextProfile = { ...profile, lineItemColumns: next };
-                        setProfile(nextProfile);
-                        await saveProfileSettings(nextProfile);
-                        showMessage(
-                          next.preset === 'price_only'
-                            ? '✅ Clients will see the line total only.'
-                            : next.preset === 'standard'
-                              ? '✅ Line item columns back to standard.'
-                              : '✅ Line item columns saved.'
-                        );
-                      }}
-                    />
-
                     <div className="border rounded-xl p-4 space-y-4 bg-gray-50">
                       <div>
                         <p className="font-semibold">{t('appointmentReminders')}</p>
@@ -18775,7 +18848,7 @@ export default function Home() {
                       </Button>
                     </div>
 
-                    <div className="border-t pt-8">
+                    <div id="profile-crew" className="border-t pt-8">
                       <h3 className="font-semibold mb-2">{t('crew')}</h3>
                       <p className="text-sm text-gray-500 mb-3">
                         Add, pay for your plan, and manage crew under{' '}
