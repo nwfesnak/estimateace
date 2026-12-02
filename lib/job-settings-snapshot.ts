@@ -13,6 +13,11 @@
  */
 
 import { mergeFilledPaymentSettings, mergePaymentSettings } from '@/lib/client-payment-options';
+import {
+  DEFAULT_LINE_ITEM_COLUMNS,
+  resolveLineItemColumns,
+  type LineItemColumns,
+} from '@/lib/line-item-columns';
 
 export type JobSettingsSnapshot = {
   aiJobRenderingEnabled: boolean;
@@ -29,6 +34,8 @@ export type JobSettingsSnapshot = {
   thirdPartyEscrowEnabled: boolean;
   escrowMinimumAmount: number;
   paymentSettings: ReturnType<typeof mergePaymentSettings>;
+  /** Which line-item columns clients see (display only). Missing = standard (today's look). */
+  lineItemColumns: LineItemColumns;
   tradeId: string;
 };
 
@@ -46,6 +53,7 @@ export const DEFAULT_JOB_SETTINGS_SNAPSHOT: JobSettingsSnapshot = {
   thirdPartyEscrowEnabled: false,
   escrowMinimumAmount: 0,
   paymentSettings: mergePaymentSettings(undefined),
+  lineItemColumns: { ...DEFAULT_LINE_ITEM_COLUMNS },
   tradeId: '',
 };
 
@@ -181,6 +189,7 @@ export function resolveJobSettingsFromDoc(
     thirdPartyEscrowEnabled: resolveBoolean(docProfile, globalProfile, 'thirdPartyEscrowEnabled', false),
     escrowMinimumAmount: resolveNonNegNumber(docProfile, globalProfile, 'escrowMinimumAmount', 0),
     paymentSettings,
+    lineItemColumns: resolveLineItemColumns(docProfile, globalProfile),
     tradeId,
   };
 }
@@ -216,6 +225,7 @@ export const JOB_SETTINGS_SYNC_KEYS = [
   'showClientEstimateDisplay',
   'termsDisplayMode',
   'paymentSettings',
+  'lineItemColumns',
 ] as const satisfies readonly (keyof JobSettingsSnapshot)[];
 
 export type JobSettingsSyncKey = (typeof JOB_SETTINGS_SYNC_KEYS)[number];
