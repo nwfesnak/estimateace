@@ -148,6 +148,7 @@ export async function POST(request: NextRequest) {
                 trialEligibility.reason === 'disposable_email' ? DISPOSABLE_EMAIL_MESSAGE : PRIOR_TRIAL_MESSAGE,
               code: 'trial_not_available',
               reason: trialEligibility.reason,
+              matched: trialEligibility.matched,
             },
             { status: 403 }
           );

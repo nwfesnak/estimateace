@@ -26,6 +26,32 @@ export const SIGNUP_IP_RATE_LIMIT_MESSAGE =
 export const PRIOR_TRIAL_MESSAGE =
   'This email or phone number has already used an EstimateAce free trial, so a new free trial is not available. Your account is ready: subscribe any time to keep using EstimateAce.';
 
+export type TrialBlockedCopy = { title: string; message: string };
+
+/**
+ * What the paywall says to someone who signed up for a free trial that this email / phone
+ * is not eligible for (so they never land on a plain "Subscribe" screen with no explanation).
+ * `matched` says which identity already had a trial; the other person's account is never named.
+ */
+export function trialBlockedCopy(
+  reason: TrialBlockReason | string | null | undefined,
+  matched: Array<'email' | 'phone'> | null | undefined,
+  offerLabel = 'free'
+): TrialBlockedCopy {
+  if (reason === 'disposable_email') {
+    return {
+      title: 'Free trial not available',
+      message: `Your ${offerLabel} trial can't be started with a temporary or disposable email address. Your account is ready: subscribe to start your plan, or contact support to use a different email.`,
+    };
+  }
+  const m = new Set(matched || []);
+  const what = m.has('email') && m.has('phone') ? 'email and phone number have' : m.has('email') ? 'email has' : m.has('phone') ? 'phone number has' : 'email or phone number has';
+  return {
+    title: 'Free trial not available',
+    message: `Your ${offerLabel} trial wasn't started because this ${what} already been used for an EstimateAce free trial. No card was needed to sign up, and nothing was charged. If this is a mistake (for example you are testing with your own number), email support and we'll review it. Otherwise you can subscribe below to start your plan.`,
+  };
+}
+
 /** Signups per IP per hour. Override with SIGNUP_IP_LIMIT_PER_HOUR. */
 export const SIGNUP_IP_LIMIT = { max: 5, windowSec: 60 * 60 } as const;
 

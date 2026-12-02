@@ -55,6 +55,8 @@ export async function GET(request: NextRequest) {
     // false when this email / phone already had a free trial (or is disposable): the
     // paywall then offers the paid plan with no trial.
     let trialAvailable = true;
+    // Why a requested free trial was not granted (shown on the paywall instead of a bare "Subscribe").
+    let trialBlock: { reason?: string; matched?: string[]; offer: string } | null = null;
 
     if (admin) {
       // If close date passed, purge and force re-login
@@ -104,6 +106,9 @@ export async function GET(request: NextRequest) {
             phones: signupPhones(user),
           });
           trialAvailable = eligibility.eligible;
+          if (!eligibility.eligible) {
+            trialBlock = { reason: eligibility.reason, matched: eligibility.matched, offer: freeOffer };
+          }
           const claim = eligibility.eligible ? await claimPromoSpot(admin, freeOffer, user.id) : null;
           if (claim?.ok) {
             seed = { ...snapshot, status: 'none', trialEndsAt: null };
@@ -262,6 +267,7 @@ export async function GET(request: NextRequest) {
       stripe: stripeDiag,
       ...(signupConversion ? { signupConversion } : {}),
       ...(trialAvailable ? {} : { trialAvailable: false }),
+      ...(!trialAvailable && trialBlock ? { trialBlock } : {}),
     });
   } catch (e) {
     console.error('billing/status:', e);

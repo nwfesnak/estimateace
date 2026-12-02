@@ -359,7 +359,7 @@ function TrialForm() {
         setInfo(
           cardRequired
             ? `Account created! Check your email to confirm, then log in to start your ${trialLabel} free trial (${trialDays} days). You won't be charged until the trial ends. You chose: ${planLabel} (${planPrice} after trial).`
-            : `Account created! Check your email to confirm, then log in. Your ${trialLabel} free trial (${trialDays} days) starts on first login, with no credit card needed. You chose: ${planLabel} (${planPrice} after trial).`
+            : `Account created! Check your email to confirm, then log in. Your ${trialLabel} free trial (${trialDays} days) starts when you confirm your email, with no credit card needed, unless this email or phone number has already used an EstimateAce free trial (then you'll see a message explaining it). You chose: ${planLabel} (${planPrice} after trial).`
         );
         return;
       }

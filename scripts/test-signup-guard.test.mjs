@@ -151,10 +151,17 @@ test('eligibility: disposable email or an email/phone that had a trial on ANOTHE
   assert.deepEqual(await H.checkTrialEligibility(a1, { userId: uid, email: 'J.D.o.e+again@googlemail.com' }), {
     eligible: false,
     reason: 'prior_trial',
+    matched: ['email'],
   });
   // Same phone, new email.
   const a2 = historyAdmin({ rows: [{ identity_hash: phoneHash, first_user_id: other }] });
-  assert.equal((await H.checkTrialEligibility(a2, { userId: uid, email: 'new@roofing.example', phones: ['704.555.0123'] })).eligible, false);
+  const phoneOnly = await H.checkTrialEligibility(a2, { userId: uid, email: 'new@roofing.example', phones: ['704.555.0123'] });
+  assert.equal(phoneOnly.eligible, false);
+  // Regression (Dec 2 2026): a new email whose PHONE already had a trial on another account is
+  // refused, and the result says it was the phone (so the paywall can explain it).
+  assert.deepEqual(phoneOnly, { eligible: false, reason: 'prior_trial', matched: ['phone'] });
+  const both = historyAdmin({ rows: [{ identity_hash: emailHash, first_user_id: other }, { identity_hash: phoneHash, first_user_id: other }] });
+  assert.deepEqual((await H.checkTrialEligibility(both, { userId: uid, email: 'jdoe@gmail.com', phones: ['7045550123'] })).matched, ['email', 'phone']);
   // The account that recorded it is still eligible (re-checks / retries).
   const a3 = historyAdmin({ rows: [{ identity_hash: emailHash, first_user_id: uid }] });
   assert.deepEqual(await H.checkTrialEligibility(a3, { userId: uid, email: 'jdoe@gmail.com' }), { eligible: true });
@@ -334,4 +341,38 @@ test('promo alert: emails the owner once when 15 of 20 spots are claimed (idempo
   assert.match(src('app/api/billing/start-trial/route.ts'), /if \(!claim\.already\) \{[\s\S]*maybeSendPromoThresholdAlert/);
   assert.match(src('app/api/billing/status/route.ts'), /if \(!claim\.already\) \{[\s\S]*maybeSendPromoThresholdAlert/);
   assert.match(src('lib/promo-alerts.ts'), /getOwnerAlertEmails\(\)/);
+});
+
+// ---------------------------------------------------------------------------
+// 6-month promo refused for a repeat phone/email: the paywall must explain it
+// ---------------------------------------------------------------------------
+
+test('trialBlockedCopy: names the matched identity, mentions no card/charge, offers support, never names another account', () => {
+  const phone = G.trialBlockedCopy('prior_trial', ['phone'], '6-month');
+  assert.equal(phone.title, 'Free trial not available');
+  assert.match(phone.message, /6-month trial wasn't started/);
+  assert.match(phone.message, /this phone number has already been used/);
+  assert.match(phone.message, /email support/);
+  assert.match(phone.message, /nothing was charged/);
+  assert.match(G.trialBlockedCopy('prior_trial', ['email'], '6-month').message, /this email has already been used/);
+  assert.match(G.trialBlockedCopy('prior_trial', ['email', 'phone']).message, /email and phone number have already been used/);
+  assert.match(G.trialBlockedCopy('prior_trial', null).message, /email or phone number has already been used/);
+  assert.match(G.trialBlockedCopy('disposable_email', null, '6-month').message, /disposable email/);
+});
+
+test('promo=6mo refused (prior trial): status route returns trialBlock, page passes it, gate explains it instead of a bare Subscribe screen', () => {
+  const status = src('app/api/billing/status/route.ts');
+  assert.match(status, /trialBlock = \{ reason: eligibility\.reason, matched: eligibility\.matched, offer: freeOffer \}/);
+  assert.match(status, /\.\.\.\(!trialAvailable && trialBlock \? \{ trialBlock \} : \{\}\)/);
+  const page = src('app/page.tsx');
+  assert.match(page, /setBillingTrialBlock\(data\.trialAvailable === false && data\.trialBlock \? data\.trialBlock : null\)/);
+  assert.match(page, /trialBlock=\{billingTrialBlock\}/);
+  const gate = src('components/SubscriptionGate.tsx');
+  assert.match(gate, /trialBlockedCopy\(trialBlock\?\.reason, trialBlock\?\.matched/);
+  assert.match(gate, /blocked\s*\? blocked\.title/);
+  assert.match(gate, /Free trial not available on my account/);
+  const start = src('app/api/billing/start-trial/route.ts');
+  assert.match(start, /matched: trialEligibility\.matched/);
+  // The sign-up form no longer promises an unconditional trial in the confirm-email path.
+  assert.match(src('app/trial/page.tsx'), /unless this email or phone number has already used an EstimateAce free trial/);
 });

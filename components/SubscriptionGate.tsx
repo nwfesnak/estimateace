@@ -9,6 +9,7 @@ import {
   type BillingSnapshot,
 } from '@/lib/billing';
 import { NATIVE_MANAGE_PLAN_TEXT, useIsNativeApp } from '@/lib/native-app';
+import { trialBlockedCopy } from '@/lib/signup-guard';
 
 type Props = {
   billing: BillingSnapshot;
@@ -23,6 +24,8 @@ type Props = {
   cardTrialDays?: number | null;
   /** This email / phone already used a free trial (or the email is disposable): no new trial. */
   trialUnavailable?: boolean;
+  /** Why the requested free trial was refused (from /api/billing/status). */
+  trialBlock?: { reason?: string; matched?: Array<'email' | 'phone'>; offer?: string } | null;
 };
 
 export function SubscriptionGate({
@@ -36,16 +39,22 @@ export function SubscriptionGate({
   supportEmail,
   cardTrialDays,
   trialUnavailable,
+  trialBlock,
 }: Props) {
   // iOS / Android app: no purchase buttons or prices (store payment rules).
   const nativeApp = useIsNativeApp();
   const startingTrial = !nativeApp && typeof cardTrialDays === 'number' && cardTrialDays > 0;
+  const blocked =
+    !nativeApp && !startingTrial && trialUnavailable
+      ? trialBlockedCopy(trialBlock?.reason, trialBlock?.matched, trialBlock?.offer === '6mo' ? '6-month' : 'free')
+      : null;
   const reason = nativeApp
     ? 'Your EstimateAce plan is not active on this account yet.'
     : startingTrial
     ? `Add a card to start your ${cardTrialDays}-day free trial. You won't be charged until the trial ends, and you can cancel anytime before then.`
     : trialUnavailable
-    ? 'A free trial was already used with this email or phone number, so a new free trial is not available. Subscribe to start your plan.'
+    ? blocked?.message ||
+      'A free trial was already used with this email or phone number, so a new free trial is not available. Subscribe to start your plan.'
     : accessBlockedReason(billing);
 
   return (
@@ -59,7 +68,9 @@ export function SubscriptionGate({
                 ? 'Your plan isn’t active'
                 : startingTrial
                   ? 'Start your free trial'
-                  : 'Subscribe to EstimateAce'}
+                  : blocked
+                    ? blocked.title
+                    : 'Subscribe to EstimateAce'}
             </h1>
             <p className="text-sm text-gray-600 mt-2">
               {reason || 'Choose a plan to keep estimating, invoicing, and using AI tools.'}
@@ -145,7 +156,10 @@ export function SubscriptionGate({
 
           <p className="text-xs text-center text-gray-500">
             Questions?{' '}
-            <a className="text-emerald-700 underline" href={`mailto:${supportEmail}`}>
+            <a
+              className="text-emerald-700 underline"
+              href={`mailto:${supportEmail}${blocked ? '?subject=' + encodeURIComponent('Free trial not available on my account') : ''}`}
+            >
               {supportEmail}
             </a>
             {' · '}
