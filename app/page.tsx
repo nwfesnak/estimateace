@@ -153,6 +153,7 @@ import {
   effectiveLineItemColumns,
   hasLineItemColumns,
   normalizeLineItemColumns,
+  omitLumpSumUnitBreakdown,
   type LineItemColumns,
 } from '@/lib/line-item-columns';
 import { LineItemColumnsSetting } from '@/components/LineItemColumnsSetting';
@@ -16673,9 +16674,25 @@ export default function Home() {
                             lineNumber={i + 1}
                           />
                         </td>
-                        {getPdfLineItemColumns().qty && <td className="py-3 text-right">{item.qty}</td>}
-                        {getPdfLineItemColumns().unit && <td className="py-3 text-right">{item.unit || '—'}</td>}
-                        {getPdfLineItemColumns().unitPrice && <td className="py-3 text-right">{canSeePricing ? `$${item.price.toFixed(2)}` : '—'}</td>}
+                        {getPdfLineItemColumns().qty && (
+                          <td className="py-3 text-right">
+                            {omitLumpSumUnitBreakdown(item, getJobLineItemColumns().preset) ? '' : item.qty}
+                          </td>
+                        )}
+                        {getPdfLineItemColumns().unit && (
+                          <td className="py-3 text-right">
+                            {omitLumpSumUnitBreakdown(item, getJobLineItemColumns().preset) ? '' : (item.unit || '—')}
+                          </td>
+                        )}
+                        {getPdfLineItemColumns().unitPrice && (
+                          <td className="py-3 text-right">
+                            {omitLumpSumUnitBreakdown(item, getJobLineItemColumns().preset)
+                              ? ''
+                              : canSeePricing
+                                ? `$${item.price.toFixed(2)}`
+                                : '—'}
+                          </td>
+                        )}
                         {getPdfLineItemColumns().total && <td className="py-3 text-right">{canSeePricing ? `$${item.total.toFixed(2)}` : '—'}</td>}
                       </tr>
                     ))}
@@ -20471,9 +20488,25 @@ export default function Home() {
                             lineNumber={i + 1}
                           />
                         </td>
-                        {getPdfLineItemColumns().qty && <td className="py-3 text-right border-l border-gray-400 px-3">{item.qty}</td>}
-                        {getPdfLineItemColumns().unit && <td className="py-3 text-right border-l border-gray-400 px-3">{item.unit || '—'}</td>}
-                        {getPdfLineItemColumns().unitPrice && <td className="py-3 text-right border-l border-gray-400 px-3">{canSeePricing ? `$${item.price.toFixed(2)}` : '—'}</td>}
+                        {getPdfLineItemColumns().qty && (
+                          <td className="py-3 text-right border-l border-gray-400 px-3">
+                            {omitLumpSumUnitBreakdown(item, getJobLineItemColumns().preset) ? '' : item.qty}
+                          </td>
+                        )}
+                        {getPdfLineItemColumns().unit && (
+                          <td className="py-3 text-right border-l border-gray-400 px-3">
+                            {omitLumpSumUnitBreakdown(item, getJobLineItemColumns().preset) ? '' : (item.unit || '—')}
+                          </td>
+                        )}
+                        {getPdfLineItemColumns().unitPrice && (
+                          <td className="py-3 text-right border-l border-gray-400 px-3">
+                            {omitLumpSumUnitBreakdown(item, getJobLineItemColumns().preset)
+                              ? ''
+                              : canSeePricing
+                                ? `$${item.price.toFixed(2)}`
+                                : '—'}
+                          </td>
+                        )}
                         {getPdfLineItemColumns().total && <td className="py-3 text-right border-l border-gray-400 px-3">{canSeePricing ? `$${item.total.toFixed(2)}` : '—'}</td>}
                       </tr>
                     ))}

@@ -104,9 +104,46 @@ test('detail text: qty × price per sq ft, and each partial combination', () => 
   assert.equal(lib.lineItemDetailText(item, { qty: true, unit: false, unitPrice: true, total: true }, money), '120 × $4.50');
   assert.equal(lib.lineItemDetailText(item, { qty: true, unit: false, unitPrice: false, total: true }, money), 'Qty 120');
   assert.equal(lib.lineItemDetailText(item, { qty: false, unit: true, unitPrice: false, total: true }, money), 'SF');
-  // lump sum line: no "× $0.00" noise
-  assert.equal(lib.lineItemDetailText({ qty: 1, unit: '', price: 0 }, ALL, money), 'Qty 1');
+  // measured line with no price: no "× $0.00" noise
+  assert.equal(lib.lineItemDetailText({ qty: 2, unit: '', price: 0 }, ALL, money), 'Qty 2');
   assert.equal(lib.lineItemDetailText({ qty: 2.5, unit: 'hr', price: 80 }, ALL, money), '2.5 hr × $80.00/hr');
+});
+
+test('qty-1 lump-sum each lines hide the detail line (client/email) and blank PDF unit cells', () => {
+  const lump = { qty: 1, unit: 'ea', price: 850 };
+  assert.equal(lib.isLumpSumEachLine(lump), true);
+  assert.equal(lib.isLumpSumEachLine({ qty: 1, unit: '', price: 850 }), true);
+  assert.equal(lib.isLumpSumEachLine({ qty: 1.0, unit: 'EA.', price: 850 }), true);
+  for (const unit of ['each', 'pc', 'pcs', 'piece', 'item', 'units', 'ls', 'lump sum', 'job', '  ea  ']) {
+    assert.equal(lib.isLumpSumEachLine({ qty: 1, unit }), true, unit);
+  }
+  // not lump-sum: measured units, qty other than 1
+  assert.equal(lib.isLumpSumEachLine({ qty: 1, unit: 'SF' }), false);
+  assert.equal(lib.isLumpSumEachLine({ qty: 1, unit: 'hr' }), false);
+  assert.equal(lib.isLumpSumEachLine({ qty: 1, unit: 'LF' }), false);
+  assert.equal(lib.isLumpSumEachLine({ qty: 2, unit: 'ea' }), false);
+  assert.equal(lib.isLumpSumEachLine({ qty: 1.5, unit: '' }), false);
+  assert.equal(lib.isLumpSumEachLine({ qty: 120, unit: 'SF' }), false);
+
+  // client page / email: skip the detail line entirely (price per unit and custom)
+  assert.equal(lib.lineItemDetailText(lump, ALL, money), '');
+  assert.equal(lib.lineItemDetailText({ qty: 1, unit: '', price: 850 }, ALL, money), '');
+  assert.equal(
+    lib.lineItemDetailText(lump, { qty: false, unit: false, unitPrice: true, total: true }, money),
+    ''
+  );
+  // still show detail for a measured qty-1 line or a qty-2 each line
+  assert.equal(lib.lineItemDetailText({ qty: 1, unit: 'SF', price: 4.5 }, ALL, money), '1 SF × $4.50/SF');
+  assert.equal(lib.lineItemDetailText({ qty: 2, unit: 'ea', price: 50 }, ALL, money), '2 ea × $50.00/ea');
+  // Price only never had a detail line
+  assert.equal(lib.lineItemDetailText(lump, PRICE_ONLY, money), '');
+
+  // PDF: Price per unit / Custom leave qty, unit and unit-price cells blank; total still shows
+  assert.equal(lib.omitLumpSumUnitBreakdown(lump, 'price_per_unit'), true);
+  assert.equal(lib.omitLumpSumUnitBreakdown(lump, 'custom'), true);
+  assert.equal(lib.omitLumpSumUnitBreakdown(lump, 'standard'), false);
+  assert.equal(lib.omitLumpSumUnitBreakdown(lump, 'price_only'), false);
+  assert.equal(lib.omitLumpSumUnitBreakdown({ qty: 120, unit: 'SF' }, 'price_per_unit'), false);
 });
 
 // ---------- resolution + per-estimate snapshot ----------
@@ -201,9 +238,11 @@ test('PDF / print view: both document tables toggle columns; editor table untouc
   assert.equal((page.match(/getPdfLineItemColumns\(\)\.qty && <th/g) || []).length, 2);
   assert.equal((page.match(/getPdfLineItemColumns\(\)\.unitPrice && <th/g) || []).length, 2);
   assert.equal((page.match(/getPdfLineItemColumns\(\)\.total && <th/g) || []).length, 2);
-  assert.equal((page.match(/getPdfLineItemColumns\(\)\.qty && <td/g) || []).length, 2);
+  assert.equal((page.match(/getPdfLineItemColumns\(\)\.qty && \(/g) || []).length, 2);
   assert.equal((page.match(/getPdfLineItemColumns\(\)\.total && <td/g) || []).length, 2);
   assert.ok(/getPdfLineItemColumns = \(\) => effectiveLineItemColumns\(getJobLineItemColumns\(\), 'pdf'\)/.test(page));
+  // qty / unit / unit-price cells go blank on lump-sum each lines (Price per unit + Custom); total stays
+  assert.equal((page.match(/omitLumpSumUnitBreakdown\(item, getJobLineItemColumns\(\)\.preset\)/g) || []).length, 6);
   // the contractor's editor inputs (Qty / SF/Unit Price labels) are not conditional
   assert.ok(!/getPdfLineItemColumns\(\)[^\n]*<label/.test(page));
 });

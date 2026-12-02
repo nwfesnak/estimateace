@@ -152,17 +152,74 @@ function cleanQty(qty: unknown): string {
   return String(Math.round(n * 1000) / 1000);
 }
 
+/** Units that mean "one each / a lump sum", not a measured area or length. */
+const EACH_TYPE_UNITS = new Set([
+  '',
+  'ea',
+  'e.a',
+  'each',
+  'eaches',
+  'pc',
+  'pcs',
+  'piece',
+  'pieces',
+  'unit',
+  'units',
+  'item',
+  'items',
+  'ls',
+  'lump',
+  'lumpsum',
+  'lump-sum',
+  'lump sum',
+  'job',
+  'jobs',
+]);
+
+function normalizeUnitKey(unit: unknown): string {
+  return String(unit ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .replace(/\.+$/, '');
+}
+
+/**
+ * Qty-1 lump-sum "each" line: quantity is 1 and the unit is empty or an each-type
+ * unit (ea, each, pc, item, job, lump, …). "1 SF" or "1 hr" is not a lump sum.
+ */
+export function isLumpSumEachLine(item: { qty?: unknown; unit?: unknown }): boolean {
+  const qty = Number(item.qty);
+  if (!Number.isFinite(qty) || Math.round(qty * 1000) / 1000 !== 1) return false;
+  return EACH_TYPE_UNITS.has(normalizeUnitKey(item.unit));
+}
+
+/**
+ * In Price per unit and Custom, qty-1 lump-sum lines should not show qty / unit /
+ * unit price (client page and email skip the detail line; the PDF keeps those
+ * columns but leaves the cells blank and still shows the line total). Standard
+ * is unchanged so existing PDFs keep printing 1 / ea / unit price.
+ */
+export function omitLumpSumUnitBreakdown(
+  item: { qty?: unknown; unit?: unknown },
+  preset: LineItemColumnPreset
+): boolean {
+  return (preset === 'price_per_unit' || preset === 'custom') && isLumpSumEachLine(item);
+}
+
 /**
  * Compact one-line detail shown under the description on narrow client surfaces
  * (client page, email): e.g. "120 SF × $4.50/SF", "120 SF", "$4.50/SF".
- * Returns '' when no detail column is on or there is nothing to show.
- * Price is skipped when it is missing/zero so a lump-sum line never reads "× $0.00".
+ * Returns '' when no detail column is on, there is nothing to show, or this is a
+ * qty-1 lump-sum each line (those show description + total only).
+ * Price is skipped when it is missing/zero so a measured line never reads "× $0.00".
  */
 export function lineItemDetailText(
   item: { qty?: unknown; unit?: unknown; price?: unknown },
   flags: LineItemColumnFlags,
   formatMoney: (n: number) => string
 ): string {
+  if (isLumpSumEachLine(item) && (flags.qty || flags.unit || flags.unitPrice)) return '';
   const unit = flags.unit ? String(item.unit ?? '').trim().slice(0, 40) : '';
   const qtyText = flags.qty ? cleanQty(item.qty) : '';
   const priceNum = Number(item.price);
