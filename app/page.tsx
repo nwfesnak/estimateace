@@ -2039,6 +2039,12 @@ export default function Home() {
   const [billingCardTrialDays, setBillingCardTrialDays] = useState<number | null>(null);
   // false when this email / phone already used a free trial: the paywall says so.
   const [billingTrialUnavailable, setBillingTrialUnavailable] = useState(false);
+  // Why (reason + which identity matched), so the paywall can explain a refused 6-month promo.
+  const [billingTrialBlock, setBillingTrialBlock] = useState<{
+    reason?: string;
+    matched?: Array<'email' | 'phone'>;
+    offer?: string;
+  } | null>(null);
   const [billingStripeOk, setBillingStripeOk] = useState(false);
   const [billingStripeDiag, setBillingStripeDiag] = useState<{
     hasSecretKey?: boolean;
@@ -9291,6 +9297,7 @@ export default function Home() {
           typeof data.cardTrialDays === 'number' && data.cardTrialDays > 0 ? data.cardTrialDays : null
         );
         setBillingTrialUnavailable(data.trialAvailable === false);
+        setBillingTrialBlock(data.trialAvailable === false && data.trialBlock ? data.trialBlock : null);
         setBillingStripeOk(!!data.stripeConfigured || !!data.stripe?.configured);
         setBillingStripeDiag(data.stripe || {});
         // Email-confirm 6-month promo signup: the server just started the trial.
@@ -13882,6 +13889,7 @@ export default function Home() {
           supportEmail={SUPPORT_EMAIL}
           cardTrialDays={billingCardTrialDays}
           trialUnavailable={billingTrialUnavailable}
+          trialBlock={billingTrialBlock}
           onCheckout={startSubscriptionCheckout}
           onPortal={openBillingPortal}
           onRefresh={refreshBillingStatus}

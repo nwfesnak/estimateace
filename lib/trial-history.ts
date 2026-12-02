@@ -16,6 +16,7 @@ import {
   trialIdentities,
   type TrialBlockReason,
   type TrialIdentity,
+  type TrialIdentityKind,
 } from '@/lib/signup-guard';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped service-role client
@@ -23,7 +24,13 @@ type Admin = any;
 
 export const TRIAL_HISTORY_TABLE = 'trial_identity_history';
 
-export type TrialEligibility = { eligible: boolean; reason?: TrialBlockReason; unavailable?: boolean };
+export type TrialEligibility = {
+  eligible: boolean;
+  reason?: TrialBlockReason;
+  /** For reason 'prior_trial': which identity already had a trial (email, phone, or both). */
+  matched?: TrialIdentityKind[];
+  unavailable?: boolean;
+};
 
 export function isMissingTableError(error: { code?: string; message?: string } | null | undefined): boolean {
   if (!error) return false;
@@ -60,8 +67,16 @@ export async function checkTrialEligibility(
       return { eligible: true, unavailable: true };
     }
     const rows = (data || []) as Array<{ identity_hash: string; first_user_id: string | null }>;
-    const prior = rows.some((r) => !r.first_user_id || r.first_user_id !== input.userId);
-    return prior ? { eligible: false, reason: 'prior_trial' } : { eligible: true };
+    const kindOf = new Map(ids.map((i) => [i.hash, i.kind]));
+    const matched = [
+      ...new Set(
+        rows
+          .filter((r) => !r.first_user_id || r.first_user_id !== input.userId)
+          .map((r) => kindOf.get(r.identity_hash))
+          .filter((k): k is TrialIdentityKind => Boolean(k))
+      ),
+    ].sort();
+    return matched.length ? { eligible: false, reason: 'prior_trial', matched } : { eligible: true };
   } catch (e) {
     console.warn('trial history check failed (allowing trial):', e instanceof Error ? e.message : e);
     return { eligible: true, unavailable: true };
