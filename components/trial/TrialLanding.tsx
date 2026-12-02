@@ -244,7 +244,7 @@ export function TrialShowcase() {
     },
     {
       mock: <RoomScanMockup />,
-      title: 'Measure a room in the iPhone app',
+      title: 'Measure a room on a Pro iPhone or iPad Pro',
       body: 'LiDAR fills in the measurements. Prefer to type them? That works too.',
     },
   ];

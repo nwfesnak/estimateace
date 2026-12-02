@@ -6,9 +6,8 @@
  *  - Never show how many free accounts are left. Only SPOTS_LEFT_LABEL.
  *  - Say "invoices", not "PDF".
  *  - No testimonials, ratings, user counts or logos.
- *  - Client payments are direct charges on the contractor's own Stripe Connect account.
- *    Apple Pay / Google Pay are NOT claimed for client payments (wallet settings for
- *    connected accounts were not changed). Say "card or bank".
+ *  - Client payments: say "card, Apple Pay, Google Pay or bank". Apple Pay and Google Pay
+ *    appear for clients only once those wallets are enabled for connected accounts in Stripe.
  */
 import { PROMO_COVERS_MEMBERSHIP_ONLY } from '@/lib/billing';
 
@@ -16,9 +15,6 @@ export type LandingOffer = 'standard' | '2mo' | '6mo';
 
 /** The only wording used for the 6-month promo's remaining supply. Never add a number. */
 export const SPOTS_LEFT_LABEL = 'Limited free accounts left';
-
-export const MONTHLY_PRICE = '$29.99/month';
-export const YEARLY_PRICE = '$249/year';
 
 export type HeroCopy = {
   badge: string | null;
@@ -92,7 +88,7 @@ export const FEATURES: Feature[] = [
     id: 'lidar-scan',
     title: 'LiDAR room scan',
     body: 'Scan a room to fill in floor and wall area, perimeter, ceiling height, and door and window counts. No LiDAR? Type in length, width and height instead.',
-    note: 'Scanning works in the EstimateAce iPhone app on LiDAR Pro iPhones (iOS 16+). The App Store listing is coming soon.',
+    note: 'Scanning works in the EstimateAce iPhone and iPad app on LiDAR Pro iPhones and iPad Pro (iOS 16+). The App Store listing is coming soon.',
   },
   {
     id: 'photos',
@@ -102,7 +98,7 @@ export const FEATURES: Feature[] = [
   {
     id: 'approve-pay',
     title: 'Clients approve and pay online',
-    body: 'Your customer opens a link, reviews the estimate, approves it and pays the deposit online by card or bank. Balances can be paid the same way on the invoice.',
+    body: 'Your customer opens a link, reviews the estimate, approves it and pays the deposit online by card, Apple Pay, Google Pay or bank. Balances can be paid the same way on the invoice.',
     note: 'Online payments run through your own Stripe account. Card processing fees apply.',
   },
   {
@@ -133,14 +129,14 @@ export function steps(offer: LandingOffer): Step[] {
     {
       n: 3,
       title: 'Send it, get approved, get paid',
-      body: 'Your customer approves online and pays the deposit by card or bank. Turn the estimate into an invoice when the work is done.',
+      body: 'Your customer approves online and pays the deposit by card, Apple Pay, Google Pay or bank. Turn the estimate into an invoice when the work is done.',
     },
   ];
 }
 
 export type FaqItem = { q: string; a: string };
 
-export function faqItems(offer: LandingOffer, trialLabel: string, trialDays: number): FaqItem[] {
+export function faqItems(offer: LandingOffer, trialLabel: string, _trialDays?: number): FaqItem[] {
   const cardFree = offer === '6mo';
   return [
     {
@@ -148,12 +144,6 @@ export function faqItems(offer: LandingOffer, trialLabel: string, trialDays: num
       a: cardFree
         ? 'No. The 6-month free trial starts without a credit card.'
         : `A card is added at secure checkout to start your ${trialLabel} trial, but you are not charged until the trial ends and you can cancel anytime before then.`,
-    },
-    {
-      q: cardFree ? 'What happens after the 6 months?' : 'What happens when the trial ends?',
-      a: cardFree
-        ? `Your ${trialDays}-day trial ends and you will be asked to subscribe to keep using EstimateAce: ${MONTHLY_PRICE} or ${YEARLY_PRICE}. You are never charged automatically, because we do not take a card for this offer. We do not delete your account just because your trial ended.`
-        : `Your plan starts at the price you pick, ${MONTHLY_PRICE} or ${YEARLY_PRICE}, unless you cancel before the trial ends.`,
     },
     {
       q: 'Can I cancel anytime?',
@@ -165,11 +155,11 @@ export function faqItems(offer: LandingOffer, trialLabel: string, trialDays: num
     },
     {
       q: 'What do I need to use it?',
-      a: 'A phone, tablet or computer with a web browser. You can also add EstimateAce to your home screen. LiDAR room scanning needs the iPhone app on a LiDAR Pro iPhone; everywhere else you can type in measurements.',
+      a: 'A phone, tablet or computer with a web browser. You can also add EstimateAce to your home screen. LiDAR room scanning needs the EstimateAce app on a LiDAR Pro iPhone or iPad Pro; everywhere else you can type in measurements.',
     },
     {
       q: 'How do my customers pay me?',
-      a: 'Clients can approve an estimate and pay the deposit or invoice online by card or bank once you connect your Stripe account. You can also list Venmo, PayPal, Zelle or check.',
+      a: 'Clients can approve an estimate and pay the deposit or invoice online by card, Apple Pay, Google Pay or bank once you connect your Stripe account. You can also list Venmo, PayPal, Zelle or check.',
     },
   ];
 }

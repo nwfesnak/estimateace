@@ -105,14 +105,15 @@ test('the remaining spot count is never shown or even read by the landing page',
   assert.doesNotMatch(page, /spots\.remaining|spots\?\.remaining|spots\.limit|spots\?\.limit/);
 });
 
-test('wording rules: "invoices" not "PDF"; no Apple Pay / Google Pay / wallet claim; card or bank', () => {
-  const all = `${allCopy()}\n${text(allMarkup())}\n${src('lib/trial-landing.ts')}`.replace(/\/\*[\s\S]*?\*\//g, '');
+test('wording rules: "invoices" not "PDF"; client payments mention card, Apple Pay, Google Pay or bank', () => {
   const copy = `${allCopy()}\n${text(allMarkup())}`;
   assert.doesNotMatch(copy, /\bpdfs?\b/i);
-  assert.doesNotMatch(copy, /apple pay|google pay|wallet|gpay/i);
-  assert.match(copy, /pays? the deposit online by card or bank/i);
+  assert.match(copy, /pays? the deposit online by card, Apple Pay, Google Pay or bank/i);
+  assert.match(copy, /Apple Pay/);
+  assert.match(copy, /Google Pay/);
   assert.match(copy, /\binvoices?\b/i);
-  assert.ok(all.length > 0);
+  // The short "card or bank" phrase must not appear without the wallets.
+  assert.doesNotMatch(copy, /by card or bank/i);
 });
 
 test('no testimonials, ratings, user counts or logos', () => {
@@ -130,12 +131,12 @@ test('honest feature list: exactly the six verified features, with the real limi
     ['estimates-invoices', 'ai-help', 'lidar-scan', 'photos', 'approve-pay', 'crew-calendar']
   );
   const by = Object.fromEntries(C.FEATURES.map((f) => [f.id, f]));
-  assert.match(by['lidar-scan'].note, /iPhone app/);
-  assert.match(by['lidar-scan'].note, /LiDAR Pro iPhones/);
+  assert.match(by['lidar-scan'].note, /EstimateAce iPhone and iPad app/);
+  assert.match(by['lidar-scan'].note, /LiDAR Pro iPhones and iPad Pro/);
   assert.match(by['lidar-scan'].note, /App Store listing is coming soon/);
   assert.match(by['lidar-scan'].body, /Type in length, width and height/);
   assert.match(by['crew-calendar'].note, /Extra crew seats are billed separately/);
-  assert.match(by['approve-pay'].body, /card or bank/);
+  assert.match(by['approve-pay'].body, /card, Apple Pay, Google Pay or bank/);
   assert.match(by['approve-pay'].note, /your own Stripe account/);
   assert.match(by.photos.body, /taps a photo to open it full screen/);
   assert.match(by['ai-help'].note, /labeled as AI concepts/);
@@ -143,19 +144,23 @@ test('honest feature list: exactly the six verified features, with the real limi
   for (const f of C.FEATURES) assert.match(markup, new RegExp(`data-feature="${f.id}"`));
 });
 
-test('FAQ: no card for 6mo, what happens after 6 months, cancel anytime, membership-only promo', () => {
+test('FAQ: no card for 6mo, cancel anytime, membership-only promo; no after-trial promises', () => {
   const faq = C.faqItems('6mo', '6-month', 180);
   const q = (re) => faq.find((i) => re.test(i.q));
   assert.match(q(/credit card/).a, /^No\. The 6-month free trial starts without a credit card/);
-  const after = q(/after the 6 months/).a;
-  assert.match(after, /180-day trial ends/);
-  assert.match(after, /\$29\.99\/month or \$249\/year/);
-  assert.match(after, /never charged automatically/);
+  assert.equal(faq.find((i) => /after the 6 months|when the trial ends/i.test(i.q)), undefined);
+  const landing = `${allCopy()}\n${text(allMarkup())}`;
+  assert.doesNotMatch(landing, /never charged automatically/i);
+  assert.doesNotMatch(landing, /do not delete your account|don't delete your account|does not delete your account/i);
+  assert.doesNotMatch(landing, /just because your trial ended/i);
   assert.match(q(/cancel anytime/i).a, /Profile > Billing > Manage billing/);
   assert.match(q(/free trial include/).a, /membership only\. AI Receptionist and additional crew seats are billed separately/);
+  assert.match(q(/customers pay me/).a, /card, Apple Pay, Google Pay or bank/);
+  assert.match(q(/need to use it/).a, /LiDAR Pro iPhone or iPad Pro/);
   // Card-required offers are honest that a card is collected.
   const std = C.faqItems('standard', '14-day', 14);
   assert.match(std[0].a, /card is added at secure checkout/i);
+  assert.equal(std.find((i) => /when the trial ends/i.test(i.q)), undefined);
 });
 
 test('every call to action targets the sign-up section, which exists in the page', () => {
@@ -178,7 +183,7 @@ test('every call to action targets the sign-up section, which exists in the page
 test('accessibility basics: one h1, labelled sections, native <details> FAQ, reduced-motion safe', () => {
   const markup = allMarkup();
   assert.equal((markup.match(/<h1\b/g) || []).length, 1);
-  assert.equal((markup.match(/<details\b/g) || []).length, 6);
+  assert.equal((markup.match(/<details\b/g) || []).length, 5);
   assert.match(markup, /aria-labelledby="trial-faq-title"/);
   assert.match(markup, /motion-safe:animate-pulse/);
   assert.match(src('components/trial/TrialLanding.tsx'), /prefers-reduced-motion/);

@@ -119,8 +119,10 @@ export function ClientApproveMockup() {
           <div className="mt-2 rounded-xl bg-emerald-600 py-2.5 text-center text-sm font-semibold text-white">
             Pay $287.50
           </div>
-          <div className="mt-2 flex items-center justify-center gap-3 text-[11px] text-slate-500">
+          <div className="mt-2 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[11px] text-slate-500">
             <span className="inline-flex items-center gap-1"><CreditCard className="h-3.5 w-3.5" /> Card</span>
+            <span>Apple Pay</span>
+            <span>Google Pay</span>
             <span className="inline-flex items-center gap-1"><Landmark className="h-3.5 w-3.5" /> Bank</span>
           </div>
           <p className="mt-2 text-center text-[10px] text-slate-400">Sample data</p>
