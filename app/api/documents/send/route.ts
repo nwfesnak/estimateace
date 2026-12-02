@@ -6,6 +6,8 @@ import { getUserFromRequest } from '@/lib/supabase/auth-user';
 import { getSupabaseAdmin } from '@/lib/supabase/admin';
 import { sendEmailNotification, sendSmsNotification } from '@/lib/notifications';
 import { guardUserSends } from '@/lib/send-guard';
+import { friendlySmsFailure } from '@/lib/sms-send-error';
+import { loadStoredSendSettings } from '@/lib/email-deposit-source';
 import { createClientActionToken } from '@/lib/client-action-token';
 import { getAppUrl } from '@/lib/stripe-server';
 import { isClientSelectedOption, isOptionalLine } from '@/lib/optional-line-items';
@@ -120,17 +122,44 @@ export async function POST(request: NextRequest) {
       breakdownSettings: body.breakdownSettings || {},
     });
     const showDiscount = presentation.showDiscountLine;
-    const depositPercent = Math.max(0, Number(body.depositPercent) || 0);
-    const showDepositOnApproval = body.showDepositOnApproval !== false;
-    const depositMinimumAmount = Math.max(0, Number(body.depositMinimumAmount) || 0);
+    if (emails.length === 0 && phones.length === 0) {
+      return NextResponse.json(
+        { error: 'Select at least one email or phone number.' },
+        { status: 400 }
+      );
+    }
+
+    // Workspace owner (crew → owner) for client action links
+    const admin = getSupabaseAdmin();
+    // Seat-aware: inactive crew never act in the owner's workspace.
+    const ws = await requireWorkspaceOwner(user.id, admin, { requireFinancials: true });
+    if (ws.denied) return ws.denied;
+    if (
+      ws.isCrew &&
+      !crewCanWriteDocumentRow(ws.tabAccess, { id: invoiceNumber, documentType }, { isNew: false })
+    ) {
+      return crewPermissionDeniedResponse();
+    }
+    const ownerUserId = ws.ownerUserId;
+
+    // Deposit %, minimum and card-fee settings: use the SAVED estimate (the same source the client
+    // approve page reads) so the email can never show a different deposit than the link. Only a
+    // draft that is not saved yet falls back to the values sent by the editor.
+    const stored = await loadStoredSendSettings(admin, ownerUserId, invoiceNumber);
+    const depositPercent = stored
+      ? stored.depositPercent
+      : Math.max(0, Number(body.depositPercent) || 0);
+    const showDepositOnApproval = stored
+      ? stored.showDepositOnApproval
+      : body.showDepositOnApproval !== false;
+    const depositMinimumAmount = stored
+      ? stored.depositMinimumAmount
+      : Math.max(0, Number(body.depositMinimumAmount) || 0);
     // Fee language only when contractor charges CC fees; Zelle / mail never do
-    const chargeCCFee = body.chargeCCFee === true;
+    const chargeCCFee = stored ? stored.chargeCCFee : body.chargeCCFee === true;
+    const feePctSource = stored ? stored.ccFeePercentage : Number(body.ccFeePercentage);
     const ccFeePercentage =
-      chargeCCFee && Number(body.ccFeePercentage) > 0
-        ? Number(body.ccFeePercentage)
-        : chargeCCFee
-          ? 2.9
-          : 0;
+      chargeCCFee && feePctSource > 0 ? feePctSource : chargeCCFee ? 2.9 : 0;
     const { resolveAmountDue, computeProcessingFee } = await import('@/lib/stripe-fees');
     const due = resolveAmountDue({
       documentType,
@@ -151,25 +180,6 @@ export async function POST(request: NextRequest) {
       fixedFee: chargeCCFee ? undefined : 0,
     });
 
-    if (emails.length === 0 && phones.length === 0) {
-      return NextResponse.json(
-        { error: 'Select at least one email or phone number.' },
-        { status: 400 }
-      );
-    }
-
-    // Workspace owner (crew → owner) for client action links
-    const admin = getSupabaseAdmin();
-    // Seat-aware: inactive crew never act in the owner's workspace.
-    const ws = await requireWorkspaceOwner(user.id, admin, { requireFinancials: true });
-    if (ws.denied) return ws.denied;
-    if (
-      ws.isCrew &&
-      !crewCanWriteDocumentRow(ws.tabAccess, { id: invoiceNumber, documentType }, { isNew: false })
-    ) {
-      return crewPermissionDeniedResponse();
-    }
-    const ownerUserId = ws.ownerUserId;
 
     // Abuse guard: confirmed email, sane recipient count, per-account daily quotas.
     if (emails.length > 10 || phones.length > 5) {
@@ -564,10 +574,30 @@ export async function POST(request: NextRequest) {
     }
 
     const smsBody = `${company}: ${docLabel} ${invoiceNumber} for ${jobName}. ${totalDueLabel} ${money(totalDueAmount)}. ${smsLinkLabel}: ${actionUrl}${companyPhone ? ` Call ${companyPhone}.` : ''}`;
-    for (const phone of phones) {
-      const result = await sendSmsNotification(phone, smsBody);
-      if (result.ok) smsSent.push(phone);
-      else errors.push(`${phone}: ${result.error}`);
+    // Twilio answers 201 "queued" for texts that the carrier or Twilio then fails a moment later
+    // (recipient replied STOP -> 21610, unregistered sender -> 30034, ...). Without waiting for the
+    // delivery status those were reported as "SMS sent" and nothing arrived. Wait briefly, in
+    // parallel so several numbers do not add up, and report what really happened per number.
+    const smsFailures: { phone: string; error: string; optedOut?: boolean; code?: number }[] = [];
+    const smsResults = await Promise.all(
+      phones.map(async (phone) => ({
+        phone,
+        result: await sendSmsNotification(phone, smsBody, { waitForStatus: true }),
+      }))
+    );
+    for (const { phone, result } of smsResults) {
+      if (result.ok) {
+        smsSent.push(phone);
+        continue;
+      }
+      const error = friendlySmsFailure(result);
+      errors.push(`Text to ${phone} not sent: ${error}`);
+      smsFailures.push({
+        phone,
+        error,
+        ...(result.optedOut ? { optedOut: true } : {}),
+        ...(result.errorCode ? { code: result.errorCode } : {}),
+      });
     }
 
     const anyOk = emailsSent.length > 0 || smsSent.length > 0;
@@ -580,6 +610,7 @@ export async function POST(request: NextRequest) {
           errors,
           emailsSent,
           smsSent,
+          smsFailures,
         },
         { status: 502 }
       );
@@ -589,6 +620,7 @@ export async function POST(request: NextRequest) {
       ok: true,
       emailsSent,
       smsSent,
+      smsFailures,
       errors,
       partial: errors.length > 0,
       actionUrl,

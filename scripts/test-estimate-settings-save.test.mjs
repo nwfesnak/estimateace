@@ -110,9 +110,10 @@ test('unknown previous global value is compared against the estimate itself', ()
 });
 
 test('page wiring: Save Estimate applies + saves pending settings; Settings save records them; reload clears them', () => {
-  const save = page.slice(page.indexOf('const saveNamedEstimate = async'), page.indexOf('const printDocument'));
+  const save = page.slice(page.indexOf('const applyPendingJobSettings = '), page.indexOf('const printDocument'));
   assert.match(save, /pendingJobSettingsRef\.current/);
   assert.match(save, /applyJobSettingsChanges\(jobSettingsRef\.current/);
+  assert.match(save, /const settingsWithChanges = applyPendingJobSettings\(\)/);
   assert.match(save, /saveToDB\(\s*settingsWithChanges \? \{ quiet: false, jobSettings: settingsWithChanges \}/);
   const prof = page.slice(page.indexOf('const saveProfileSettings = async'), page.indexOf('const saveEstimateBreakdownSettings'));
   assert.match(prof, /diffGlobalSettingsForJob\(\s*getProfileSettingsCache\(\)/);
