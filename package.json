@@ -66,7 +66,8 @@
     "test:ai-packs": "node --test scripts/test-ai-packs.test.mjs",
     "test:signup-guard": "node --test scripts/test-signup-guard.test.mjs",
     "test:estimate-settings-save": "node --test scripts/test-estimate-settings-save.test.mjs",
-    "test:line-item-columns": "node --test scripts/test-line-item-columns.test.mjs"
+    "test:line-item-columns": "node --test scripts/test-line-item-columns.test.mjs",
+    "test:trial-landing": "node --test scripts/test-trial-landing.test.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.2",
