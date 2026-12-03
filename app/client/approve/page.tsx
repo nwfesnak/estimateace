@@ -184,6 +184,7 @@ function ApprovePayInner() {
   const searchParams = useSearchParams();
   const token = useMemo(() => String(searchParams.get('token') || '').trim(), [searchParams]);
   const paidFlag = searchParams.get('paid');
+  const paidSessionId = useMemo(() => String(searchParams.get('session_id') || '').trim(), [searchParams]);
 
   const [doc, setDoc] = useState<DocPayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -207,7 +208,19 @@ function ApprovePayInner() {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch(`/api/client/document?token=${encodeURIComponent(token)}`);
+        if (paidFlag === '1' && paidSessionId.startsWith('cs_')) {
+          // Record the payment now (same writer as the Stripe webhook; counted once) so the
+          // contractor's amount due updates and they are emailed right away.
+          await fetch('/api/client/checkout/confirm', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token, sessionId: paidSessionId }),
+          }).catch(() => null);
+          if (cancelled) return;
+        }
+        const res = await fetch(`/api/client/document?token=${encodeURIComponent(token)}`, {
+          cache: 'no-store',
+        });
         const json = await res.json().catch(() => ({}));
         if (cancelled) return;
         if (!res.ok) {
@@ -230,7 +243,7 @@ function ApprovePayInner() {
     return () => {
       cancelled = true;
     };
-  }, [token, paidFlag]);
+  }, [token, paidFlag, paidSessionId]);
 
   /** Signed media URLs are short-lived: fetch fresh ones (media only) when an image fails. */
   const refreshMedia = useCallback(async () => {

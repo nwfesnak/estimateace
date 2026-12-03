@@ -3792,6 +3792,12 @@ export default function Home() {
       setItems(m.items as any);
       jobRenderingsRef.current = m.jobRenderings as unknown as JobRendering[];
       setJobRenderings(m.jobRenderings as unknown as JobRendering[]);
+      if (m.payment) {
+        // A client payment was recorded on the server while this tab was editing: keep it.
+        setAmountPaid(m.payment.amountPaid);
+        setPaymentStatus(m.payment.paymentStatus === 'paid' ? 'paid' : 'pending');
+        setPaymentMethod(m.payment.paymentMethod);
+      }
       if (after > before) showMessage('📷 Added photos saved from your other device.');
       if (syncOnly) {
         // Next save writes this tab's edits plus the merged media on top of the newer row.

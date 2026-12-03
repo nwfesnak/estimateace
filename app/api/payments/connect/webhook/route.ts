@@ -53,6 +53,8 @@ export async function POST(request: NextRequest) {
   }
 
   const connectedAccount = event.account || null;
+  // One line per delivery so Vercel runtime logs show what Stripe sent (no payload / PII).
+  console.info('connect webhook event', { id: event.id, type: event.type, account: connectedAccount });
   const reqOpts: Stripe.RequestOptions | undefined = connectedAccount
     ? { stripeAccount: connectedAccount }
     : undefined;
@@ -83,14 +85,26 @@ export async function POST(request: NextRequest) {
         if (session.metadata?.purpose === 'job_payment') {
           // ACH: completed fires with payment_status "unpaid"; the async_payment_succeeded
           // event marks it paid later.
-          if (session.payment_status !== 'paid') break;
+          if (session.payment_status !== 'paid') {
+            console.info('connect webhook: job payment not paid yet', {
+              eventId: event.id,
+              type: event.type,
+              payment_status: session.payment_status,
+            });
+            break;
+          }
           if (!(await eventIsFromOwnersAccount(event, session.metadata?.supabase_user_id, 'job_payment'))) {
             break;
           }
           const r = await markDocumentPaidFromJobCheckout(session, {
             stripeAccount: connectedAccount,
+            source: 'webhook',
           });
-          if (!r.ok) console.error('connect webhook job payment:', r.error);
+          if (!r.ok) {
+            console.error('connect webhook job payment:', r.error);
+            // Temporary failure (DB read/write, concurrent edit): 500 so Stripe retries.
+            if (r.retry) throw new Error(`job payment not recorded: ${r.error}`);
+          }
           break;
         }
         if (

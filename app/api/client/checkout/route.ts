@@ -151,7 +151,9 @@ export async function POST(request: NextRequest) {
       clientEmail: payerEmail || undefined,
       requestUrl: request.url,
       paymentKind: due.payKind,
-      successUrl: `${returnBase}&paid=1`,
+      // Stripe fills in {CHECKOUT_SESSION_ID}; the return page uses it to record the payment
+      // right away (/api/client/checkout/confirm) instead of waiting only on the webhook.
+      successUrl: `${returnBase}&paid=1&session_id={CHECKOUT_SESSION_ID}`,
       cancelUrl: `${returnBase}&paid=0`,
       passProcessingFee: wantBank ? false : chargeFees,
       feePercentRate: wantBank ? 0 : feePercentRate,

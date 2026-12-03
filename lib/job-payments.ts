@@ -628,6 +628,97 @@ export async function createJobCheckoutSession(
 
 const RECORDED_FLAG = 'estimateace_recorded';
 
+/** profile key holding the Checkout Sessions already applied to this document. */
+export const JOB_PAYMENTS_PROFILE_KEY = '_stripePayments';
+
+export type RecordedJobPayment = {
+  /** Checkout Session id (cs_...) */
+  id: string;
+  paymentIntent?: string | null;
+  kind: string;
+  amount: number;
+  at: string;
+};
+
+export function recordedJobPayments(profile: unknown): RecordedJobPayment[] {
+  const p = profile && typeof profile === 'object' ? (profile as Record<string, unknown>) : {};
+  const list = p[JOB_PAYMENTS_PROFILE_KEY];
+  if (!Array.isArray(list)) return [];
+  return list.filter(
+    (x): x is RecordedJobPayment => !!x && typeof x === 'object' && typeof (x as RecordedJobPayment).id === 'string'
+  );
+}
+
+export type JobPaymentPlan =
+  | { duplicate: true }
+  | {
+      duplicate: false;
+      patch: {
+        paymentStatus: 'paid' | 'pending';
+        amountPaid: number;
+        paymentMethod: string;
+        profile: Record<string, unknown>;
+        updated_at: string;
+      };
+      amount: number;
+      paidTotal: number;
+      grandTotal: number;
+      balanceDue: number;
+      fullyPaid: boolean;
+      kind: string;
+    };
+
+/**
+ * Pure: what a successful job Checkout does to the document row.
+ * Only the payment columns and the profile's payment list change; every other column is left
+ * alone (the old whole-row upsert could write stale values back, or create a stub row).
+ * A session already in the list is a duplicate (webhook retry, or the return page and the
+ * webhook both reporting the same payment).
+ */
+export function planJobPaymentRecord(
+  row: Record<string, unknown>,
+  payment: { sessionId: string; paymentIntentId?: string | null; kind: string; amount: number | null },
+  grandTotal: number,
+  now: Date = new Date()
+): JobPaymentPlan {
+  const profile = (row?.profile && typeof row.profile === 'object' ? row.profile : {}) as Record<string, unknown>;
+  const already = recordedJobPayments(profile);
+  const pi = payment.paymentIntentId || null;
+  if (already.some((p) => p.id === payment.sessionId || (pi && p.paymentIntent === pi))) {
+    return { duplicate: true };
+  }
+  const previousPaid = Number(row?.amountPaid ?? row?.amountpaid ?? 0) || 0;
+  const amount = payment.amount != null && Number.isFinite(payment.amount) ? Math.max(0, payment.amount) : 0;
+  const paidTotal = Math.round((previousPaid + amount) * 100) / 100;
+  const kind = String(payment.kind || 'payment').toLowerCase();
+  // Deposit / partial payments must NOT mark the document fully paid (that archives
+  // estimates out of the active list while balance is still owed).
+  const fullyPaid = grandTotal > 0.009 ? paidTotal >= grandTotal - 0.009 : kind !== 'deposit';
+  const at = now.toISOString();
+  return {
+    duplicate: false,
+    patch: {
+      paymentStatus: fullyPaid ? 'paid' : 'pending',
+      amountPaid: paidTotal,
+      paymentMethod: 'Stripe',
+      profile: {
+        ...profile,
+        [JOB_PAYMENTS_PROFILE_KEY]: [
+          ...already,
+          { id: payment.sessionId, paymentIntent: pi, kind, amount, at },
+        ].slice(-50),
+      },
+      updated_at: at,
+    },
+    amount,
+    paidTotal,
+    grandTotal,
+    balanceDue: Math.max(0, Math.round((grandTotal - paidTotal) * 100) / 100),
+    fullyPaid,
+    kind,
+  };
+}
+
 /**
  * Has this Checkout's payment already been applied to the document?
  * The flag lives on the PaymentIntent metadata (on the connected account for direct charges),
@@ -649,15 +740,100 @@ async function getJobPaymentIntent(
   }
 }
 
-/** Mark estimate/invoice paid after successful job Checkout (service role). Idempotent. */
-export async function markDocumentPaidFromJobCheckout(
-  session: Stripe.Checkout.Session,
-  options?: { stripeAccount?: string | null }
-): Promise<{
+function money2(n: number): string {
+  return `$${(Number(n) || 0).toFixed(2)}`;
+}
+
+/** Email the contractor (account owner) that a client paid through Stripe. Never throws. */
+export async function notifyContractorJobPayment(input: {
+  ownerUserId: string;
+  sessionId: string;
+  documentId: string;
+  invoiceNumber: string;
+  documentType: string;
+  jobName: string;
+  kind: string;
+  amount: number;
+  paidTotal: number;
+  balanceDue: number;
+  fullyPaid: boolean;
+}): Promise<{ ok: boolean; error?: string; to?: string }> {
+  try {
+    const admin = getSupabaseAdmin();
+    if (!admin) return { ok: false, error: 'No admin client' };
+    const { data: settingsRow } = await admin
+      .from('estimates')
+      .select('profile')
+      .eq('id', `SETTINGS-${input.ownerUserId}`)
+      .maybeSingle();
+    const sp = ((settingsRow as { profile?: Record<string, unknown> } | null)?.profile || {}) as Record<
+      string,
+      unknown
+    >;
+    let to = String(sp.email || '').trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
+      const { data: authUser } = await admin.auth.admin.getUserById(input.ownerUserId);
+      to = String(authUser?.user?.email || '').trim();
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
+      console.warn('job pay notify: no contractor email on file', { owner: input.ownerUserId });
+      return { ok: false, error: 'No contractor email' };
+    }
+    const docLabel = input.documentType === 'invoice' ? 'Invoice' : 'Estimate';
+    const what =
+      input.kind === 'deposit' ? 'Deposit' : input.kind === 'balance' ? 'Balance payment' : 'Payment';
+    const job = input.jobName.trim();
+    const subject = `${what} received: ${money2(input.amount)} — ${docLabel} ${input.invoiceNumber}${
+      job ? ` (${job})` : ''
+    }`.slice(0, 200);
+    const text = [
+      `Your client paid ${money2(input.amount)} by card / bank through Stripe.`,
+      ``,
+      `${docLabel}: ${input.invoiceNumber}`,
+      job ? `Job: ${job}` : '',
+      `Payment: ${what}`,
+      `Paid so far: ${money2(input.paidTotal)}`,
+      input.fullyPaid ? `Balance due: $0.00 (paid in full)` : `Balance due: ${money2(input.balanceDue)}`,
+      ``,
+      `The money goes to your Stripe account. Open EstimateAce to see the updated amount due.`,
+    ]
+      .filter((l, i, a) => l !== '' || (i > 0 && a[i - 1] !== ''))
+      .join('\n');
+    const { sendEmailNotification } = await import('@/lib/notifications');
+    const sent = await sendEmailNotification(to, subject, text, {
+      from: (process.env.NOTIFICATION_FROM_EMAIL || '').trim() || 'EstimateAce <notifications@estimateace.com>',
+      // Webhook + return page can both record the same payment: one email per session.
+      idempotencyKey: `job-paid:${input.sessionId}`.slice(0, 200),
+    });
+    if (!sent.ok) console.warn('job pay notify email:', sent.error);
+    return { ok: sent.ok, error: sent.error, to };
+  } catch (e: unknown) {
+    console.warn('job pay notify:', (e as Error)?.message || e);
+    return { ok: false, error: (e as Error)?.message || 'notify failed' };
+  }
+}
+
+export type MarkJobPaidResult = {
   ok: boolean;
   error?: string;
   duplicate?: boolean;
-}> {
+  amountPaid?: number;
+  balanceDue?: number;
+  paymentStatus?: 'paid' | 'pending';
+  /** Temporary failure: the webhook should answer 500 so Stripe retries. */
+  retry?: boolean;
+};
+
+/**
+ * Mark estimate/invoice paid after a successful job Checkout (service role). Idempotent.
+ * Called by the Connect webhook and by the client's return page (/api/client/checkout/confirm),
+ * so the amount due updates even when the webhook is late or not delivered. Emails the
+ * contractor the first time a payment is recorded.
+ */
+export async function markDocumentPaidFromJobCheckout(
+  session: Stripe.Checkout.Session,
+  options?: { stripeAccount?: string | null; source?: 'webhook' | 'return' }
+): Promise<MarkJobPaidResult> {
   const reqOpts: Stripe.RequestOptions | undefined = options?.stripeAccount
     ? { stripeAccount: options.stripeAccount }
     : undefined;
@@ -669,7 +845,7 @@ export async function markDocumentPaidFromJobCheckout(
   }
 
   const admin = getSupabaseAdmin();
-  if (!admin) return { ok: false, error: 'No admin client' };
+  if (!admin) return { ok: false, error: 'No admin client', retry: true };
 
   const paymentIntent = await getJobPaymentIntent(session, reqOpts);
   if (paymentIntent?.metadata?.[RECORDED_FLAG] === '1') {
@@ -691,100 +867,99 @@ export async function markDocumentPaidFromJobCheckout(
       : amountTotal != null
         ? amountTotal
         : null;
-
-  const { data: row, error: fetchErr } = await admin
-    .from('estimates')
-    .select('*')
-    .eq('id', invoiceId)
-    .eq('user_id', ownerId)
-    .maybeSingle();
-
-  if (fetchErr) {
-    console.error('job pay fetch:', fetchErr);
-  }
-
-  const previousPaid = Number((row as any)?.amountPaid ?? (row as any)?.amountpaid ?? 0) || 0;
-  const paidAmount =
-    jobPaidAmount != null ? previousPaid + jobPaidAmount : previousPaid;
-
-  // Deposit / partial payments must NOT mark the document fully paid (that archives
-  // estimates out of the active list while balance is still owed).
-  // Use same grand total as approve page / checkout (discount; no labor double-count).
-  const { computeDocumentGrandTotal } = await import('@/lib/document-totals');
-  const grandTotal = computeDocumentGrandTotal(row);
   const paymentKind = String(session.metadata?.payment_kind || '').toLowerCase();
-  const fullyPaid = grandTotal > 0.009 ? paidAmount >= grandTotal - 0.009 : paymentKind !== 'deposit';
-  const nextStatus = fullyPaid ? 'paid' : 'pending';
+  const { computeDocumentGrandTotal } = await import('@/lib/document-totals');
 
-  const camel = {
-    id: invoiceId,
-    user_id: ownerId,
-    jobName: (row as any)?.jobName ?? (row as any)?.jobname ?? '',
-    address: (row as any)?.address ?? '',
-    city: (row as any)?.city ?? '',
-    state: (row as any)?.state ?? '',
-    zipCode: (row as any)?.zipCode ?? (row as any)?.zipcode ?? '',
-    phones: (row as any)?.phones ?? [],
-    emails: (row as any)?.emails ?? [],
-    date: (row as any)?.date ?? '',
-    invoiceNumber: (row as any)?.invoiceNumber ?? (row as any)?.invoicenumber ?? invoiceId,
-    items: (row as any)?.items ?? [],
-    terms: (row as any)?.terms ?? '',
-    profile: (row as any)?.profile ?? {},
-    documentType: (row as any)?.documentType ?? (row as any)?.documenttype ?? 'invoice',
-    dueDate: (row as any)?.dueDate ?? (row as any)?.duedate ?? '',
-    paymentStatus: nextStatus,
-    amountPaid: paidAmount || Number((row as any)?.amountPaid ?? (row as any)?.amountpaid) || 0,
-    paymentMethod: 'Stripe',
-    photoUrls: (row as any)?.photoUrls ?? (row as any)?.photourls ?? [],
-    videoUrls: (row as any)?.videoUrls ?? (row as any)?.videourls ?? [],
-    receiptUrls: (row as any)?.receiptUrls ?? (row as any)?.receipturls ?? [],
-    receiptDetails: (row as any)?.receiptDetails ?? (row as any)?.receiptdetails ?? [],
-    laborHours: (row as any)?.laborHours ?? (row as any)?.laborhours ?? 0,
-    laborRate: (row as any)?.laborRate ?? (row as any)?.laborrate ?? 0,
-    laborFixedAmount: (row as any)?.laborFixedAmount ?? (row as any)?.laborfixedamount ?? 0,
-    useHourlyLabor: (row as any)?.useHourlyLabor ?? (row as any)?.usehourlylabor ?? true,
-    laborAmount: (row as any)?.laborAmount ?? (row as any)?.laboramount ?? 0,
-    taxRate: (row as any)?.taxRate ?? (row as any)?.taxrate ?? 0,
-    taxAmount: (row as any)?.taxAmount ?? (row as any)?.taxamount ?? 0,
-    isTaxExempt: (row as any)?.isTaxExempt ?? (row as any)?.istaxexempt ?? false,
-    taxLabor: (row as any)?.taxLabor ?? (row as any)?.taxlabor ?? true,
-    updated_at: new Date().toISOString(),
-  };
+  // Write only the payment fields, and only if the row has not changed since it was read
+  // (compare-and-set on updated_at). A concurrent save / second report re-reads and retries.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const { data: row, error: fetchErr } = await admin
+      .from('estimates')
+      .select('*')
+      .eq('id', invoiceId)
+      .eq('user_id', ownerId)
+      .maybeSingle();
+    if (fetchErr) {
+      console.error('job pay fetch:', fetchErr);
+      return { ok: false, error: fetchErr.message, retry: true };
+    }
+    if (!row) {
+      console.error('job pay: document not found', { invoiceId, owner: ownerId, session: session.id });
+      return { ok: false, error: 'Document not found' };
+    }
+    const r = row as Record<string, unknown>;
+    // Same grand total as approve page / checkout (discount; no labor double-count).
+    const grandTotal = computeDocumentGrandTotal(r);
+    const plan = planJobPaymentRecord(
+      r,
+      { sessionId: session.id, paymentIntentId: paymentIntent?.id || null, kind: paymentKind, amount: jobPaidAmount },
+      grandTotal
+    );
+    if (plan.duplicate) {
+      return {
+        ok: true,
+        duplicate: true,
+        amountPaid: Number(r.amountPaid ?? r.amountpaid ?? 0) || 0,
+      };
+    }
 
-  let { error } = await admin.from('estimates').upsert(camel, { onConflict: 'id' });
-  if (error) {
-    const lower: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(camel)) {
-      if (k === 'id' || k === 'user_id' || k === 'updated_at' || k === 'profile' || k === 'items' || k === 'terms' || k === 'phones' || k === 'emails' || k === 'address' || k === 'city' || k === 'state' || k === 'date') {
-        lower[k] = v;
-      } else {
-        lower[k.toLowerCase()] = v;
+    let q = admin.from('estimates').update(plan.patch).eq('id', invoiceId).eq('user_id', ownerId);
+    const prevUpdated = r.updated_at;
+    if (prevUpdated) q = q.eq('updated_at', prevUpdated as string);
+    const { data: written, error } = await q.select('id');
+    if (error) {
+      console.error('job pay mark paid:', error);
+      return { ok: false, error: error.message, retry: true };
+    }
+    if (!Array.isArray(written) || written.length === 0) {
+      // Row changed between read and write — read again.
+      continue;
+    }
+
+    if (paymentIntent) {
+      try {
+        const stripe = getStripe();
+        await stripe?.paymentIntents.update(
+          paymentIntent.id,
+          { metadata: { [RECORDED_FLAG]: '1' } },
+          reqOpts
+        );
+      } catch (e: unknown) {
+        console.warn('job pay: could not flag PaymentIntent as recorded', (e as Error)?.message);
       }
     }
-    const r2 = await admin.from('estimates').upsert(lower, { onConflict: 'id' });
-    error = r2.error;
-  }
 
-  if (error) {
-    console.error('job pay mark paid:', error);
-    return { ok: false, error: error.message };
-  }
+    console.info('job pay recorded', {
+      invoiceId,
+      session: session.id,
+      source: options?.source || 'webhook',
+      kind: plan.kind,
+      amount: plan.amount,
+      paidTotal: plan.paidTotal,
+    });
 
-  if (paymentIntent) {
-    try {
-      const stripe = getStripe();
-      await stripe?.paymentIntents.update(
-        paymentIntent.id,
-        { metadata: { [RECORDED_FLAG]: '1' } },
-        reqOpts
-      );
-    } catch (e: unknown) {
-      console.warn('job pay: could not flag PaymentIntent as recorded', (e as Error)?.message);
-    }
-  }
+    await notifyContractorJobPayment({
+      ownerUserId: ownerId,
+      sessionId: session.id,
+      documentId: invoiceId,
+      invoiceNumber: String(r.invoiceNumber ?? r.invoicenumber ?? invoiceId),
+      documentType: String(r.documentType ?? r.documenttype ?? session.metadata?.document_type ?? 'estimate'),
+      jobName: String(r.jobName ?? r.jobname ?? session.metadata?.job_name ?? ''),
+      kind: plan.kind,
+      amount: plan.amount,
+      paidTotal: plan.paidTotal,
+      balanceDue: plan.balanceDue,
+      fullyPaid: plan.fullyPaid,
+    });
 
-  return { ok: true };
+    return {
+      ok: true,
+      amountPaid: plan.paidTotal,
+      balanceDue: plan.balanceDue,
+      paymentStatus: plan.patch.paymentStatus,
+    };
+  }
+  return { ok: false, error: 'Document kept changing; payment not recorded yet (will retry)', retry: true };
 }
 
 /**

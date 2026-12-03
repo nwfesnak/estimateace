@@ -204,6 +204,17 @@ export type MergedMedia = {
   receiptDetails: Record<string, unknown>[];
   items: Record<string, unknown>[];
   jobRenderings: Record<string, unknown>[];
+  /**
+   * Set when a payment was recorded on the server (Stripe webhook / client return page) while
+   * this tab was editing and did not touch the payment fields itself: keep the server's
+   * payment instead of writing this tab's stale amount paid back over it.
+   */
+  payment?: {
+    amountPaid: number;
+    paymentStatus: string;
+    paymentMethod: string;
+    stripePayments: unknown[];
+  };
 };
 
 function renderingsOf(row: DocRow | null | undefined): unknown {
@@ -216,9 +227,34 @@ const receiptKey = (d: Record<string, unknown>) =>
 const renderingKey = (r: Record<string, unknown>) =>
   String(r.id || r.resultPath || r.sourcePath || stableStringify(r));
 
+const PAYMENT_KEYS = ['amountPaid', 'paymentStatus', 'paymentMethod'] as const;
+
+function stripePaymentsOf(row: DocRow | null | undefined): unknown[] {
+  const p = readDocField(row, 'profile') as Record<string, unknown> | null | undefined;
+  const list = p && typeof p === 'object' ? p._stripePayments : undefined;
+  return Array.isArray(list) ? list : [];
+}
+
+/** Server-recorded payment wins when this tab left the payment fields as it loaded them. */
+export function mergeServerPayment(
+  base: DocRow,
+  local: DocRow,
+  remote: DocRow
+): MergedMedia['payment'] | undefined {
+  const localUntouched = PAYMENT_KEYS.every((k) => normalizedField(local, k) === normalizedField(base, k));
+  const remoteChanged = PAYMENT_KEYS.some((k) => normalizedField(remote, k) !== normalizedField(base, k));
+  if (!localUntouched || !remoteChanged) return undefined;
+  return {
+    amountPaid: Number(readDocField(remote, 'amountPaid')) || 0,
+    paymentStatus: String(readDocField(remote, 'paymentStatus') || 'pending'),
+    paymentMethod: String(readDocField(remote, 'paymentMethod') || ''),
+    stripePayments: stripePaymentsOf(remote),
+  };
+}
+
 /** Three-way merge of every media list on the document. */
 export function mergeDocumentMedia(base: DocRow, local: DocRow, remote: DocRow, photoLimit = 5): MergedMedia {
-  return {
+  const out: MergedMedia = {
     photoUrls: mergeRefList(readDocField(base, 'photoUrls'), readDocField(local, 'photoUrls'), readDocField(remote, 'photoUrls')),
     videoUrls: mergeRefList(readDocField(base, 'videoUrls'), readDocField(local, 'videoUrls'), readDocField(remote, 'videoUrls')),
     receiptUrls: mergeRefList(readDocField(base, 'receiptUrls'), readDocField(local, 'receiptUrls'), readDocField(remote, 'receiptUrls')),
@@ -231,6 +267,9 @@ export function mergeDocumentMedia(base: DocRow, local: DocRow, remote: DocRow, 
     items: mergeLineItems(readDocField(base, 'items'), readDocField(local, 'items'), readDocField(remote, 'items'), photoLimit),
     jobRenderings: mergeKeyedList(renderingsOf(base), renderingsOf(local), renderingsOf(remote), renderingKey),
   };
+  const payment = mergeServerPayment(base, local, remote);
+  if (payment) out.payment = payment;
+  return out;
 }
 
 export type SyncDecision =
@@ -268,7 +307,18 @@ export function applyMergedMedia<T extends DocRow>(payload: T, media: MergedMedi
     receiptUrls: media.receiptUrls,
     receiptDetails: media.receiptDetails,
     items: media.items,
-    profile: { ...profile, _jobRenderings: media.jobRenderings },
+    profile: {
+      ...profile,
+      _jobRenderings: media.jobRenderings,
+      ...(media.payment ? { _stripePayments: media.payment.stripePayments } : {}),
+    },
+    ...(media.payment
+      ? {
+          amountPaid: media.payment.amountPaid,
+          paymentStatus: media.payment.paymentStatus,
+          paymentMethod: media.payment.paymentMethod,
+        }
+      : {}),
   };
 }
 
