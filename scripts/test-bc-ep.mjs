@@ -16,7 +16,6 @@ function scorePaint(name) {
 }
 
 async function main() {
-  const desc = 'Interior paint dual coat 1200 SF whole home';
   const paintQ = 'painting of walls interiors water emulsion';
 
   const bcUrl = new URL(`${BC}/search`);
