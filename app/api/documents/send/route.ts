@@ -100,7 +100,6 @@ export async function POST(request: NextRequest) {
     const termsDisplayMode = body.termsDisplayMode === 'printed' ? 'printed' : 'link';
     const grandTotal = Number(body.grandTotal) || 0;
     const amountPaid = Number(body.amountPaid) || 0;
-    const balanceDue = Math.max(0, grandTotal - amountPaid);
     const items: LineItem[] = stripItemTranslations(Array.isArray(body.items) ? body.items : []);
     const subtotalBeforeDiscount = Math.max(
       0,
@@ -112,8 +111,6 @@ export async function POST(request: NextRequest) {
     );
     const discountAmount = Math.max(0, Number(body.discountAmount) || 0);
     const discountDescription = String(body.discountDescription || '').trim() || 'Discount';
-    const discountType = body.discountType === 'percent' ? 'percent' : 'dollar';
-    const discountValue = Number(body.discountValue) || 0;
     const taxAmount = Math.max(0, Number(body.taxAmount) || 0);
     const presentation = presentClientEstimate({
       showClientEstimateDisplay: body.showClientEstimateDisplay !== false,
@@ -171,7 +168,6 @@ export async function POST(request: NextRequest) {
     });
     const depositDue = due.depositDue;
     const amountDueNow = due.amountDueNow;
-    const payLabel = due.payLabel;
     // Example card fee only when company charges fees (Zelle / mail check never have fees)
     const exampleFee = computeProcessingFee(amountDueNow, {
       method: 'stripe',

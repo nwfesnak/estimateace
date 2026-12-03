@@ -27,7 +27,6 @@ import {
 } from '@/lib/stripe-fees';
 import {
   MileageTracker,
-  normalizeMileageLogs,
   mileageLogsFromDoc,
   sumMileageLogs,
   DEFAULT_MILEAGE_RATE,
@@ -480,7 +479,7 @@ export default function Home() {
   const [password, setPassword] = useState('');
   const [loginLoading, setLoginLoading] = useState(false);
   const [loginError, setLoginError] = useState('');
-  const [showLogin, setShowLogin] = useState(true);
+  const [, setShowLogin] = useState(true);
 
   // Crew session (same main login as owner; resolved via /api/crew/me)
   const [currentCrew, setCurrentCrew] = useState<any>(null);
@@ -505,7 +504,7 @@ export default function Home() {
   const [twoFactorCode, setTwoFactorCode] = useState('');
   const [twoFactorBusy, setTwoFactorBusy] = useState(false);
   const [twoFactorError, setTwoFactorError] = useState('');
-  const [mfaChecking, setMfaChecking] = useState(false);
+  const [, setMfaChecking] = useState(false);
 
   // Simple i18n translations (expand as needed) - full keys for entire app
   const translations: any = {
@@ -1800,8 +1799,6 @@ export default function Home() {
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<string | null>(null);
 
   // Crew / Sub-contractors payment states
-  const [isCrewPayModalOpen, setIsCrewPayModalOpen] = useState(false);
-  const [pendingCrewEmail, setPendingCrewEmail] = useState('');
   // This price is set by the owner of Estimate Ace (you). 
   // End users / account holders of sold instances cannot change it.
   // Other states
@@ -2113,7 +2110,6 @@ export default function Home() {
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [saveErrorDetail, setSaveErrorDetail] = useState('');
   const [toasts, setToasts] = useState<any[]>([]);
-  const saveInFlightRef = useRef(false);
 
   const showMessage = (message: string) => {
     const clean = message.replace(/^[^\s]*\.vercel\.app says:\s*/i, '').trim();
@@ -2195,8 +2191,6 @@ export default function Home() {
   const hasItemBreakdown = (item: any) =>
     getItemMaterials(item).length > 0 || !!item.laborBreakdown;
 
-  const getMaterialCostTotal = (materials: any[]) =>
-    materials.reduce((sum, m) => sum + (Number(m.total) || Number(m.qty || 0) * Number(m.unitPrice || 0)), 0);
 
   const itemHasCostData = (item: any) => {
     const materials = getItemMaterials(item);
@@ -3639,7 +3633,7 @@ export default function Home() {
         setForgotEmail('');
         setShowMainForgot(false);
       }
-    } catch (e: any) {
+    } catch {
       showMessage('Failed to send reset link. Please try again.');
     } finally {
       refreshAuthCaptcha();
@@ -5339,61 +5333,6 @@ export default function Home() {
     return tightJobMatchClosesEstimate(est, jobMatchKeys(est), closed.jobKeys);
   };
 
-  /**
-   * Delete ONLY the estimate/work-order twins of the given closed invoice(s).
-   * Never mass-delete all estimates. Number twin (EST↔INV) first; optional tight job match.
-   */
-  const purgeRelatedEstimatesForClosedDocs = async (
-    closedDocs: any[],
-    uid?: string
-  ): Promise<string[]> => {
-    if (!supabase || !user) return [];
-    const userId = uid || workspaceUserId;
-    const closed = buildClosedWorkIndex(closedDocs);
-    if (closed.numberKeys.size === 0 && closed.jobKeys.size === 0) return [];
-
-    const { data: activeRows, error } = await supabase
-      .from('estimates')
-      .select('*')
-      .eq('user_id', userId);
-    if (error || !activeRows?.length) {
-      if (error) console.warn('purgeRelatedEstimatesForClosedDocs fetch failed:', error);
-      return [];
-    }
-
-    const closedIds = new Set(
-      (closedDocs || []).map((d) => String(d?.id || '')).filter(Boolean)
-    );
-    const toDelete: string[] = [];
-    for (const row of activeRows) {
-      const rid = String(row.id || '');
-      if (!rid || closedIds.has(rid) || isSettingsDocRow(row) || isRecurringPlanRow(row)) continue;
-      // Never delete open unpaid invoices
-      if (isInvoiceDocRow(row) && !isPaidDocRow(row)) continue;
-      // ONLY rows that actually belong to this closed work (number twin / tight job match)
-      if (estimateBelongsToClosedWork(row, closed)) {
-        toDelete.push(rid);
-      }
-    }
-
-    // Unique ids
-    const unique = Array.from(new Set(toDelete));
-    for (const estId of unique) {
-      const { error: delErr } = await supabase
-        .from('estimates')
-        .delete()
-        .eq('id', estId)
-        .eq('user_id', userId);
-      if (delErr) console.warn('Failed to purge estimate', estId, delErr);
-    }
-
-    if (unique.length > 0) {
-      setSavedEstimatesList((prev) =>
-        (prev || []).filter((r: any) => !unique.includes(String(r.id)))
-      );
-    }
-    return unique;
-  };
 
   const refreshSavedList = async () => {
     if (!workspaceUserId || !supabase) return [] as any[];
@@ -6298,17 +6237,6 @@ export default function Home() {
     setView('editor');
   };
 
-  const openExistingDocument = async (est: any) => {
-    const isInv =
-      String(est?.documentType || est?.documenttype || '').toLowerCase() === 'invoice' ||
-      String(est?.invoiceNumber || est?.invoicenumber || '').toUpperCase().startsWith('INV');
-    if (currentCrew && !hasCrewTab(isInv ? 'invoices' : 'estimates')) {
-      showMessage(CREW_TAB_DENIED_MESSAGE);
-      return;
-    }
-    await loadSelectedEstimate(est);
-    setView('editor');
-  };
 
   const goToDashboard = () => {
     if (currentCrew && !hasCrewTab('dashboard')) {
@@ -6476,7 +6404,6 @@ export default function Home() {
 
         const updatedItem: any = { ...item, [field]: value };
         const oldQty = Number(item.qty) || 0;
-        const oldTotal = getLineItemExpectedTotal(item);
 
         if (field === 'total') {
           const total = parseFloat(value) || 0;
@@ -8789,8 +8716,6 @@ export default function Home() {
     }
   };
 
-  /** @deprecated use openMarkPaidChooser / markAsPaidWithMethod */
-  const markAsPaidCash = () => openMarkPaidChooser();
 
   /**
    * Clear a deposit/payment amount recorded by mistake (e.g. convert-to-invoice
@@ -11617,38 +11542,6 @@ export default function Home() {
     await refreshSavedList();
   };
 
-  const renderVenmoPayButton = (
-    amount: number,
-    label: string,
-    options?: { className?: string; size?: 'default' | 'large' }
-  ) => {
-    if (!isVenmoPaymentReady()) return null;
-    const handle = cleanVenmoHandle(getVenmoSettings()?.handle || '');
-    const isLarge = options?.size === 'large';
-
-    return (
-      <Button
-        type="button"
-        onClick={() => openVenmoPayment(amount, label)}
-        className={
-          options?.className ||
-          (isLarge
-            ? 'flex-1 text-xl py-6 bg-[#008cff] hover:bg-[#0070cc] text-white font-semibold rounded-2xl shadow-lg'
-            : 'w-full bg-[#008cff] hover:bg-[#0070cc] text-white font-semibold')
-        }
-      >
-        <span className="inline-flex items-center justify-center gap-2">
-          <span>📱</span>
-          <span>
-            Pay ${amount.toFixed(2)} with Venmo
-            <span className={`block font-normal opacity-90 ${isLarge ? 'text-sm' : 'text-xs'}`}>
-              @{handle} · invoice note included
-            </span>
-          </span>
-        </span>
-      </Button>
-    );
-  };
 
   /** Public URL for full terms (hyperlink on estimate/invoice — not pasted full text) */
   const refreshDocumentTermsLink = async () => {
@@ -12031,8 +11924,6 @@ export default function Home() {
 
   const getMailCheckSettings = () => mergePaymentSettings(jobSettings.paymentSettings).mailcheck;
 
-  const hasMailCheckSetup = (settings?: { enabled?: boolean; handle?: string } | null) =>
-    !!settings?.enabled && !!(settings.handle || '').trim();
 
   const mailCheckSaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [mailCheckSaveLabel, setMailCheckSaveLabel] = useState('');
@@ -20492,7 +20383,7 @@ export default function Home() {
                           });
                           const data = await res.json();
                           if (data.translatedText) finalTerms = data.translatedText;
-                        } catch (e) {
+                        } catch {
                           showMessage('⚠️ Could not translate Terms. Sending in current language. (Grok translation failed)');
                         }
                       }

@@ -1003,7 +1003,6 @@ export async function sendRecurringApprovalEmail(input: {
   // Always try SMS to phone on file when present
   let smsSent = false;
   let smsError: string | undefined;
-  let smsTo: string | undefined;
   if (hasPhone) {
     const smsBody = [
       `${company}: please approve recurring ${fresh.serviceName} — ${amt} ${interval}.`,
@@ -1015,7 +1014,6 @@ export async function sendRecurringApprovalEmail(input: {
     const smsResult = await sendSmsNotification(phoneRaw, smsBody);
     if (smsResult.ok) {
       smsSent = true;
-      smsTo = phoneRaw;
     } else {
       smsError = smsResult.error || 'SMS failed';
       console.warn('[recurring sms] failed:', smsError);

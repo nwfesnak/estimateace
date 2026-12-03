@@ -213,10 +213,6 @@ function cleanNeedPhrase(s: string): string {
     .trim();
 }
 
-/** Short single-segment reason (first job / first note). */
-function shortReason(lead: VoiceAgentLead): string {
-  return fullReason(lead, 80);
-}
 
 /**
  * Full accumulated need for recap — all job types and | -joined note extras.

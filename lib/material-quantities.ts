@@ -11,7 +11,6 @@
 import { parseSqftFromDescription } from './quote-units';
 import { recalcMaterialLine, type MarketMaterialLine } from './market-material-caps';
 
-const roundMoney = (n: number) => Math.round(n * 100) / 100;
 const roundQty = (n: number, decimals = 2) =>
   Math.round(n * Math.pow(10, decimals)) / Math.pow(10, decimals);
 

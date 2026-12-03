@@ -331,7 +331,6 @@ function ApprovePayInner() {
   const depositDue = Number(doc?.depositDue) || 0;
   const balanceDue = Number(doc?.balanceDue) || 0;
   const amountPaid = Number(doc?.amountPaid) || 0;
-  const grandTotal = Number(doc?.grandTotal) || 0;
   // Estimate → deposit; invoice → full remaining (total − deposit already paid)
   const payKind: 'deposit' | 'balance' =
     doc?.payKind === 'deposit' || (!!doc?.showDeposit && depositDue >= 0.5)

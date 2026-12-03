@@ -136,24 +136,6 @@ export type QuoteLineStructure = {
   sqftJobType?: SqftJobType;
 };
 
-const UNIT_ALIASES: Record<string, string> = {
-  sf: BILLING_SF,
-  sqft: BILLING_SF,
-  'sq ft': BILLING_SF,
-  'sq. ft': BILLING_SF,
-  'square feet': BILLING_SF,
-  'square foot': BILLING_SF,
-  unit: BILLING_UNIT,
-  units: BILLING_UNIT,
-  ea: BILLING_UNIT,
-  each: BILLING_UNIT,
-  job: BILLING_UNIT,
-  lot: BILLING_UNIT,
-  lump: BILLING_UNIT,
-  'lump sum': BILLING_UNIT,
-  ls: BILLING_UNIT,
-  project: BILLING_UNIT,
-};
 
 export function getLineItemUnitOptions(currentUnit?: string): string[] {
   const trimmed = (currentUnit || '').trim();

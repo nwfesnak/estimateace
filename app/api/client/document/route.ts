@@ -195,7 +195,6 @@ export async function GET(request: NextRequest) {
       'client'
     );
     const subtotalBeforeDiscount = itemsTotal;
-    const subtotalAfterDiscount = Math.max(0, itemsTotal - discountAmount);
     const presentation = presentClientEstimate({
       showClientEstimateDisplay: resolveShowClientEstimateDisplay(profile, settingsProfile),
       showDiscountOnEstimate: resolveShowDiscountOnEstimate(profile, settingsProfile),
