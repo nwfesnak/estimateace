@@ -8,12 +8,12 @@ import path from 'node:path';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const src = (p) => readFileSync(path.join(root, p), 'utf8');
 
-test('login page renders QuoteOfTheDay; the quote is chosen after mount', () => {
+test('login page renders QuoteOfTheDay; the quote is chosen after hydration', () => {
   const page = src('app/page.tsx');
   assert.match(page, /<QuoteOfTheDay \/>/);
   assert.doesNotMatch(page, /getQuoteOfTheDay\(/);
 
   const comp = src('components/QuoteOfTheDay.tsx');
-  assert.match(comp, /useState<DailyQuote \| null>\(null\)/);
-  assert.match(comp, /useEffect\(\(\) => \{\s*setQuote\(getQuoteOfTheDay\(\)\);\s*\}, \[\]\)/);
+  assert.match(comp, /useSyncExternalStore\(subscribe, getClientQuote, getServerQuote\)/);
+  assert.match(comp, /getServerQuote = \(\): DailyQuote \| null => null/);
 });

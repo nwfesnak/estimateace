@@ -1,20 +1,22 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import { getQuoteOfTheDay, type DailyQuote } from '@/lib/quote-of-the-day';
 
 /**
  * Login-page "Quote of the day".
- * The quote is chosen after mount so the server HTML and the first client render
- * match. Choosing it during render would hydrate with a different quote than the
- * prerendered (or SSR) HTML whenever the UTC date has rolled over since the last
- * build — React error #418.
+ * The server snapshot is "no quote yet", and React uses it for the hydration render,
+ * so the server HTML and the first client render match; the real quote is picked right
+ * after hydration. Choosing it during render would hydrate with a different quote than
+ * the prerendered HTML whenever the UTC date has rolled over since the last build —
+ * React error #418.
  */
+const subscribe = () => () => {};
+const getClientQuote = (): DailyQuote | null => getQuoteOfTheDay();
+const getServerQuote = (): DailyQuote | null => null;
+
 export function QuoteOfTheDay() {
-  const [quote, setQuote] = useState<DailyQuote | null>(null);
-  useEffect(() => {
-    setQuote(getQuoteOfTheDay());
-  }, []);
+  const quote = useSyncExternalStore(subscribe, getClientQuote, getServerQuote);
 
   return (
     <div className="mb-5 rounded-xl border border-emerald-200 bg-gradient-to-br from-emerald-50 to-teal-50 px-4 py-3.5 text-center shadow-sm">
