@@ -409,7 +409,7 @@ export function resolveQuoteLineStructure(
       marketUnitPrice,
       description,
     });
-    let aiTotal = roundMoney(Number(ai.total) || 0);
+    const aiTotal = roundMoney(Number(ai.total) || 0);
     if (aiTotal > 0) {
       const totalAsPerUnit = coercePerUnitPrice(aiTotal, sqftContext.sqft, {
         marketUnitPrice,

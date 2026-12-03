@@ -48,7 +48,7 @@ export async function POST(request: NextRequest) {
     }
 
     let profile = (row?.profile || {}) as any;
-    let ownerEmails: string[] = [];
+    const ownerEmails: string[] = [];
     try {
       const { data: settingsRow } = admin
         ? await admin

@@ -195,7 +195,7 @@ export async function POST(request: NextRequest) {
     }
 
     let confirmedAt = notify.confirmedAt || '';
-    let already = Boolean(notify.confirmedAt);
+    const already = Boolean(notify.confirmedAt);
     const now = new Date().toISOString();
 
     if (!already) {

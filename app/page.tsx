@@ -4397,7 +4397,7 @@ export default function Home() {
       void (async () => {
         setReceiptScanBusy(true);
         setReceiptScanStatus('AI scanning receipt…');
-        let addedDetails: any[] = [];
+        const addedDetails: any[] = [];
         try {
           for (let i = 0; i < newUrls.length; i++) {
             const path = newUrls[i];

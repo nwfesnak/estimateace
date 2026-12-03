@@ -529,7 +529,7 @@ export async function runReceptionistVoiceTurn(input: {
   const company = String(input.businessName || 'our company').slice(0, 120);
   const aniPhone = String(input.callerPhone || '').trim();
   const msg = String(input.callerMessage || '').trim();
-  let stage: CallStage = input.callStage || 'need';
+  const stage: CallStage = input.callStage || 'need';
 
   // Re-derive jobType from stored notes so recap can stay short/natural
   const priorNotes = String(input.collectedNotes || '').trim();

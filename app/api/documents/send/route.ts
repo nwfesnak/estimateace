@@ -283,7 +283,7 @@ export async function POST(request: NextRequest) {
     const subject = `${docLabel} ${invoiceNumber} from ${company}`;
 
     // Keep plain text short so nothing important is clipped
-    let text = [
+    const text = [
       `${company} sent you a ${docLabel.toLowerCase()}.`,
       `${docLabel} # ${invoiceNumber}${date ? ` · ${date}` : ''}`,
       `Client: ${jobName}`,

@@ -319,7 +319,7 @@ export async function buildCalculatorQuoteAnchor(
   const regional = options?.regionalUsdBlend && options.regionalUsdBlend > 0 ? options.regionalUsdBlend : 1;
 
   // RAW base unit cost (USD) before EstimationPro / regional multipliers
-  let baseSurfacePerSf: number | null =
+  const baseSurfacePerSf: number | null =
     best?.totalPerSfUsd != null && best.totalPerSfUsd > 0 ? roundMoney(best.totalPerSfUsd) : null;
   let baseFloorPerSf: number | null = baseSurfacePerSf;
   if (baseSurfacePerSf != null && floorSf && surfaceSf && surfaceSf > floorSf) {
@@ -328,7 +328,7 @@ export async function buildCalculatorQuoteAnchor(
   }
 
   // Optional legacy blend (prefer applying EstimationPro multiplier outside instead)
-  let suggestedPerSfUsd: number | null =
+  const suggestedPerSfUsd: number | null =
     baseFloorPerSf != null ? roundMoney(baseFloorPerSf * regional) : null;
 
   let suggestedJobTotalUsd: number | null = null;
