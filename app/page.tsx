@@ -15095,7 +15095,7 @@ export default function Home() {
                               value={item.description}
                               onChange={e => updateItem(item.id, 'description', e.target.value)}
                               rows={3}
-                              className="min-h-[72px] text-sm leading-relaxed border-0 shadow-none focus-visible:ring-0 px-1 py-1"
+                              className="min-h-[72px] text-base md:text-sm leading-relaxed border-0 shadow-none focus-visible:ring-0 px-1 py-1"
                             />
                           </div>
                           {item.optional ? (
