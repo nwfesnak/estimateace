@@ -171,7 +171,9 @@ function hasJobRenderings(profile: Record<string, unknown> | null, row: Record<s
   const raw =
     (profile && (profile._jobRenderings ?? profile.jobRenderings)) ??
     pick(row, 'jobRenderings', 'jobrenderings');
-  return Array.isArray(raw) && raw.length > 0;
+  if (Array.isArray(raw) && raw.length > 0) return true;
+  // Photos taken for AI renderings (not yet rendered) are real input too.
+  return !!profile && hasMediaList(profile._jobRenderPhotos);
 }
 
 function hasMeaningfulLineItem(item: unknown): boolean {

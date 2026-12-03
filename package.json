@@ -26,6 +26,7 @@
     "test:mobile": "node --test scripts/test-mobile-app.test.mjs scripts/test-mobile-layout.test.mjs",
     "test:photo-estimate": "node --test scripts/test-photo-estimate.test.mjs scripts/test-photo-estimate-ios.test.mjs",
     "test:client-media": "node --test scripts/test-client-media.test.mjs",
+    "test:job-render-placement": "node --test scripts/test-job-render-placement.test.mjs",
     "test:device-camera": "node --test scripts/test-device-camera.test.mjs",
     "test:line-photos": "node --test scripts/test-line-item-photos.test.mjs",
     "test:photo-sync": "node --test scripts/test-photo-sync.test.mjs",

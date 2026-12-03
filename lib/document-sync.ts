@@ -13,7 +13,7 @@
  *   - both changed                             -> write this tab's edits, but three-way
  *                                                 merge the media lists (site photos,
  *                                                 videos, receipts, line photos, AI
- *                                                 renderings) so neither side's adds or
+ *                                                 renderings + their photos) so neither side's adds or
  *                                                 removes are lost
  *
  * Non-media fields keep "this tab wins" when both devices edited them at once (same as
@@ -204,6 +204,8 @@ export type MergedMedia = {
   receiptDetails: Record<string, unknown>[];
   items: Record<string, unknown>[];
   jobRenderings: Record<string, unknown>[];
+  /** Photos taken for AI renderings (profile._jobRenderPhotos), kept apart from site photos. */
+  jobRenderPhotos: string[];
   /**
    * Set when a payment was recorded on the server (Stripe webhook / client return page) while
    * this tab was editing and did not touch the payment fields itself: keep the server's
@@ -220,6 +222,11 @@ export type MergedMedia = {
 function renderingsOf(row: DocRow | null | undefined): unknown {
   const p = readDocField(row, 'profile') as Record<string, unknown> | null | undefined;
   return (p && typeof p === 'object' ? p._jobRenderings : undefined) ?? readDocField(row, '_jobRenderings');
+}
+
+function renderPhotosOf(row: DocRow | null | undefined): unknown {
+  const p = readDocField(row, 'profile') as Record<string, unknown> | null | undefined;
+  return p && typeof p === 'object' ? p._jobRenderPhotos : undefined;
 }
 
 const receiptKey = (d: Record<string, unknown>) =>
@@ -266,6 +273,7 @@ export function mergeDocumentMedia(base: DocRow, local: DocRow, remote: DocRow, 
     ),
     items: mergeLineItems(readDocField(base, 'items'), readDocField(local, 'items'), readDocField(remote, 'items'), photoLimit),
     jobRenderings: mergeKeyedList(renderingsOf(base), renderingsOf(local), renderingsOf(remote), renderingKey),
+    jobRenderPhotos: mergeRefList(renderPhotosOf(base), renderPhotosOf(local), renderPhotosOf(remote)),
   };
   const payment = mergeServerPayment(base, local, remote);
   if (payment) out.payment = payment;
@@ -310,6 +318,7 @@ export function applyMergedMedia<T extends DocRow>(payload: T, media: MergedMedi
     profile: {
       ...profile,
       _jobRenderings: media.jobRenderings,
+      _jobRenderPhotos: media.jobRenderPhotos,
       ...(media.payment ? { _stripePayments: media.payment.stripePayments } : {}),
     },
     ...(media.payment

@@ -9,6 +9,7 @@
  */
 import { ownedMediaPath } from '@/lib/storage-paths';
 import { resolveAiJobRenderingEnabled } from '@/lib/job-settings-snapshot';
+import { isRenderMediaPath, renderingPlacement } from '@/lib/job-render-placement';
 
 export const CLIENT_MEDIA_LIMITS = {
   maxPhotos: 12,
@@ -22,7 +23,15 @@ const NON_IMAGE_EXT = /\.(pdf|mp4|mov|m4v|webm|avi|txt|csv|docx?|xlsx?)$/i;
 
 export type ClientMediaPlan = {
   photos: string[];
-  renderings: Array<{ beforePath: string | null; afterPath: string; label: string }>;
+  renderings: Array<{
+    beforePath: string | null;
+    afterPath: string;
+    label: string;
+    /** 'line' → shown under that line item; 'section' → the AI Rendering Photos section. */
+    placement: 'line' | 'section';
+    /** Client item id (same key as linePhotos) when placement is 'line'. */
+    lineId: string | null;
+  }>;
 };
 
 function isImagePath(path: string): boolean {
@@ -69,6 +78,8 @@ export function planClientMedia(
   if (showPhotos) {
     const raw = row.photoUrls ?? row.photourls ?? [];
     for (const ref of Array.isArray(raw) ? raw : []) {
+      // Rendering uploads saved into photoUrls by older versions are not site photos.
+      if (isRenderMediaPath(ref)) continue;
       const path = ownedImage(ref, owner);
       if (path && !photos.includes(path)) photos.push(path);
       if (photos.length >= CLIENT_MEDIA_LIMITS.maxPhotos) break;
@@ -78,16 +89,34 @@ export function planClientMedia(
   const renderings: ClientMediaPlan['renderings'] = [];
   if (showRenderings) {
     const raw = Array.isArray(profile._jobRenderings) ? profile._jobRenderings : [];
+    const rowItems = row.items ?? [];
+    const lineIds = (Array.isArray(rowItems) ? rowItems : []).map((it, i) =>
+      it && typeof it === 'object' && (it as Obj).id != null && String((it as Obj).id).trim() !== ''
+        ? String((it as Obj).id)
+        : `idx-${i}`
+    );
     for (const item of raw as unknown[]) {
       if (!item || typeof item !== 'object') continue;
       const r = item as Obj;
       if (r.status === 'error') continue;
       const afterPath = ownedImage(r.resultPath, owner);
       if (!afterPath) continue;
+      const placement = renderingPlacement(
+        {
+          id: String(r.id || ''),
+          placement: typeof r.placement === 'string' ? r.placement : undefined,
+          lineItemId: r.lineItemId as string | number | null | undefined,
+        },
+        lineIds
+      );
+      // Not placed yet: the contractor has not chosen to show it to the customer.
+      if (placement === 'unplaced') continue;
       renderings.push({
         beforePath: ownedImage(r.sourcePath, owner),
         afterPath,
         label: String(r.lineDescription || '').replace(/\s+/g, ' ').trim().slice(0, 140),
+        placement,
+        lineId: placement === 'line' ? String(r.lineItemId) : null,
       });
       if (renderings.length >= CLIENT_MEDIA_LIMITS.maxRenderings) break;
     }
@@ -97,7 +126,13 @@ export function planClientMedia(
 
 export type ClientMediaPayload = {
   photos: Array<{ url: string }>;
-  renderings: Array<{ beforeUrl: string | null; afterUrl: string; label: string }>;
+  renderings: Array<{
+    beforeUrl: string | null;
+    afterUrl: string;
+    label: string;
+    placement?: 'line' | 'section';
+    lineId?: string | null;
+  }>;
   expiresAt: string | null;
   /** Per-line photos keyed by the client item id (see lib/line-item-photos.ts). */
   linePhotos?: Record<string, Array<{ url: string }>>;
@@ -149,6 +184,8 @@ export async function signClientMedia(
       beforeUrl: r.beforePath ? map.get(r.beforePath) || null : null,
       afterUrl: map.get(r.afterPath)!,
       label: r.label,
+      placement: r.placement,
+      lineId: r.lineId,
     }));
   return {
     photos,

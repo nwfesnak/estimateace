@@ -82,7 +82,8 @@ test('renderings: before and after pictures link to the approve URL', () => {
   );
   assert.equal((html.match(/<img /g) || []).length, 2);
   assert.deepEqual(hrefs(html), [APPROVE, APPROVE]);
-  assert.match(html, /Concept rendering: AI illustration/);
+  assert.match(html, /AI Rendering Photos/);
+  assert.match(html, /This is only an AI rendering\. Final results may vary\./);
   assert.match(html, /Tap a photo to view it larger/);
   assert.equal(E.emailRenderingsBlockHtml([], esc, APPROVE), '');
 });

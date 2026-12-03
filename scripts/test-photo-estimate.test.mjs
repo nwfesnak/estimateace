@@ -161,13 +161,13 @@ test('native LiDAR plugin is wired into the iOS project', () => {
   assert.match(src('lib/room-scan.ts'), /registerPlugin<RoomScanPlugin>\('RoomScan'\)/);
 });
 
-test('renderings say "concept rendering" in the app, PDF preview and email', () => {
+test('renderings carry the AI rendering disclaimer in the app, invoice view and email', () => {
   const page = src('app/page.tsx');
-  assert.match(page, /After \(concept rendering\)/);
-  assert.match(page, /Concept rendering — an AI illustration/);
+  assert.match(page, /\{AI_RENDERING_SECTION_TITLE\}/);
+  assert.match(page, /⚠️ \{AI_RENDERING_DISCLAIMER\}/);
   assert.match(page, /RENDER_FINISH_PRESETS\.map/);
   // The email's renderings block lives in lib/email-line-photos.ts (links each picture to the approve page).
-  assert.match(src('lib/email-line-photos.ts'), /concept renderings/i);
+  assert.match(src('lib/email-line-photos.ts'), /esc\(AI_RENDERING_DISCLAIMER\)/);
   assert.match(src('app/api/documents/send/route.ts'), /emailRenderingsBlockHtml\(jobRenderings/);
   assert.match(page, /<PhotoEstimateModal/);
 });

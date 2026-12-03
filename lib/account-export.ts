@@ -59,6 +59,8 @@ function mediaRefs(row: any): { photos: string[]; videos: string[]; receipts: st
     if (render?.sourcePath) photos.push(String(render.sourcePath));
     if (render?.resultPath) photos.push(String(render.resultPath));
   }
+  // Photos taken for AI renderings (kept apart from site photos)
+  photos.push(...stringList(profile._jobRenderPhotos));
   // Per-line photos (items[n].photos)
   const items = Array.isArray(row?.items) ? row.items : [];
   for (const item of items) photos.push(...stringList(item?.photos));
