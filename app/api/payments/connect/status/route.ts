@@ -55,7 +55,7 @@ export async function GET(request: NextRequest) {
         label: `Card fee ${STRIPE_CARD_PERCENT}% + $${STRIPE_CARD_FIXED_USD.toFixed(2)} (passed to client on card pay)`,
       },
     });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('connect status:', e);
     return NextResponse.json({ error: 'Status failed' }, { status: 500 });
   }

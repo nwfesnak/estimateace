@@ -48,7 +48,7 @@ export async function POST(request: NextRequest) {
     const url = `${appUrl}/client/terms?token=${encodeURIComponent(token)}`;
 
     return NextResponse.json({ ok: true, url, token });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('terms-link:', e);
     return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }

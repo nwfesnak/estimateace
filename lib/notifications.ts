@@ -78,7 +78,7 @@ export async function sendEmailNotification(
 ): Promise<{ ok: boolean; error?: string; id?: string }> {
   const resendKey = process.env.RESEND_API_KEY;
 
-  let fromEmail =
+  const fromEmail =
     (options?.from || '').trim() ||
     (options?.companyName
       ? buildCompanyFromAddress(options.companyName)

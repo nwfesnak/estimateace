@@ -24,7 +24,7 @@ export async function upsertSmsOptIn(record: SmsOptInRecord): Promise<{ ok: bool
   if (!admin) return { ok: false, error: 'Server missing SUPABASE_SERVICE_ROLE_KEY' };
 
   const now = new Date().toISOString();
-  const row: Record<string, any> = {
+  const row: Record<string, unknown> = {
     phone,
     opted_in: record.optedIn,
     method: record.method,

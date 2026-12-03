@@ -195,7 +195,6 @@ export async function GET(request: NextRequest) {
       'client'
     );
     const subtotalBeforeDiscount = itemsTotal;
-    const subtotalAfterDiscount = Math.max(0, itemsTotal - discountAmount);
     const presentation = presentClientEstimate({
       showClientEstimateDisplay: resolveShowClientEstimateDisplay(profile, settingsProfile),
       showDiscountOnEstimate: resolveShowDiscountOnEstimate(profile, settingsProfile),
@@ -402,7 +401,7 @@ export async function GET(request: NextRequest) {
         return mapped;
       }),
     }, { headers: { 'Cache-Control': 'private, no-store' } });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('client/document:', e);
     return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
   }

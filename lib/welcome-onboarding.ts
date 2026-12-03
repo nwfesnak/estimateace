@@ -367,7 +367,7 @@ export function welcomeSkipReason(user: UserLike | null | undefined, now = Date.
  * workspace's daily send caps.
  */
 export async function maybeSendAndPersistWelcomeOnboarding(input: {
-  admin: any;
+  admin: unknown;
   userId: string;
   email?: string | null;
   phone?: string | null;

@@ -552,7 +552,7 @@ export function scaleBreakdownToJobTotal(
   // Fix penny drift on last material or labor
   let materialsCostTotal = sumMaterialTotals(mats);
   let laborCostTotal = roundMoney(lab?.total || 0);
-  let drift = roundMoney(target - (materialsCostTotal + laborCostTotal));
+  const drift = roundMoney(target - (materialsCostTotal + laborCostTotal));
   if (Math.abs(drift) >= 0.01) {
     if (lab && laborCostTotal > 0) {
       laborCostTotal = roundMoney(laborCostTotal + drift);

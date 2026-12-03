@@ -41,7 +41,7 @@ export async function POST(request: NextRequest) {
       maxAge: 12 * 60 * 60,
     });
     return res;
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('2fa verify:', e);
     return NextResponse.json({ error: 'Verify failed' }, { status: 500 });
   }

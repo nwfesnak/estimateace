@@ -175,7 +175,7 @@ export async function POST(request: NextRequest) {
       approvedBy: 'client',
       message: 'Estimate approved. Your contractor can schedule the job.',
     });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('client/approve:', e);
     return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }

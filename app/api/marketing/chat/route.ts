@@ -181,7 +181,7 @@ ${MARKETING_KNOWLEDGE}`;
       },
       { headers }
     );
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('marketing/chat:', e);
     return NextResponse.json(
       { ok: true, answer: MARKETING_FALLBACK, needsHuman: true, followUpHours: 48 },

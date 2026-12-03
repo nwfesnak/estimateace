@@ -100,7 +100,7 @@ export async function buildAccountExportZip(input: {
   const seen = new Set<string>();
   const groups: Array<{ folder: string; refs: string[]; enabled: boolean }> = [];
 
-  const pushGroup = (folder: string, rows: any[], pick: 'photos' | 'videos' | 'receipts', enabled: boolean) => {
+  const pushGroup = (folder: string, rows: unknown[], pick: 'photos' | 'videos' | 'receipts', enabled: boolean) => {
     const refs: string[] = [];
     for (const row of rows) refs.push(...mediaRefs(row)[pick]);
     groups.push({ folder, refs, enabled });

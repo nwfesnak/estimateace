@@ -125,7 +125,7 @@ export async function POST(request: NextRequest) {
       url: session.url,
       amountDisplay: RECEPTIONIST_ADDON_AMOUNT_DISPLAY,
     });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('receptionist/checkout:', e);
     return NextResponse.json({ error: 'Checkout failed' }, { status: 500 });
   }

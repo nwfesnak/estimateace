@@ -235,7 +235,7 @@ export async function searchBuildCalculator(
     const data = await res.json().catch(() => ({}));
     const results = Array.isArray(data.results) ? data.results : [];
     return results
-      .map((r: any) => normalizeHit(r, q))
+      .map((r: unknown) => normalizeHit(r, q))
       .sort((a: BuildCalcHit, b: BuildCalcHit) => b.score - a.score);
   } catch (e: any) {
     console.warn('BuildCalculator search failed:', e?.message || e);
@@ -319,7 +319,7 @@ export async function buildCalculatorQuoteAnchor(
   const regional = options?.regionalUsdBlend && options.regionalUsdBlend > 0 ? options.regionalUsdBlend : 1;
 
   // RAW base unit cost (USD) before EstimationPro / regional multipliers
-  let baseSurfacePerSf: number | null =
+  const baseSurfacePerSf: number | null =
     best?.totalPerSfUsd != null && best.totalPerSfUsd > 0 ? roundMoney(best.totalPerSfUsd) : null;
   let baseFloorPerSf: number | null = baseSurfacePerSf;
   if (baseSurfacePerSf != null && floorSf && surfaceSf && surfaceSf > floorSf) {
@@ -328,7 +328,7 @@ export async function buildCalculatorQuoteAnchor(
   }
 
   // Optional legacy blend (prefer applying EstimationPro multiplier outside instead)
-  let suggestedPerSfUsd: number | null =
+  const suggestedPerSfUsd: number | null =
     baseFloorPerSf != null ? roundMoney(baseFloorPerSf * regional) : null;
 
   let suggestedJobTotalUsd: number | null = null;

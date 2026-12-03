@@ -110,7 +110,7 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json({ ok: true, settings });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('receptionist/settings:', e);
     return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }

@@ -53,7 +53,7 @@ export function openOptionalSubtotal(items: any[]): number {
   return Math.round(sum * 100) / 100;
 }
 
-export function optionalLineNote(item: any): string {
+export function optionalLineNote(item: unknown): string {
   if (!isOptionalLine(item)) return '';
   if (isClientSelectedOption(item)) return ' (Optional — client added)';
   return ' (Optional — not in total until the client adds it)';

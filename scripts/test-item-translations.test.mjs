@@ -104,7 +104,6 @@ test('page persists translations on items, loads them, and shows a stale note', 
 
 test('print / PDF preview and client preview render description only, never translation', () => {
   const page = src('app/page.tsx');
-  const previewBlocks = [...page.matchAll(/id="preview-document"[\s\S]*?<\/table>/g)];
   // There is one print/PDF preview; a second table may use the same item.description pattern.
   const tables = [...page.matchAll(/<span className="text-xs text-gray-500">Line \{i \+ 1\}: <\/span>\{item\.description\}/g)];
   assert.ok(tables.length >= 2, 'expected both editor preview and print preview to show description');

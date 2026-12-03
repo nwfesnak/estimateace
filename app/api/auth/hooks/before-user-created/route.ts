@@ -23,16 +23,16 @@ import { verifyStandardWebhook } from '@/lib/standard-webhook';
  *     URL https://app.estimateace.com/api/auth/hooks/before-user-created → generate secret;
  *  2. Vercel env SUPABASE_BEFORE_USER_CREATED_HOOK_SECRET = that secret ("v1,whsec_..."),
  *     redeploy, THEN enable the hook.
- * Without the secret this route allows everything (fail open) so signups never break.
+ * Without the secret this route rejects the call (503) and does nothing (fail closed).
  * Response contract: {} (allow) or { error: { http_code, message } } (reject).
  */
 export async function POST(request: NextRequest) {
-  const raw = await request.text();
   const secret = (process.env.SUPABASE_BEFORE_USER_CREATED_HOOK_SECRET || '').trim();
   if (!secret) {
-    console.warn('before-user-created hook called but SUPABASE_BEFORE_USER_CREATED_HOOK_SECRET is not set; allowing.');
-    return NextResponse.json({});
+    console.error('before-user-created hook called but SUPABASE_BEFORE_USER_CREATED_HOOK_SECRET is not set; rejecting.');
+    return NextResponse.json({ error: { http_code: 503, message: 'Hook not configured' } }, { status: 503 });
   }
+  const raw = await request.text();
   const verified = verifyStandardWebhook(secret, request.headers, raw);
   if (!verified.ok) {
     return NextResponse.json({ error: { http_code: 401, message: 'Invalid hook signature' } }, { status: 401 });

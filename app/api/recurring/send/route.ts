@@ -84,7 +84,7 @@ export async function POST(request: NextRequest) {
       resendId: result.resendId || null,
       message: `Approval sent (${bits.join(' · ') || 'ok'}).`,
     });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('recurring/send:', e);
     return NextResponse.json({ error: 'Send failed' }, { status: 500 });
   }

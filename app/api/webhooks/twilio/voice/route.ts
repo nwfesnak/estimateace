@@ -306,7 +306,7 @@ export async function POST(request: NextRequest) {
         gatherActionUrl: VOICE_GATHER_PATH,
       })
     );
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('twilio voice webhook:', e);
     return twimlXmlResponse(
       sayHangupTwiml('We are sorry. This line is temporarily unavailable.')

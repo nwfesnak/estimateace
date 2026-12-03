@@ -57,7 +57,7 @@ export async function GET(request: NextRequest) {
       seats: list,
       priceDisplay: CREW_SEAT_AMOUNT_DISPLAY,
     });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('crew/seats:', e);
     return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }

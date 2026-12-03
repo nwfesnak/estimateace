@@ -135,7 +135,7 @@ export async function GET(request: NextRequest) {
       seatPeriodEnd: (row as any).seat_period_end || null,
       seatCancelAtPeriodEnd: !!(row as any).seat_cancel_at_period_end,
     });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('crew/me:', e);
     return NextResponse.json({ error: 'Lookup failed' }, { status: 500 });
   }

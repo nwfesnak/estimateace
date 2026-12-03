@@ -63,7 +63,7 @@ async function limitConfirm(request: NextRequest, kind: 'get' | 'post', tokenHin
 
 function snapshotFromNotify(
   notify: AppointmentNotifyStatus | undefined,
-  estimate: Record<string, any>
+  estimate: Record<string, unknown>
 ): ConfirmView {
   const jobName = String(notify?.jobName || estimate.jobName || '').trim();
   const reference = String(estimate.invoiceNumber || estimate.invoicenumber || estimate.id || '').trim();
@@ -129,7 +129,7 @@ export async function GET(request: NextRequest) {
     if ('error' in loaded && loaded.error) return publicError(loaded.error, loaded.status);
 
     const { row, notify, admin } = loaded as Awaited<ReturnType<typeof loadByToken>> & {
-      row: any;
+      row: unknown;
       notify: AppointmentNotifyStatus;
       admin: NonNullable<ReturnType<typeof getSupabaseAdmin>>;
     };
@@ -184,7 +184,7 @@ export async function POST(request: NextRequest) {
     if ('error' in loaded && loaded.error) return publicError(loaded.error, loaded.status);
 
     const { row, profile, notify, admin } = loaded as Awaited<ReturnType<typeof loadByToken>> & {
-      row: any;
+      row: unknown;
       profile: Record<string, unknown>;
       notify: AppointmentNotifyStatus;
       admin: NonNullable<ReturnType<typeof getSupabaseAdmin>>;
@@ -195,7 +195,7 @@ export async function POST(request: NextRequest) {
     }
 
     let confirmedAt = notify.confirmedAt || '';
-    let already = Boolean(notify.confirmedAt);
+    const already = Boolean(notify.confirmedAt);
     const now = new Date().toISOString();
 
     if (!already) {

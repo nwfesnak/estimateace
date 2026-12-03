@@ -57,7 +57,7 @@ export async function POST(request: NextRequest) {
       phoneMasked: result.phoneMasked,
       message: 'Verification code sent by text message.',
     });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('2fa send:', e);
     return NextResponse.json({ error: 'Send failed' }, { status: 500 });
   }

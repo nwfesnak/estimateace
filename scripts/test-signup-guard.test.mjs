@@ -294,6 +294,10 @@ test('before-user-created hook: Standard Webhooks signature, rejects disposable 
   assert.match(hook, /isDisposableEmail\(user\.email\)/);
   assert.match(hook, /signup-ip:\$\{hashIp\(ip\)\}/);
   assert.match(hook, /http_code: 429/);
+  assert.match(hook, /status: 503/);
+  assert.match(hook, /Hook not configured/);
+  assert.doesNotMatch(hook, /allowing/);
+  assert.doesNotMatch(hook, /fail open/);
 });
 
 // ---------------------------------------------------------------------------

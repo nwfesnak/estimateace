@@ -1003,7 +1003,6 @@ export async function sendRecurringApprovalEmail(input: {
   // Always try SMS to phone on file when present
   let smsSent = false;
   let smsError: string | undefined;
-  let smsTo: string | undefined;
   if (hasPhone) {
     const smsBody = [
       `${company}: please approve recurring ${fresh.serviceName} — ${amt} ${interval}.`,
@@ -1015,7 +1014,6 @@ export async function sendRecurringApprovalEmail(input: {
     const smsResult = await sendSmsNotification(phoneRaw, smsBody);
     if (smsResult.ok) {
       smsSent = true;
-      smsTo = phoneRaw;
     } else {
       smsError = smsResult.error || 'SMS failed';
       console.warn('[recurring sms] failed:', smsError);
@@ -1406,7 +1404,7 @@ export async function restoreRecurringPlanFromArchive(
 
   let { error: insErr } = await admin.from('estimates').upsert(row, { onConflict: 'id' });
   if (insErr) {
-    const lower: Record<string, any> = {};
+    const lower: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(row)) {
       if (k === 'id' || k === 'user_id' || k === 'updated_at') lower[k] = v;
       else lower[k.toLowerCase()] = v;

@@ -222,7 +222,7 @@ export async function POST(request: NextRequest) {
       },
       { status: 500 }
     );
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('documents/save:', e);
     return NextResponse.json({ error: 'Save failed' }, { status: 500 });
   }

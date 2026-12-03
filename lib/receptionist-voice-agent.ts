@@ -213,10 +213,6 @@ function cleanNeedPhrase(s: string): string {
     .trim();
 }
 
-/** Short single-segment reason (first job / first note). */
-function shortReason(lead: VoiceAgentLead): string {
-  return fullReason(lead, 80);
-}
 
 /**
  * Full accumulated need for recap — all job types and | -joined note extras.
@@ -529,7 +525,7 @@ export async function runReceptionistVoiceTurn(input: {
   const company = String(input.businessName || 'our company').slice(0, 120);
   const aniPhone = String(input.callerPhone || '').trim();
   const msg = String(input.callerMessage || '').trim();
-  let stage: CallStage = input.callStage || 'need';
+  const stage: CallStage = input.callStage || 'need';
 
   // Re-derive jobType from stored notes so recap can stay short/natural
   const priorNotes = String(input.collectedNotes || '').trim();
@@ -851,7 +847,7 @@ ${text}`,
   }
 }
 
-function parseAgentJson(raw: string): any | null {
+function parseAgentJson(raw: string): unknown | null {
   const cleaned = raw
     .replace(/^```json\s*/i, '')
     .replace(/^```\s*/i, '')

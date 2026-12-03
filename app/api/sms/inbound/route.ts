@@ -118,7 +118,7 @@ export async function POST(request: NextRequest) {
     return twiml(
       `EstimateAce: Text ${SMS_KEYWORD_OPT_IN} to opt in, ${SMS_KEYWORD_STOP} to opt out, or ${SMS_KEYWORD_HELP} for help.`
     );
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('sms inbound:', e);
     return twiml('EstimateAce: Sorry, something went wrong. Reply HELP for support.');
   }
