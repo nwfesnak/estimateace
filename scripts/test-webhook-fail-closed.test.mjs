@@ -90,6 +90,7 @@ test('Stripe, Twilio, and cron routes already fail closed (503) when their secre
 
   const connect = src('app/api/payments/connect/webhook/route.ts');
   assert.match(connect, /STRIPE_CONNECT_WEBHOOK_SECRET/);
+  assert.match(connect, /STRIPE_CONNECT_ACCOUNTS_WEBHOOK_SECRET/);
   assert.match(connect, /status: 503/);
 
   const twilio = src('lib/twilio-webhook-auth.ts');

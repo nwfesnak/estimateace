@@ -13,6 +13,7 @@ import {
   updateRecurringPlan,
 } from '@/lib/recurring-services';
 import { verifyConnectEventOwner } from '@/lib/connect-account-guard';
+import { constructConnectWebhookEvent, connectWebhookSecrets } from '@/lib/stripe-connect-webhook';
 
 export const runtime = 'nodejs';
 
@@ -26,15 +27,18 @@ export const runtime = 'nodejs';
  *           invoice.payment_failed, customer.subscription.updated,
  *           customer.subscription.deleted, charge.dispute.created,
  *           charge.dispute.closed
- * Signing secret → STRIPE_CONNECT_WEBHOOK_SECRET (separate from STRIPE_WEBHOOK_SECRET).
- *
- * EstimateAce's own subscriptions (plans, crew seats, receptionist) stay on
- * /api/billing/webhook. Every handler here is safe to receive more than once.
+ * Signing secrets (try each one that is set; accept the first that verifies):
+ *   STRIPE_CONNECT_WEBHOOK_SECRET — existing endpoint (may be "Your account")
+ *   STRIPE_CONNECT_ACCOUNTS_WEBHOOK_SECRET — optional second endpoint for
+ *     "Events on Connected accounts" (Stripe cannot switch an existing endpoint).
+ * 503 only when neither secret is set. Separate from STRIPE_WEBHOOK_SECRET
+ * on /api/billing/webhook (EstimateAce's own subscriptions, crew, receptionist).
+ * Every handler here is safe to receive more than once.
  */
 export async function POST(request: NextRequest) {
   const stripe = getStripe();
-  const secret = (process.env.STRIPE_CONNECT_WEBHOOK_SECRET || '').trim();
-  if (!stripe || !secret) {
+  // 503 only when Stripe is missing or neither signing secret is set.
+  if (!stripe || connectWebhookSecrets().length === 0) {
     return NextResponse.json({ error: 'Connect webhook not configured' }, { status: 503 });
   }
 
@@ -44,15 +48,19 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Missing signature' }, { status: 400 });
   }
 
-  let event: Stripe.Event;
-  try {
-    event = stripe.webhooks.constructEvent(body, sig, secret);
-  } catch (err: unknown) {
-    console.error('connect webhook signature:', (err as Error)?.message);
-    return NextResponse.json({ error: `Webhook Error: ${(err as Error)?.message}` }, { status: 400 });
+  const verified = constructConnectWebhookEvent(stripe, body, sig);
+  if (!verified.ok) {
+    if (verified.reason === 'not_configured') {
+      return NextResponse.json({ error: 'Connect webhook not configured' }, { status: 503 });
+    }
+    console.error('connect webhook signature:', verified.error);
+    return NextResponse.json({ error: `Webhook Error: ${verified.error}` }, { status: 400 });
   }
+  const event = verified.event;
 
   const connectedAccount = event.account || null;
+  // One line per delivery so Vercel runtime logs show what Stripe sent (no payload / PII).
+  console.info('connect webhook event', { id: event.id, type: event.type, account: connectedAccount });
   const reqOpts: Stripe.RequestOptions | undefined = connectedAccount
     ? { stripeAccount: connectedAccount }
     : undefined;
@@ -83,14 +91,26 @@ export async function POST(request: NextRequest) {
         if (session.metadata?.purpose === 'job_payment') {
           // ACH: completed fires with payment_status "unpaid"; the async_payment_succeeded
           // event marks it paid later.
-          if (session.payment_status !== 'paid') break;
+          if (session.payment_status !== 'paid') {
+            console.info('connect webhook: job payment not paid yet', {
+              eventId: event.id,
+              type: event.type,
+              payment_status: session.payment_status,
+            });
+            break;
+          }
           if (!(await eventIsFromOwnersAccount(event, session.metadata?.supabase_user_id, 'job_payment'))) {
             break;
           }
           const r = await markDocumentPaidFromJobCheckout(session, {
             stripeAccount: connectedAccount,
+            source: 'webhook',
           });
-          if (!r.ok) console.error('connect webhook job payment:', r.error);
+          if (!r.ok) {
+            console.error('connect webhook job payment:', r.error);
+            // Temporary failure (DB read/write, concurrent edit): 500 so Stripe retries.
+            if (r.retry) throw new Error(`job payment not recorded: ${r.error}`);
+          }
           break;
         }
         if (
