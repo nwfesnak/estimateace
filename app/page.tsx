@@ -7550,23 +7550,31 @@ export default function Home() {
   const removeEmail = (i: number) => setEmails(emails.filter((_, idx) => idx !== i));
   const updateEmail = (i: number, value: string) => { const arr = [...emails]; arr[i] = value; setEmails(arr); };
 
-  const saveNamedEstimate = async () => {
-    // Clicking Save Estimate on an existing estimate saves the settings that were just changed
-    // in Settings (deposit %, payment options, card fee, ...) onto this estimate.
+  /**
+   * Settings changed in Profile → Settings while this saved estimate is open (deposit %, payment
+   * options, card fee, ...) are held in pendingJobSettingsRef. Anything that saves or SENDS the
+   * estimate applies them first, so the editor, the saved estimate, the email/text and the client
+   * link all show the same numbers. Returns the settings to save, or undefined if nothing is pending.
+   */
+  const applyPendingJobSettings = (): JobSettingsSnapshot | undefined => {
     const pending = pendingJobSettingsRef.current;
     const openDocId = String(loadedDocNumberRef.current || '');
     const pendingChanges =
       pending && openDocId && pending.docId === openDocId && documentType !== 'invoice'
         ? pending.changes
         : null;
-    const hasPendingChanges = !!pendingChanges && Object.keys(pendingChanges).length > 0;
-    const settingsWithChanges = hasPendingChanges
-      ? applyJobSettingsChanges(jobSettingsRef.current, pendingChanges)
-      : undefined;
-    if (settingsWithChanges) {
-      jobSettingsRef.current = settingsWithChanges;
-      setJobSettings(settingsWithChanges);
-    }
+    if (!pendingChanges || Object.keys(pendingChanges).length === 0) return undefined;
+    const settingsWithChanges = applyJobSettingsChanges(jobSettingsRef.current, pendingChanges);
+    jobSettingsRef.current = settingsWithChanges;
+    setJobSettings(settingsWithChanges);
+    return settingsWithChanges;
+  };
+
+  const saveNamedEstimate = async () => {
+    // Clicking Save Estimate on an existing estimate saves the settings that were just changed
+    // in Settings (deposit %, payment options, card fee, ...) onto this estimate.
+    const settingsWithChanges = applyPendingJobSettings();
+    const hasPendingChanges = !!settingsWithChanges;
     const result = await saveToDB(
       settingsWithChanges ? { quiet: false, jobSettings: settingsWithChanges } : { quiet: false }
     );
@@ -10005,6 +10013,20 @@ export default function Home() {
             ? pendingJobSettingsRef.current.changes
             : {};
         pendingJobSettingsRef.current = { docId: openDocId, changes: { ...prior, ...changed } };
+      }
+    } else if (!loadedDocNumberRef.current && !freshDocumentRef.current) {
+      // A draft with content that has not been saved yet (so there is no saved copy to update
+      // later): take the changed settings now, otherwise it keeps the old deposit % and its first
+      // save, the email and the client link would all use it.
+      const changed = diffGlobalSettingsForJob(
+        getProfileSettingsCache(),
+        nextProfile,
+        jobSettingsRef.current
+      );
+      if (Object.keys(changed).length > 0) {
+        const merged = applyJobSettingsChanges(jobSettingsRef.current, changed);
+        jobSettingsRef.current = merged;
+        setJobSettings(merged);
       }
     }
     setProfileSettingsCache({
@@ -21159,10 +21181,17 @@ export default function Home() {
                     photos: sendIncludeSitePhotos,
                     renderings: getAiJobRenderingEnabled() && sendIncludeJobRenderings,
                   };
-                  void saveToDB({
+                  // Save BEFORE sending (and apply any Profile settings change still waiting on this
+                  // estimate, e.g. a new deposit %) so the saved estimate, the email/text and the
+                  // client link all agree. The server reads the deposit from this saved copy.
+                  const pendingSendSettings = applyPendingJobSettings();
+                  const presendSave = await saveToDB({
                     quiet: true,
                     jobRenderings,
-                  }).catch(() => {});
+                    ...(pendingSendSettings ? { jobSettings: pendingSendSettings } : {}),
+                  }).catch(() => ({ ok: false }));
+                  if (presendSave.ok && pendingSendSettings) pendingJobSettingsRef.current = null;
+                  const sendSettings = pendingSendSettings ?? jobSettingsRef.current;
 
                   // Slim payload only — avoid non-serializable / huge fields that break send
                   const emailItems = stripItemTranslations((items || []).slice(0, 40)).map((it: any) => ({
@@ -21236,13 +21265,13 @@ export default function Home() {
                       showDiscountOnEstimate: getShowDiscountOnEstimate(),
                       showClientEstimateDisplay: getShowClientEstimateDisplay(),
                       taxAmount,
-                      depositPercent: Number(jobSettings.depositPercentage) || 0,
-                      showDepositOnApproval: jobSettings.showDepositOnApproval !== false,
-                      depositMinimumAmount: Math.max(0, Number(jobSettings.depositMinimumAmount) || 0),
+                      depositPercent: Number(sendSettings.depositPercentage) || 0,
+                      showDepositOnApproval: sendSettings.showDepositOnApproval !== false,
+                      depositMinimumAmount: Math.max(0, Number(sendSettings.depositMinimumAmount) || 0),
                       termsDisplayMode: getTermsDisplayMode(),
                       lineItemColumns: getJobLineItemColumns(),
-                      chargeCCFee: jobSettings.chargeCCFee === true,
-                      ccFeePercentage: Number(jobSettings.ccFeePercentage) || 0,
+                      chargeCCFee: sendSettings.chargeCCFee === true,
+                      ccFeePercentage: Number(sendSettings.ccFeePercentage) || 0,
                       breakdownSettings: {
                         showMaterialBreakdownOnEstimate:
                           !!estimateBreakdownSettings.showMaterialBreakdownOnEstimate,
@@ -21279,8 +21308,9 @@ export default function Home() {
                   if (json.smsSent?.length) {
                     parts.push(`SMS sent to: ${json.smsSent.join(', ')}`);
                   }
-                  if (json.errors?.length) {
-                    parts.push(`Some failed: ${json.errors.join('; ')}`);
+                  const sendProblems: string[] = Array.isArray(json.errors) ? json.errors : [];
+                  if (sendProblems.length) {
+                    parts.push(`NOT sent: ${sendProblems.join('; ')}`);
                   }
                   if (!parts.length) {
                     parts.push('Request completed, but no recipients were confirmed.');
@@ -21299,8 +21329,14 @@ export default function Home() {
                   } else {
                     parts.push('No media attachments included');
                   }
+                  // A failed text or email must not hide under a green check mark.
+                  const docWord = documentType === 'invoice' ? 'Invoice' : 'Estimate';
                   showMessage(
-                    `✅ ${documentType === 'invoice' ? 'Invoice' : 'Estimate'} sent!\n${parts.join('\n')}`
+                    `${
+                      sendProblems.length
+                        ? `⚠️ ${docWord} was only partly sent.`
+                        : `✅ ${docWord} sent!`
+                    }\n${parts.join('\n')}`
                   );
                   if (documentType === 'invoice') {
                     const sentStamp = new Date().toISOString();
