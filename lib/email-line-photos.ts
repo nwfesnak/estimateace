@@ -10,6 +10,7 @@
  *   `includeSitePhotos`).
  */
 import { LINE_PHOTO_LIMIT } from '@/lib/line-item-photos';
+import { AI_RENDERING_DISCLAIMER, AI_RENDERING_SECTION_TITLE } from '@/lib/job-render-placement';
 
 /*
  * Tappable photos: every thumbnail is wrapped in a link to the SAME /client/approve?token=…
@@ -131,7 +132,7 @@ export function emailSitePhotosBlockHtml(
 
 export type EmailRendering = { lineDescription: string; notes: string; beforeUrl: string; afterUrl: string };
 
-/** Before / after concept renderings block (each picture links to the approve page). '' when empty. */
+/** AI Rendering Photos block with the AI-rendering disclaimer (each picture links to the approve page). '' when empty. */
 export function emailRenderingsBlockHtml(renderings: EmailRendering[], esc: Esc, linkUrl?: string): string {
   if (!renderings.length) return '';
   const blocks = renderings
@@ -152,8 +153,11 @@ export function emailRenderingsBlockHtml(renderings: EmailRendering[], esc: Esc,
             'View this picture larger'
           )
         : '';
-      return `<div style="margin:8px 0;">${before} ${after}</div>`;
+      const label = r.lineDescription
+        ? `<p style="font-size:12px;color:#334155;margin:0 0 4px;">${esc(r.lineDescription)}</p>`
+        : '';
+      return `<div style="margin:8px 0;">${label}${before} ${after}</div>`;
     })
     .join('');
-  return `<div style="margin-top:16px;"><p style="font-size:13px;font-weight:600;margin:0 0 4px;">Before / after (concept renderings)</p><p style="font-size:11px;color:#92400e;margin:0 0 8px;">Concept rendering: AI illustration of the finished work, not a guarantee. Actual results may vary; the written estimate controls.</p>${emailPhotoTapHintHtml(linkUrl, '0 0 4px')}${blocks}</div>`;
+  return `<div style="margin-top:16px;"><p style="font-size:13px;font-weight:600;margin:0 0 4px;">${esc(AI_RENDERING_SECTION_TITLE)}</p><p style="font-size:12px;font-weight:600;color:#92400e;margin:0 0 8px;">${esc(AI_RENDERING_DISCLAIMER)}</p>${emailPhotoTapHintHtml(linkUrl, '0 0 4px')}${blocks}</div>`;
 }

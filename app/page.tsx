@@ -244,6 +244,20 @@ import {
 } from '@/lib/turnstile';
 import { todayDateKey, parseDateOnly } from '@/lib/local-date';
 import { addClosedJobKey, closedWorkAtMs, tightJobMatchClosesEstimate, type ClosedJobKeys } from '@/lib/closed-work-match';
+import {
+  AI_RENDERING_DISCLAIMER,
+  AI_RENDERING_SECTION_TITLE,
+  MAX_RENDER_PHOTOS_PER_GENERATE,
+  lineRenderings,
+  placeRendering,
+  placedRenderings,
+  renderingPlacement,
+  renderPhotosToGenerate,
+  sectionRenderings,
+  splitRenderPhotos,
+  type PlacementTarget,
+  type RenderingPlacement,
+} from '@/lib/job-render-placement';
 
 const DEFAULT_DISCOUNT_NAMES = ['Military', 'Return customer'];
 
@@ -575,15 +589,16 @@ export default function Home() {
       photoFolderOpen: "Close photo folder",
       photoFolderCount: "{count} site photos",
       jobRenderSection: "AI Job Renderings",
-      jobRenderHint: "Upload or pick a site photo, link it to a description line, and AI will draw a realistic after photo of the completed work.",
-      jobRenderGenerate: "Generate completed look",
+      jobRenderHint: "Take or choose photos, describe the finished work, and AI draws a rendering. Then put it on a line item or in the AI Rendering Photos section of the estimate / invoice.",
+      jobRenderGenerate: "Generate rendering",
       jobRenderLinkLine: "Link to description line",
-      jobRenderPickPhoto: "Pick a site photo",
-      jobRenderUpload: "Upload photo",
-      jobRenderNotes: "Extra notes (optional)",
-      jobRenderBefore: "Before (site)",
+      jobRenderPickPhoto: "Take or choose photos",
+      jobRenderTakePhoto: "Take photo",
+      jobRenderUpload: "Choose photos",
+      jobRenderNotes: "Describe the finished work",
+      jobRenderBefore: "Before",
       jobRenderAfter: "After (AI rendering)",
-      jobRenderEmpty: "No renderings yet — add a photo and link a line below.",
+      jobRenderEmpty: "No renderings yet — add a photo and a description above.",
       receiptFolderTitle: "Receipt folder",
       receiptFolderClosed: "Click to open all receipts",
       receiptFolderOpen: "Close receipt folder",
@@ -722,15 +737,16 @@ export default function Home() {
       photoFolderOpen: "Cerrar carpeta de fotos",
       photoFolderCount: "{count} fotos del sitio",
       jobRenderSection: "Renderizados IA del Trabajo",
-      jobRenderHint: "Sube o elige una foto del sitio, enlázala a una línea de descripción y la IA dibujará cómo se verá el trabajo terminado.",
-      jobRenderGenerate: "Generar aspecto terminado",
+      jobRenderHint: "Toma o elige fotos, describe el trabajo terminado y la IA dibuja un renderizado. Luego ponlo en una línea o en la sección AI Rendering Photos del estimado / factura.",
+      jobRenderGenerate: "Generar renderizado",
       jobRenderLinkLine: "Enlazar a línea de descripción",
-      jobRenderPickPhoto: "Elegir foto del sitio",
-      jobRenderUpload: "Subir foto",
-      jobRenderNotes: "Notas extra (opcional)",
-      jobRenderBefore: "Antes (sitio)",
+      jobRenderPickPhoto: "Toma o elige fotos",
+      jobRenderTakePhoto: "Tomar foto",
+      jobRenderUpload: "Elegir fotos",
+      jobRenderNotes: "Describe el trabajo terminado",
+      jobRenderBefore: "Antes",
       jobRenderAfter: "Después (render IA)",
-      jobRenderEmpty: "Sin renderizados — agrega una foto y enlaza una línea abajo.",
+      jobRenderEmpty: "Sin renderizados — agrega una foto y una descripción arriba.",
       receiptFolderTitle: "Carpeta de recibos",
       receiptFolderClosed: "Clic para ver todos los recibos",
       receiptFolderOpen: "Cerrar carpeta de recibos",
@@ -869,15 +885,16 @@ export default function Home() {
       photoFolderOpen: "Fermer le dossier de photos",
       photoFolderCount: "{count} photos du chantier",
       jobRenderSection: "Rendus IA du chantier",
-      jobRenderHint: "Téléversez ou choisissez une photo, liez-la à une ligne de description, et l'IA dessine l'aspect une fois le travail terminé.",
-      jobRenderGenerate: "Générer l'aspect terminé",
+      jobRenderHint: "Prenez ou choisissez des photos, décrivez le travail terminé et l'IA dessine un rendu. Placez-le ensuite sur une ligne ou dans la section AI Rendering Photos du devis / de la facture.",
+      jobRenderGenerate: "Générer le rendu",
       jobRenderLinkLine: "Lier à une ligne de description",
-      jobRenderPickPhoto: "Choisir une photo du chantier",
-      jobRenderUpload: "Téléverser une photo",
-      jobRenderNotes: "Notes supplémentaires (optionnel)",
-      jobRenderBefore: "Avant (chantier)",
+      jobRenderPickPhoto: "Prendre ou choisir des photos",
+      jobRenderTakePhoto: "Prendre une photo",
+      jobRenderUpload: "Choisir des photos",
+      jobRenderNotes: "Décrivez le travail terminé",
+      jobRenderBefore: "Avant",
       jobRenderAfter: "Après (rendu IA)",
-      jobRenderEmpty: "Aucun rendu — ajoutez une photo et liez une ligne ci-dessous.",
+      jobRenderEmpty: "Aucun rendu — ajoutez une photo et une description ci-dessus.",
       receiptFolderTitle: "Dossier des reçus",
       receiptFolderClosed: "Cliquez pour ouvrir tous les reçus",
       receiptFolderOpen: "Fermer le dossier des reçus",
@@ -998,6 +1015,8 @@ export default function Home() {
     createdAt: string;
     status?: 'ready' | 'error';
     error?: string;
+    /** Where it shows: on a line item, in the AI Rendering Photos section, or not yet placed. Missing = section (older saves). */
+    placement?: RenderingPlacement;
   };
   const [jobRenderings, setJobRenderings] = useState<JobRendering[]>([]);
   const [jobRenderBusy, setJobRenderBusy] = useState(false);
@@ -1005,11 +1024,19 @@ export default function Home() {
   const [jobRenderRefineBusyId, setJobRenderRefineBusyId] = useState<string | null>(null);
   /** Per-rendering refine text box values */
   const [jobRenderRefineDrafts, setJobRenderRefineDrafts] = useState<Record<string, string>>({});
-  const [jobRenderSourcePath, setJobRenderSourcePath] = useState('');
-  const [jobRenderLineId, setJobRenderLineId] = useState<number | null>(null);
-  const [jobRenderNotes, setJobRenderNotes] = useState('');
+  /** Photos taken / picked for AI renderings only (profile._jobRenderPhotos). Never Site Photos. */
+  const [jobRenderPhotos, setJobRenderPhotos] = useState<string[]>([]);
+  const jobRenderPhotosRef = useRef<string[]>([]);
+  jobRenderPhotosRef.current = jobRenderPhotos;
+  /** Rendering photos selected for the next Generate tap */
+  const [jobRenderSelectedPaths, setJobRenderSelectedPaths] = useState<string[]>([]);
+  /** What the finished work should look like (sent to the AI as the scope) */
+  const [jobRenderDescription, setJobRenderDescription] = useState('');
+  /** Per-rendering line picked in the "Attach to a line item" placement control */
+  const [jobRenderPlaceLineDrafts, setJobRenderPlaceLineDrafts] = useState<Record<string, string>>({});
   const [jobRenderDisplayMap, setJobRenderDisplayMap] = useState<Record<string, string>>({});
   const jobRenderUploadRef = useRef<HTMLInputElement>(null);
+  const jobRenderCameraRef = useRef<HTMLInputElement>(null);
   const [videoUrls, setVideoUrls] = useState<string[]>([]);
   const [receiptUrls, setReceiptUrls] = useState<string[]>([]);
 
@@ -1085,6 +1112,12 @@ export default function Home() {
   const linePhotoRefsKey = allLinePhotoRefs(items).join('|');
   /** Site Photos section size: site photos + line photos (derived). Drives the Send switch. */
   const sitePhotoSectionTotal = siteSectionPhotoCount(photoUrls, items);
+  /** Line ids on this document (a rendering placed on a deleted line becomes unplaced). */
+  const renderLineIds = items.map((row) => row.id);
+  /** Renderings in the "AI Rendering Photos" section of the estimate / invoice. */
+  const sectionJobRenderings = sectionRenderings(jobRenderings, renderLineIds);
+  /** Renderings shown anywhere on the document (section + under a line). */
+  const placedJobRenderings = placedRenderings(jobRenderings, renderLineIds);
   useEffect(() => {
     const refs = linePhotoRefsKey ? linePhotoRefsKey.split('|') : [];
     const missing = refs.filter((r) => !linePhotoDisplayUrls[r]);
@@ -1116,7 +1149,7 @@ export default function Home() {
         if (r.sourcePath) paths.add(r.sourcePath);
         if (r.resultPath) paths.add(r.resultPath);
       }
-      if (jobRenderSourcePath) paths.add(jobRenderSourcePath);
+      for (const p of jobRenderPhotos) paths.add(p);
       const map: Record<string, string> = {};
       await Promise.all(
         Array.from(paths).map(async (p) => {
@@ -1130,7 +1163,7 @@ export default function Home() {
     return () => {
       cancelled = true;
     };
-  }, [jobRenderings, jobRenderSourcePath, supabase]);
+  }, [jobRenderings, jobRenderPhotos, supabase]);
 
   const [dueDate, setDueDate] = useState('');
   const [paymentStatus, setPaymentStatus] = useState<'pending' | 'paid'>('pending');
@@ -1756,8 +1789,10 @@ export default function Home() {
     _mileageLogs: mileageForJob,
     // Per-job labor entries (hours × rate + memo)
     _laborLogs: laborForJob,
-    // AI before→after renderings linked to description lines
+    // AI before→after renderings (placed on a line or in the AI Rendering Photos section)
     _jobRenderings: jobRenderingsRef.current,
+    // Photos taken for AI renderings (kept apart from Site Photos)
+    _jobRenderPhotos: jobRenderPhotosRef.current,
     // Approved estimate (schedule without invoicing)
     ...(estimateApprovedAt
       ? {
@@ -2527,6 +2562,37 @@ export default function Home() {
           </div>
         )}
       </>
+    );
+  };
+
+  /** AI renderings the user attached to one line item (document views), with the disclaimer. */
+  const renderLineRenderingThumbs = (item: { id?: unknown }, lineNumber: number, show = true) => {
+    if (!show || !getAiJobRenderingEnabled()) return null;
+    const list = lineRenderings(jobRenderings, item?.id as string | number | null | undefined);
+    if (list.length === 0) return null;
+    return (
+      <div className="mt-2 break-inside-avoid" data-testid="doc-line-renderings">
+        <div className="text-[11px] font-semibold text-violet-800">AI rendering</div>
+        <div className="mt-1 flex flex-wrap gap-2">
+          {list.map((r, ri) => {
+            const url = r.resultPath ? jobRenderDisplayMap[r.resultPath] : '';
+            return url ? (
+              // eslint-disable-next-line @next/next/no-img-element -- signed storage URL, also rendered into the invoice
+              <img
+                key={r.id}
+                src={url}
+                alt={`Line ${lineNumber} AI rendering ${ri + 1}`}
+                className="h-24 w-auto max-w-[10rem] rounded-md border border-violet-200 bg-violet-50/30"
+              />
+            ) : (
+              <div key={r.id} className="h-24 w-32 rounded-md border border-dashed border-violet-200 bg-violet-50" />
+            );
+          })}
+        </div>
+        <p className="mt-1 text-[11px] font-semibold text-amber-900" data-testid="ai-rendering-disclaimer">
+          ⚠️ {AI_RENDERING_DISCLAIMER}
+        </p>
+      </div>
     );
   };
 
@@ -3568,6 +3634,8 @@ export default function Home() {
     setEmails(['']);
     setTerms('');
     setPhotoUrls([]);
+    jobRenderPhotosRef.current = [];
+    setJobRenderPhotos([]);
     clientMediaShareRef.current = null;
     setVideoUrls([]);
     setReceiptUrls([]);
@@ -3784,7 +3852,12 @@ export default function Home() {
         ((local.photoUrls as unknown[]) || []).length +
         ((local.items as Array<{ photos?: unknown[] }>) || []).reduce((n, it) => n + (it?.photos?.length || 0), 0);
       const after = m.photoUrls.length + m.items.reduce((n, it) => n + (((it as { photos?: unknown[] }).photos) || []).length, 0);
-      setPhotoUrls(m.photoUrls);
+      {
+        const split = splitRenderPhotos(m.photoUrls, m.jobRenderPhotos);
+        setPhotoUrls(split.sitePhotos);
+        jobRenderPhotosRef.current = split.renderPhotos;
+        setJobRenderPhotos(split.renderPhotos);
+      }
       setVideoUrls(m.videoUrls);
       setReceiptUrls(m.receiptUrls);
       setReceiptDetails(m.receiptDetails);
@@ -3823,6 +3896,7 @@ export default function Home() {
     const profileSnap: Record<string, unknown> = {
       ...baseProfile,
       _jobRenderings: overrides?.jobRenderings ?? jobRenderingsRef.current ?? baseProfile._jobRenderings,
+      _jobRenderPhotos: overrides?.jobRenderPhotos ?? jobRenderPhotosRef.current ?? baseProfile._jobRenderPhotos,
       _mileageLogs: overrides?.mileageLogs ?? jobMileageLogs ?? baseProfile._mileageLogs,
       _laborLogs: overrides?.laborLogs ?? jobLaborLogs ?? baseProfile._laborLogs,
       _discount: baseProfile._discount || {
@@ -3917,6 +3991,8 @@ export default function Home() {
     receiptDetails?: any[];
     /** AI job renderings (avoids stale state after generate) */
     jobRenderings?: JobRendering[];
+    /** Photos taken for AI renderings (avoids stale state right after upload / delete) */
+    jobRenderPhotos?: string[];
     /** Per-job settings snapshot override (avoids stale state on toggle) */
     jobSettings?: JobSettingsSnapshot;
     /** Per-job mileage log (avoids stale state after Add trip) */
@@ -3969,6 +4045,7 @@ export default function Home() {
       mileageLogs: options?.mileageLogs,
       laborLogs: options?.laborLogs,
       jobRenderings: options?.jobRenderings,
+      jobRenderPhotos: options?.jobRenderPhotos,
       amountPaid: options?.amountPaid,
       paymentStatus: options?.paymentStatus,
       paymentMethod: options?.paymentMethod,
@@ -3997,6 +4074,7 @@ export default function Home() {
     const milesToSave = options?.mileageLogs ?? jobMileageLogs;
     const laborToSave = options?.laborLogs ?? jobLaborLogs;
     const renderingsToSave = options?.jobRenderings ?? jobRenderingsRef.current;
+    const renderPhotosToSave = options?.jobRenderPhotos ?? jobRenderPhotosRef.current;
     const itemsToSave = itemsRef.current || items || [];
     if (options && 'invoiceSentAt' in options) {
       invoiceSentAtRef.current = options.invoiceSentAt || null;
@@ -4032,6 +4110,7 @@ export default function Home() {
           options?.jobSettings
         ),
         _jobRenderings: renderingsToSave,
+        _jobRenderPhotos: renderPhotosToSave,
         ...(sentAtToSave ? { _invoiceSentAt: sentAtToSave } : {}),
       },
       documentType: options?.documentType || documentType || 'estimate',
@@ -4824,10 +4903,7 @@ export default function Home() {
       const removedPath = photoUrls[index];
       const nextPhotos = photoUrls.filter((_, i) => i !== index);
       setPhotoUrls(nextPhotos);
-      // Clear job-rendering selection if that photo was chosen
-      if (removedPath && jobRenderSourcePath === removedPath) {
-        setJobRenderSourcePath('');
-      }
+      void removedPath;
       void saveToDB({ photoUrls: nextPhotos, quiet: true });
       showMessage('Photo removed from this estimate.');
       return;
@@ -4901,21 +4977,34 @@ export default function Home() {
     }
   };
 
-  /** Delete a photo from the job-rendering picker (also removes it from Site Photos). */
-  const removeJobRenderSourcePhoto = (index: number) => {
-    if (index < 0 || index >= photoUrls.length) return;
+  /**
+   * Remove a photo from the AI rendering photos (Site Photos are never touched). Renderings
+   * already made from it keep their before picture.
+   */
+  const removeJobRenderPhoto = (path: string) => {
+    if (!jobRenderPhotosRef.current.includes(path)) return;
     if (
       typeof window !== 'undefined' &&
-      !window.confirm('Delete this photo? It will be removed from Site Photos and job rendering.')
+      !window.confirm('Remove this photo from AI renderings? Site Photos are not affected.')
     ) {
       return;
     }
-    removeMedia('photo', index);
+    const next = jobRenderPhotosRef.current.filter((p) => p !== path);
+    jobRenderPhotosRef.current = next;
+    setJobRenderPhotos(next);
+    setJobRenderSelectedPaths((prev) => prev.filter((p) => p !== path));
+    void saveToDB({ jobRenderPhotos: next, quiet: true });
   };
 
-  /** Clear the currently selected job-rendering photo without deleting it. */
-  const clearJobRenderSourceSelection = () => {
-    setJobRenderSourcePath('');
+  const toggleJobRenderPhotoSelected = (path: string) => {
+    setJobRenderSelectedPaths((prev) => {
+      if (prev.includes(path)) return prev.filter((p) => p !== path);
+      if (prev.length >= MAX_RENDER_PHOTOS_PER_GENERATE) {
+        showMessage(`Pick up to ${MAX_RENDER_PHOTOS_PER_GENERATE} photos per rendering run.`);
+        return prev;
+      }
+      return [...prev, path];
+    });
   };
 
   const confirmRemoveVideo = (index: number) => {
@@ -5694,7 +5783,14 @@ export default function Home() {
     setPaymentStatus(est.paymentStatus || 'pending');
     setAmountPaid(est.amountPaid || 0);
     setPaymentMethod(est.paymentMethod || '');
-    setPhotoUrls(est.photoUrls || []);
+    {
+      // Site Photos and AI rendering photos are separate. Older saves put rendering uploads
+      // (…/render/source-…) in photoUrls: show them with the renderings, not as Site Photos.
+      const split = splitRenderPhotos(est.photoUrls || [], est.profile?._jobRenderPhotos);
+      setPhotoUrls(split.sitePhotos);
+      jobRenderPhotosRef.current = split.renderPhotos;
+      setJobRenderPhotos(split.renderPhotos);
+    }
     {
       const cm = est.profile?._clientMedia;
       clientMediaShareRef.current =
@@ -5729,12 +5825,15 @@ export default function Home() {
                 createdAt: String(r.createdAt || new Date().toISOString()),
                 status: r.status === 'error' ? 'error' : 'ready',
                 error: r.error ? String(r.error) : undefined,
+                ...(r.placement === 'line' || r.placement === 'section' || r.placement === 'unplaced'
+                  ? { placement: r.placement as RenderingPlacement }
+                  : {}),
               }))
           : []
       );
-      setJobRenderSourcePath('');
-      setJobRenderLineId(null);
-      setJobRenderNotes('');
+      setJobRenderSelectedPaths([]);
+      setJobRenderDescription('');
+      setJobRenderPlaceLineDrafts({});
       setJobRenderRefineDrafts({});
       setJobRenderRefineBusyId(null);
     }
@@ -6091,9 +6190,11 @@ export default function Home() {
     setPhotoUrls([]); setVideoUrls([]); setReceiptUrls([]); setReceiptDetails([]); setJobMileageLogs([]);
     clientMediaShareRef.current = null;
     setJobRenderings([]);
-    setJobRenderSourcePath('');
-    setJobRenderLineId(null);
-    setJobRenderNotes('');
+    jobRenderPhotosRef.current = [];
+    setJobRenderPhotos([]);
+    setJobRenderSelectedPaths([]);
+    setJobRenderDescription('');
+    setJobRenderPlaceLineDrafts({});
     setJobRenderRefineDrafts({});
     setJobRenderRefineBusyId(null);
     setPhotosFolderOpen(false);
@@ -6915,92 +7016,83 @@ export default function Home() {
     return filePath;
   };
 
+  /** Add photos taken / picked in the AI Renderings section (they never join Site Photos). */
   const handleJobRenderSourceUpload = async (files: FileList | null) => {
     if (!files?.length) return;
     if (!user || !supabase) {
       showMessage('Please log in before uploading photos.');
       return;
     }
-    showMessage('Uploading photo for rendering…');
+    const list = Array.from(files).slice(0, MAX_RENDER_PHOTOS_PER_GENERATE);
+    showMessage(list.length > 1 ? `Uploading ${list.length} photos for rendering…` : 'Uploading photo for rendering…');
     try {
-      const prepared = await prepareFileForMediaUpload(files[0], 'photo');
-      if (!prepared) {
-        showMessage('Could not read that photo. Try another image.');
+      const added: string[] = [];
+      for (const file of list) {
+        const prepared = await prepareFileForMediaUpload(file, 'photo');
+        if (!prepared) continue;
+        const path = await uploadJobRenderBlob(prepared.blob, 'source');
+        if (path) added.push(path);
+      }
+      if (added.length === 0) {
+        showMessage('Upload failed. Try another photo.');
         return;
       }
-      const path = await uploadJobRenderBlob(prepared.blob, 'source');
-      if (!path) {
-        showMessage('Upload failed. Try again.');
-        return;
-      }
-      // Also keep it in Site Photos so the job has the before shot on file
-      const nextPhotos = [...photoUrls, path];
-      setPhotoUrls(nextPhotos);
-      setJobRenderSourcePath(path);
-      void saveToDB({ photoUrls: nextPhotos, quiet: true });
-      showMessage('Photo ready — link a description line and generate.');
+      // Rendering photos only: Site Photos stay exactly as the user left them.
+      const next = [...jobRenderPhotosRef.current, ...added.filter((p) => !jobRenderPhotosRef.current.includes(p))];
+      jobRenderPhotosRef.current = next;
+      setJobRenderPhotos(next);
+      setJobRenderSelectedPaths((prev) =>
+        renderPhotosToGenerate([...prev, ...added], next)
+      );
+      void saveToDB({ jobRenderPhotos: next, quiet: true });
+      showMessage(
+        added.length < list.length
+          ? `${added.length} of ${list.length} photos ready — some could not be read.`
+          : 'Photo ready — describe the finished work and generate.'
+      );
     } catch (err) {
       console.error(err);
       showMessage('Could not upload photo for rendering.');
     } finally {
       if (jobRenderUploadRef.current) jobRenderUploadRef.current.value = '';
+      if (jobRenderCameraRef.current) jobRenderCameraRef.current.value = '';
     }
   };
 
-  /** True when photo + work description are ready for AI completed look */
-  const getJobRenderLineDescription = useCallback((): {
-    lineDescription: string;
-    line: (typeof items)[0] | null;
-  } => {
-    const line =
-      jobRenderLineId != null
-        ? items.find((row) => Number(row.id) === Number(jobRenderLineId)) || null
-        : null;
-    const fromLine = String(line?.description || '').trim();
-    const fromNotes = jobRenderNotes.trim();
-    // Prefer linked line description; fall back to notes if user typed the scope there
-    const lineDescription = fromLine || fromNotes;
-    return { lineDescription, line };
-  }, [jobRenderLineId, items, jobRenderNotes]);
-
+  /** Rendering photos the next Generate tap will use (selected, still on the list). */
+  const jobRenderGeneratePaths = renderPhotosToGenerate(jobRenderSelectedPaths, jobRenderPhotos);
   const jobRenderCanGenerate =
     !jobRenderBusy &&
-    !!jobRenderSourcePath &&
-    getJobRenderLineDescription().lineDescription.length >= 3;
+    jobRenderGeneratePaths.length > 0 &&
+    jobRenderDescription.trim().length >= 3;
 
-  // Auto-select photo / line so the Generate button can go live without extra taps
+  // One rendering photo and nothing selected: select it so Generate can go live.
   useEffect(() => {
-    if (!jobRenderSourcePath && photoUrls.length === 1) {
-      setJobRenderSourcePath(photoUrls[0]);
+    if (jobRenderSelectedPaths.length === 0 && jobRenderPhotos.length === 1) {
+      setJobRenderSelectedPaths([jobRenderPhotos[0]]);
     }
-  }, [photoUrls, jobRenderSourcePath]);
-
-  useEffect(() => {
-    if (jobRenderLineId != null) {
-      // Keep selection if line still exists
-      const stillThere = items.some((row) => Number(row.id) === Number(jobRenderLineId));
-      if (stillThere) return;
-    }
-    const withDesc = items.find((row) => String(row.description || '').trim().length >= 3);
-    if (withDesc) setJobRenderLineId(Number(withDesc.id));
-  }, [items, jobRenderLineId]);
+  }, [jobRenderPhotos, jobRenderSelectedPaths]);
 
   const generateJobRendering = async () => {
     if (jobRenderBusy) return;
-    if (!jobRenderSourcePath) {
-      showMessage('Pick or upload a site photo first (step 1).');
+    const sources = renderPhotosToGenerate(jobRenderSelectedPaths, jobRenderPhotosRef.current);
+    if (sources.length === 0) {
+      showMessage('Take or pick a photo first (step 1).');
       return;
     }
-    const { lineDescription, line } = getJobRenderLineDescription();
-    if (!lineDescription || lineDescription.length < 3) {
-      showMessage(
-        'Add a line description (step 2) or type what the finished job looks like in notes (step 3).'
-      );
+    const lineDescription = jobRenderDescription.trim();
+    if (lineDescription.length < 3) {
+      showMessage('Describe what the finished work should look like (step 2).');
       return;
     }
 
     setJobRenderBusy(true);
-    showMessage('AI is drawing the completed job look… (can take up to a minute)');
+    showMessage(
+      sources.length > 1
+        ? `AI is drawing ${sources.length} renderings… (up to a minute each)`
+        : 'AI is drawing the rendering… (can take up to a minute)'
+    );
+    let made = 0;
     try {
       if (!supabase) throw new Error('Not connected. Refresh and log in again.');
       const {
@@ -7013,19 +7105,6 @@ export default function Home() {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${session.access_token}`,
       };
-
-      const notesExtra =
-        line && String(line.description || '').trim()
-          ? jobRenderNotes.trim() || undefined
-          : undefined;
-
-      // Tiny request: server loads photo from storage (fixes Failed to fetch from huge bodies)
-      const storagePath =
-        extractMediaStoragePath(jobRenderSourcePath) ||
-        (!String(jobRenderSourcePath).startsWith('http') ? jobRenderSourcePath : '');
-      if (!storagePath) {
-        throw new Error('Could not resolve site photo path. Re-upload the photo and try again.');
-      }
 
       // Health check — clear errors for missing env / undeployed route
       try {
@@ -7051,84 +7130,123 @@ export default function Home() {
         }
       }
 
-      let res: Response;
-      try {
-        res = await fetch('/api/job-render', {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            storagePath,
-            lineDescription,
-            notes: notesExtra,
-          }),
-        });
-      } catch (netErr: any) {
-        console.error('job-render network error', netErr);
-        throw new Error(
-          isOpsAdmin
-            ? 'Network error reaching /api/job-render. Wait for Vercel deploy to finish, hard-refresh, and confirm GROK_API_KEY + SUPABASE_SERVICE_ROLE_KEY are set.'
-            : 'Network error reaching AI render. Please wait a moment and try again.'
-        );
-      }
+      // One request per photo: the same /api/job-render route, so each one goes through the
+      // existing AI allowance / credits / rate-limit checks. Stops at the first refusal.
+      for (const sourcePath of sources) {
+        // Tiny request: server loads photo from storage (fixes Failed to fetch from huge bodies)
+        const storagePath =
+          extractMediaStoragePath(sourcePath) ||
+          (!String(sourcePath).startsWith('http') ? sourcePath : '');
+        if (!storagePath) {
+          throw new Error('Could not resolve the photo path. Re-upload the photo and try again.');
+        }
 
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || data.error) {
-        throw new Error(data.error || `AI rendering failed (HTTP ${res.status})`);
-      }
+        let res: Response;
+        try {
+          res = await fetch('/api/job-render', {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              storagePath,
+              lineDescription,
+            }),
+          });
+        } catch (netErr: any) {
+          console.error('job-render network error', netErr);
+          throw new Error(
+            isOpsAdmin
+              ? 'Network error reaching /api/job-render. Wait for Vercel deploy to finish, hard-refresh, and confirm GROK_API_KEY + SUPABASE_SERVICE_ROLE_KEY are set.'
+              : 'Network error reaching AI render. Please wait a moment and try again.'
+          );
+        }
 
-      let resultPath = typeof data.resultPath === 'string' ? data.resultPath : '';
-      if (!resultPath && typeof data.imageBase64 === 'string' && data.imageBase64.startsWith('data:image/')) {
-        const resultRes = await fetch(data.imageBase64);
-        const resultBlob = await resultRes.blob();
-        resultPath = (await uploadJobRenderBlob(resultBlob, 'result')) || '';
-      } else if (!resultPath && typeof data.imageUrl === 'string' && data.imageUrl.startsWith('http')) {
-        const resultRes = await fetch(data.imageUrl);
-        if (!resultRes.ok) throw new Error('Could not download the AI rendering');
-        const resultBlob = await resultRes.blob();
-        resultPath = (await uploadJobRenderBlob(resultBlob, 'result')) || '';
-      }
-      if (!resultPath) {
-        throw new Error('AI did not return a saved image. Try again.');
-      }
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.error) {
+          throw new Error(data.error || `AI rendering failed (HTTP ${res.status})`);
+        }
 
-      const entry: JobRendering = {
-        id: `jr-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        sourcePath: jobRenderSourcePath,
-        resultPath,
-        lineItemId: line?.id != null ? Number(line.id) : null,
-        lineDescription,
-        notes: notesExtra || '',
-        createdAt: new Date().toISOString(),
-        status: 'ready',
-      };
-      const next = [entry, ...jobRenderingsRef.current];
-      jobRenderingsRef.current = next;
-      setJobRenderings(next);
-      setJobRenderNotes('');
-      await saveToDB({ jobRenderings: next, quiet: false });
-      showMessage('✅ AI completed-job rendering saved. Scroll to view before / after.');
+        let resultPath = typeof data.resultPath === 'string' ? data.resultPath : '';
+        if (!resultPath && typeof data.imageBase64 === 'string' && data.imageBase64.startsWith('data:image/')) {
+          const resultRes = await fetch(data.imageBase64);
+          const resultBlob = await resultRes.blob();
+          resultPath = (await uploadJobRenderBlob(resultBlob, 'result')) || '';
+        } else if (!resultPath && typeof data.imageUrl === 'string' && data.imageUrl.startsWith('http')) {
+          const resultRes = await fetch(data.imageUrl);
+          if (!resultRes.ok) throw new Error('Could not download the AI rendering');
+          const resultBlob = await resultRes.blob();
+          resultPath = (await uploadJobRenderBlob(resultBlob, 'result')) || '';
+        }
+        if (!resultPath) {
+          throw new Error('AI did not return a saved image. Try again.');
+        }
+
+        // New renderings wait for the user to choose where they go (line item or section).
+        const entry: JobRendering = {
+          id: `jr-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          sourcePath,
+          resultPath,
+          lineItemId: null,
+          lineDescription,
+          notes: '',
+          createdAt: new Date().toISOString(),
+          status: 'ready',
+          placement: 'unplaced',
+        };
+        const next = [entry, ...jobRenderingsRef.current];
+        jobRenderingsRef.current = next;
+        setJobRenderings(next);
+        await saveToDB({ jobRenderings: next, quiet: false });
+        made += 1;
+      }
+      setJobRenderDescription('');
+      setJobRenderSelectedPaths([]);
+      showMessage(
+        made > 1
+          ? `✅ ${made} AI renderings ready. Choose where each one goes below.`
+          : '✅ AI rendering ready. Choose where it goes below.'
+      );
     } catch (err: any) {
       console.error('generateJobRendering failed:', err);
-      const msg = err?.message || 'Could not generate rendering';
-      if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) {
+      const raw = err?.message || 'Could not generate rendering';
+      const msg = made > 0 ? `${made} rendering${made === 1 ? '' : 's'} saved, then: ${raw}` : raw;
+      if (/Failed to fetch|NetworkError|Load failed/i.test(raw)) {
         showMessage(
           isOpsAdmin
             ? '❌ Network error. Wait for Vercel deploy, hard-refresh, set GROK_API_KEY + SUPABASE_SERVICE_ROLE_KEY, try again.'
             : '❌ Network error. Please wait a moment and try again.'
         );
-      } else if (/Rate limit/i.test(msg)) showMessage(`⏳ ${msg}`);
-      else if (/Unauthorized|log in/i.test(msg)) showMessage('🔒 Please log in to use AI renderings.');
-      else if (/GROK_API_KEY|XAI_API_KEY|API key/i.test(msg)) showMessage(`🔑 ${msg}`);
-      else if (/SERVICE_ROLE/i.test(msg))
+      } else if (/Rate limit/i.test(raw)) showMessage(`⏳ ${msg}`);
+      else if (/Unauthorized|log in/i.test(raw)) showMessage('🔒 Please log in to use AI renderings.');
+      else if (/GROK_API_KEY|XAI_API_KEY|API key/i.test(raw)) showMessage(`🔑 ${msg}`);
+      else if (/SERVICE_ROLE/i.test(raw))
         showMessage(
           isOpsAdmin ? `🗄️ ${msg}` : '🗄️ Server configuration issue. Please contact support.'
         );
-      else if (/too large|413/i.test(msg))
-        showMessage('📷 Photo is too large. Re-upload a smaller Site Photo and try again.');
+      else if (/too large|413/i.test(raw))
+        showMessage('📷 Photo is too large. Re-upload a smaller photo and try again.');
       else showMessage(`❌ ${msg}`);
     } finally {
       setJobRenderBusy(false);
     }
+  };
+
+  /** Put a rendering on a line item, in the AI Rendering Photos section, or back to unplaced. */
+  const placeJobRendering = (id: string, target: PlacementTarget) => {
+    const next = placeRendering(
+      jobRenderingsRef.current,
+      id,
+      target,
+      (itemsRef.current || items).map((row) => row.id)
+    );
+    if (next === jobRenderingsRef.current) {
+      showMessage('Pick a line item first.');
+      return;
+    }
+    jobRenderingsRef.current = next;
+    setJobRenderings(next);
+    void saveToDB({ jobRenderings: next, quiet: true });
+    if (target.kind === 'section') showMessage(`✅ Added to ${AI_RENDERING_SECTION_TITLE} on the estimate / invoice.`);
+    else if (target.kind === 'line') showMessage('✅ Attached to the line item.');
   };
 
   const removeJobRendering = (id: string) => {
@@ -8777,7 +8895,7 @@ export default function Home() {
     setSendIncludeSitePhotos(sitePhotoSectionTotal > 0 && (savedShare ? savedShare.photos : true));
     setSendIncludeVideos(videoUrls.length > 0);
     setSendIncludeJobRenderings(
-      jobRenderings.length > 0 && (savedShare ? savedShare.renderings : true)
+      placedJobRenderings.length > 0 && (savedShare ? savedShare.renderings : true)
     );
     setView('sendPreview');
     // Immediate jump (useEffect also runs after paint for mobile)
@@ -8794,7 +8912,7 @@ export default function Home() {
     // Only default ON if never chosen yet and media exists; don't wipe user choices from preview
     if (sitePhotoSectionTotal === 0) setSendIncludeSitePhotos(false);
     if (videoUrls.length === 0) setSendIncludeVideos(false);
-    if (jobRenderings.length === 0) setSendIncludeJobRenderings(false);
+    if (placedJobRenderings.length === 0) setSendIncludeJobRenderings(false);
     setIsSendModalOpen(true);
   };
 
@@ -11117,6 +11235,7 @@ export default function Home() {
     invoiceNumber,
     items,
     jobRenderings,
+    jobRenderPhotos,
     jobSettings,
     terms,
     documentType,
@@ -15781,16 +15900,22 @@ export default function Home() {
                     {t('jobRenderHint')}
                   </p>
 
-                  <div className="rounded-xl border border-violet-100 bg-violet-50/50 p-4 mb-6 space-y-4">
+                  <div
+                    className="rounded-xl border border-violet-100 bg-violet-50/50 p-4 mb-6 space-y-4"
+                    data-testid="ai-rendering-generator"
+                  >
                     <div>
-                      <div className="text-sm font-semibold text-gray-800 mb-2">
+                      <div className="text-sm font-semibold text-gray-800 mb-1">
                         1. {t('jobRenderPickPhoto')}
                       </div>
-                      {photoUrls.length > 0 ? (
-                        <div className="flex gap-2 overflow-x-auto pb-1">
-                          {photoUrls.map((path, i) => {
-                            const url = photoDisplayUrls[i] || jobRenderDisplayMap[path];
-                            const selected = jobRenderSourcePath === path;
+                      <p className="text-xs text-gray-500 mb-2">
+                        These photos are only for AI renderings. They are not added to Site Photos.
+                      </p>
+                      {jobRenderPhotos.length > 0 ? (
+                        <div className="flex gap-2 overflow-x-auto pb-1" data-testid="ai-rendering-photos">
+                          {jobRenderPhotos.map((path, i) => {
+                            const url = jobRenderDisplayMap[path];
+                            const selected = jobRenderSelectedPaths.includes(path);
                             return (
                               <div
                                 key={`${path}-${i}`}
@@ -15802,9 +15927,10 @@ export default function Home() {
                               >
                                 <button
                                   type="button"
-                                  onClick={() => setJobRenderSourcePath(path)}
+                                  onClick={() => toggleJobRenderPhotoSelected(path)}
                                   className="absolute inset-0 w-full h-full"
-                                  title={`Select site photo ${i + 1}`}
+                                  title={selected ? `Unselect photo ${i + 1}` : `Select photo ${i + 1}`}
+                                  aria-pressed={selected}
                                 >
                                   {url ? (
                                     <img
@@ -15815,16 +15941,21 @@ export default function Home() {
                                   ) : (
                                     <div className="w-full h-full bg-gray-200" />
                                   )}
+                                  {selected && (
+                                    <span className="absolute bottom-0.5 left-0.5 rounded-full bg-violet-600 px-1.5 text-[10px] font-bold text-white">
+                                      ✓
+                                    </span>
+                                  )}
                                 </button>
                                 <button
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    removeJobRenderSourcePhoto(i);
+                                    removeJobRenderPhoto(path);
                                   }}
                                   className="absolute top-0.5 right-0.5 z-10 w-6 h-6 rounded-full bg-red-600 hover:bg-red-700 text-white text-sm font-bold leading-none flex items-center justify-center shadow"
-                                  title="Delete this photo"
-                                  aria-label={`Delete photo ${i + 1}`}
+                                  title="Remove this photo from AI renderings"
+                                  aria-label={`Remove rendering photo ${i + 1}`}
                                 >
                                   ×
                                 </button>
@@ -15834,13 +15965,22 @@ export default function Home() {
                         </div>
                       ) : (
                         <p className="text-xs text-gray-500 mb-2">
-                          No site photos yet — upload one below or add photos above first.
+                          No rendering photos yet — take or choose one below.
                         </p>
                       )}
                       <div className="mt-2 flex flex-wrap gap-2 items-center">
                         <input
+                          ref={jobRenderCameraRef}
+                          type="file"
+                          accept="image/*"
+                          capture="environment"
+                          className="hidden"
+                          onChange={(e) => void handleJobRenderSourceUpload(e.target.files)}
+                        />
+                        <input
                           ref={jobRenderUploadRef}
                           type="file"
+                          multiple
                           accept="image/*,image/heic,image/heif,.heic,.heif,.jpg,.jpeg,.png,.webp"
                           className="hidden"
                           onChange={(e) => void handleJobRenderSourceUpload(e.target.files)}
@@ -15848,32 +15988,30 @@ export default function Home() {
                         <Button
                           type="button"
                           variant="outline"
+                          onClick={() => jobRenderCameraRef.current?.click()}
+                          className="text-sm min-h-[2.75rem]"
+                        >
+                          📷 {t('jobRenderTakePhoto')}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
                           onClick={() => jobRenderUploadRef.current?.click()}
-                          className="text-sm"
+                          className="text-sm min-h-[2.75rem]"
                         >
                           📁 {t('jobRenderUpload')}
                         </Button>
-                        {jobRenderSourcePath && (
+                        {jobRenderSelectedPaths.length > 0 && (
                           <>
                             <span className="text-xs text-violet-700 self-center font-medium">
-                              Photo selected ✓
+                              {jobRenderSelectedPaths.length} selected ✓
                             </span>
                             <button
                               type="button"
-                              onClick={clearJobRenderSourceSelection}
+                              onClick={() => setJobRenderSelectedPaths([])}
                               className="text-xs font-semibold text-slate-600 hover:text-slate-900 underline"
                             >
                               Clear selection
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const idx = photoUrls.indexOf(jobRenderSourcePath);
-                                if (idx >= 0) removeJobRenderSourcePhoto(idx);
-                              }}
-                              className="text-xs font-semibold text-red-600 hover:text-red-700 underline"
-                            >
-                              Delete selected photo
                             </button>
                           </>
                         )}
@@ -15881,55 +16019,27 @@ export default function Home() {
                     </div>
 
                     <div>
-                      <label className="text-sm font-semibold text-gray-800 mb-2 block">
-                        2. {t('jobRenderLinkLine')}
-                      </label>
-                      <select
-                        value={jobRenderLineId != null ? String(jobRenderLineId) : ''}
-                        onChange={(e) => {
-                          const v = e.target.value;
-                          setJobRenderLineId(v === '' ? null : Number(v));
-                        }}
-                        className="flex h-10 w-full rounded-lg border border-input bg-white px-3 py-2 text-sm"
+                      <label
+                        htmlFor="ai-rendering-description"
+                        className="text-sm font-semibold text-gray-800 mb-2 block"
                       >
-                        <option value="">Select a line item…</option>
-                        {items.map((line, i) => (
-                          <option key={line.id} value={String(line.id)}>
-                            Line {i + 1}:{' '}
-                            {line.description?.trim() || '(empty — add description first)'}
-                          </option>
-                        ))}
-                      </select>
-                      {jobRenderLineId != null &&
-                        !String(
-                          items.find((r) => Number(r.id) === Number(jobRenderLineId))
-                            ?.description || ''
-                        ).trim() && (
-                          <p className="text-xs text-amber-700 mt-1">
-                            That line has no description yet — type one on the line item above, or
-                            use notes below.
-                          </p>
-                        )}
-                    </div>
-
-                    <div>
-                      <label className="text-sm font-semibold text-gray-800 mb-2 block">
-                        3. {t('jobRenderNotes')}
+                        2. {t('jobRenderNotes')}
                       </label>
-                      <Input
-                        value={jobRenderNotes}
-                        onChange={(e) => setJobRenderNotes(e.target.value)}
-                        placeholder="e.g. charcoal shingles, white trim — or full scope if no line linked"
-                        className="bg-white"
+                      <Textarea
+                        id="ai-rendering-description"
+                        value={jobRenderDescription}
+                        onChange={(e) => setJobRenderDescription(e.target.value)}
+                        placeholder='e.g. "New charcoal architectural shingles, white gutters and trim"'
+                        className="bg-white min-h-[4.5rem] text-sm resize-y"
                       />
                       <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Finish ideas">
                         {RENDER_FINISH_PRESETS.map((f) => (
                           <button
                             key={f}
                             type="button"
-                            onClick={() => setJobRenderNotes(f)}
+                            onClick={() => setJobRenderDescription(f)}
                             className={`rounded-full border px-2.5 py-1 text-xs ${
-                              jobRenderNotes === f
+                              jobRenderDescription === f
                                 ? 'bg-violet-600 text-white border-violet-600'
                                 : 'bg-white text-violet-800 border-violet-200 hover:bg-violet-50'
                             }`}
@@ -15942,18 +16052,19 @@ export default function Home() {
 
                     {/* Readiness checklist so the button clearly "goes live" */}
                     <div className="rounded-lg border bg-white px-3 py-2 text-xs space-y-1">
-                      <div className={jobRenderSourcePath ? 'text-emerald-700 font-medium' : 'text-gray-500'}>
-                        {jobRenderSourcePath ? '✓' : '○'} Photo selected
+                      <div className={jobRenderGeneratePaths.length > 0 ? 'text-emerald-700 font-medium' : 'text-gray-500'}>
+                        {jobRenderGeneratePaths.length > 0 ? '✓' : '○'} Photo selected
+                        {jobRenderGeneratePaths.length > 1 ? ` (${jobRenderGeneratePaths.length})` : ''}
                       </div>
                       <div
                         className={
-                          getJobRenderLineDescription().lineDescription.length >= 3
+                          jobRenderDescription.trim().length >= 3
                             ? 'text-emerald-700 font-medium'
                             : 'text-gray-500'
                         }
                       >
-                        {getJobRenderLineDescription().lineDescription.length >= 3 ? '✓' : '○'} Work
-                        description (line or notes)
+                        {jobRenderDescription.trim().length >= 3 ? '✓' : '○'} Description of the
+                        finished work
                       </div>
                     </div>
 
@@ -15961,6 +16072,7 @@ export default function Home() {
                       type="button"
                       onClick={() => void generateJobRendering()}
                       disabled={jobRenderBusy || !jobRenderCanGenerate}
+                      data-testid="ai-rendering-generate"
                       className={`w-full sm:w-auto min-h-[3rem] px-6 py-3 rounded-xl text-base font-semibold shadow-md transition ${
                         jobRenderBusy
                           ? 'bg-violet-400 text-white cursor-wait'
@@ -15970,16 +16082,21 @@ export default function Home() {
                       }`}
                     >
                       {jobRenderBusy
-                        ? '🤖 Drawing completed look…'
-                        : jobRenderCanGenerate
-                          ? `✨ ${t('jobRenderGenerate')} — ready`
+                        ? '🤖 Drawing rendering…'
+                        : jobRenderGeneratePaths.length > 1
+                          ? `✨ ${t('jobRenderGenerate')} (${jobRenderGeneratePaths.length})`
                           : `✨ ${t('jobRenderGenerate')}`}
                     </button>
+                    {jobRenderGeneratePaths.length > 1 && (
+                      <p className="text-xs text-violet-800">
+                        Makes one rendering per selected photo — each one counts as one AI rendering.
+                      </p>
+                    )}
                     {!jobRenderCanGenerate && !jobRenderBusy && (
                       <p className="text-xs text-gray-500">
-                        {!jobRenderSourcePath
-                          ? 'Select or upload a photo above to enable this button.'
-                          : 'Link a line with a description, or type the finished scope in notes (step 3).'}
+                        {jobRenderGeneratePaths.length === 0
+                          ? 'Take or choose a photo above to enable this button.'
+                          : 'Describe the finished work (step 2) to enable this button.'}
                       </p>
                     )}
                   </div>
@@ -15999,7 +16116,7 @@ export default function Home() {
                             <div className="flex flex-wrap items-start justify-between gap-2 mb-3">
                               <div className="min-w-0">
                                 <div className="text-sm font-semibold text-[#1e293b]">
-                                  {r.lineDescription || 'Linked line'}
+                                  {r.lineDescription || 'AI rendering'}
                                 </div>
                                 {r.notes ? (
                                   <div className="text-xs text-gray-500 mt-0.5">{r.notes}</div>
@@ -16045,6 +16162,92 @@ export default function Home() {
                                 )}
                               </div>
                             </div>
+
+                            <p className="mt-2 text-[11px] font-semibold text-amber-900" data-testid="ai-rendering-disclaimer">
+                              ⚠️ {AI_RENDERING_DISCLAIMER}
+                            </p>
+
+                            {/* Where this rendering goes on the estimate / invoice */}
+                            {r.resultPath && r.status !== 'error' && (() => {
+                              const where = renderingPlacement(r, renderLineIds);
+                              const lineIndex = items.findIndex((row) => String(row.id) === String(r.lineItemId));
+                              const draft = jobRenderPlaceLineDrafts[r.id] ?? '';
+                              return (
+                                <div
+                                  className="mt-3 rounded-xl border border-violet-200 bg-white p-3 space-y-2"
+                                  data-testid="ai-rendering-placement"
+                                >
+                                  {where === 'unplaced' ? (
+                                    <>
+                                      <div className="text-sm font-semibold text-violet-900">
+                                        Where should this rendering go?
+                                      </div>
+                                      <p className="text-[11px] text-gray-600">
+                                        It is not on the estimate / invoice until you choose.
+                                      </p>
+                                      <div className="flex flex-col sm:flex-row gap-2">
+                                        <select
+                                          value={draft}
+                                          onChange={(e) =>
+                                            setJobRenderPlaceLineDrafts((prev) => ({ ...prev, [r.id]: e.target.value }))
+                                          }
+                                          className="flex h-11 w-full sm:flex-1 rounded-lg border border-input bg-white px-3 py-2 text-sm"
+                                          aria-label="Line item for this rendering"
+                                        >
+                                          <option value="">Choose a line item…</option>
+                                          {items.map((line, li) => (
+                                            <option key={line.id} value={String(line.id)}>
+                                              Line {li + 1}: {line.description?.trim() || '(no description yet)'}
+                                            </option>
+                                          ))}
+                                        </select>
+                                        <Button
+                                          type="button"
+                                          variant="outline"
+                                          disabled={!draft}
+                                          onClick={() => placeJobRendering(r.id, { kind: 'line', lineItemId: draft })}
+                                          className="min-h-[2.75rem] text-sm"
+                                        >
+                                          📎 Attach to line item
+                                        </Button>
+                                      </div>
+                                      <div className="text-center text-[11px] text-gray-500">or</div>
+                                      <Button
+                                        type="button"
+                                        onClick={() => placeJobRendering(r.id, { kind: 'section' })}
+                                        className="w-full min-h-[2.75rem] h-auto py-2 whitespace-normal leading-snug text-sm bg-violet-600 hover:bg-violet-700 text-white"
+                                      >
+                                        🖼️ Add to the “{AI_RENDERING_SECTION_TITLE}” section
+                                      </Button>
+                                    </>
+                                  ) : (
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <div className="text-sm text-violet-900">
+                                        {where === 'line' ? (
+                                          <>
+                                            📎 On line {lineIndex + 1}:{' '}
+                                            <span className="font-semibold">
+                                              {items[lineIndex]?.description?.trim() || '(no description yet)'}
+                                            </span>
+                                          </>
+                                        ) : (
+                                          <>
+                                            🖼️ In the <span className="font-semibold">{AI_RENDERING_SECTION_TITLE}</span> section
+                                          </>
+                                        )}
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() => placeJobRendering(r.id, { kind: 'unplaced' })}
+                                        className="text-xs font-semibold text-violet-700 hover:text-violet-900 underline px-2 py-1"
+                                      >
+                                        Change
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
 
                             {/* AI refine box — tell the app exactly how to change the after photo */}
                             {r.resultPath && (
@@ -16624,6 +16827,7 @@ export default function Home() {
                             urls={getLinePhotos(item).map((ref) => linePhotoDisplayUrls[ref] || '')}
                             lineNumber={i + 1}
                           />
+                          {renderLineRenderingThumbs(item, i + 1)}
                         </td>
                         {getPdfLineItemColumns().qty && (
                           <td className="py-3 text-right">
@@ -16707,17 +16911,19 @@ export default function Home() {
                   </div>
                 )}
 
-                {getAiJobRenderingEnabled() && jobRenderings.length > 0 && (
-                  <div className="mt-12">
+                {getAiJobRenderingEnabled() && sectionJobRenderings.length > 0 && (
+                  <div className="mt-12" data-testid="doc-ai-rendering-section">
                     <h3 className="text-2xl font-semibold mb-2 border-b pb-3">
-                      AI Job Renderings (After Completing)
+                      {AI_RENDERING_SECTION_TITLE}
                     </h3>
-                    <p className="mb-4 text-xs text-amber-900">
-                      Concept rendering — an AI illustration of the finished work, not a guarantee of
-                      the final result. The written estimate controls.
+                    <p
+                      className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900"
+                      data-testid="ai-rendering-disclaimer"
+                    >
+                      ⚠️ {AI_RENDERING_DISCLAIMER}
                     </p>
                     <div className="space-y-8">
-                      {jobRenderings.map((r) => {
+                      {sectionJobRenderings.map((r) => {
                         const beforeUrl = jobRenderDisplayMap[r.sourcePath];
                         const afterUrl = r.resultPath ? jobRenderDisplayMap[r.resultPath] : '';
                         return (
@@ -16738,7 +16944,7 @@ export default function Home() {
                                 )}
                               </div>
                               <div>
-                                <div className="text-xs text-violet-700 mb-1">After (concept rendering)</div>
+                                <div className="text-xs text-violet-700 mb-1">AI rendering</div>
                                 {afterUrl && (
                                   <img
                                     src={afterUrl}
@@ -20236,7 +20442,7 @@ export default function Home() {
                     {getAiJobRenderingEnabled() && (
                     <div
                       className={`rounded-xl border-2 bg-white p-4 ${
-                        jobRenderings.length === 0
+                        placedJobRenderings.length === 0
                           ? 'border-gray-200 opacity-70'
                           : sendIncludeJobRenderings
                             ? 'border-violet-400 ring-1 ring-violet-200'
@@ -20247,11 +20453,11 @@ export default function Home() {
                         <div className="min-w-0 flex-1">
                           <div className="font-semibold text-base">✨ AI Job Renderings</div>
                           <p className="text-sm text-gray-600 mt-0.5">
-                            {jobRenderings.length === 0
-                              ? 'None yet — generate in AI Job Renderings in the editor'
-                              : `${jobRenderings.length} before/after rendering${jobRenderings.length === 1 ? '' : 's'}`}
+                            {placedJobRenderings.length === 0
+                              ? 'None placed yet — generate one in the editor and choose where it goes'
+                              : `${placedJobRenderings.length} AI rendering${placedJobRenderings.length === 1 ? '' : 's'} on this document`}
                           </p>
-                          {jobRenderings.length > 0 && (
+                          {placedJobRenderings.length > 0 && (
                             <p className="text-[11px] text-amber-800 mt-1.5 leading-snug">
                               AI disclosure is included when these are sent.
                             </p>
@@ -20260,10 +20466,10 @@ export default function Home() {
                         <div className="flex gap-2 shrink-0">
                           <button
                             type="button"
-                            disabled={jobRenderings.length === 0}
+                            disabled={placedJobRenderings.length === 0}
                             onClick={() => setSendIncludeJobRenderings(true)}
                             className={`px-4 py-2.5 rounded-xl text-sm font-bold min-w-[5.5rem] transition ${
-                              sendIncludeJobRenderings && jobRenderings.length > 0
+                              sendIncludeJobRenderings && placedJobRenderings.length > 0
                                 ? 'bg-violet-600 text-white shadow'
                                 : 'bg-gray-100 text-gray-600 border border-gray-300'
                             } disabled:opacity-40 disabled:cursor-not-allowed`}
@@ -20272,10 +20478,10 @@ export default function Home() {
                           </button>
                           <button
                             type="button"
-                            disabled={jobRenderings.length === 0}
+                            disabled={placedJobRenderings.length === 0}
                             onClick={() => setSendIncludeJobRenderings(false)}
                             className={`px-4 py-2.5 rounded-xl text-sm font-bold min-w-[5.5rem] transition ${
-                              !sendIncludeJobRenderings || jobRenderings.length === 0
+                              !sendIncludeJobRenderings || placedJobRenderings.length === 0
                                 ? 'bg-slate-700 text-white shadow'
                                 : 'bg-gray-100 text-gray-600 border border-gray-300'
                             } disabled:opacity-40 disabled:cursor-not-allowed`}
@@ -20344,8 +20550,8 @@ export default function Home() {
                         : null,
                       getAiJobRenderingEnabled() &&
                       sendIncludeJobRenderings &&
-                      jobRenderings.length > 0
-                        ? `AI Renderings (${jobRenderings.length})`
+                      placedJobRenderings.length > 0
+                        ? `AI Renderings (${placedJobRenderings.length})`
                         : null,
                       sendIncludeVideos && videoUrls.length > 0
                         ? `Videos (${videoUrls.length})`
@@ -20474,6 +20680,7 @@ export default function Home() {
                             urls={getLinePhotos(item).map((ref) => linePhotoDisplayUrls[ref] || '')}
                             lineNumber={i + 1}
                           />
+                          {renderLineRenderingThumbs(item, i + 1, sendIncludeJobRenderings)}
                         </td>
                         {getPdfLineItemColumns().qty && (
                           <td className="py-3 text-right border-l border-gray-400 px-3">
@@ -20626,13 +20833,15 @@ export default function Home() {
                 {/* AI Job Renderings (with legal disclosure) */}
                 {getAiJobRenderingEnabled() &&
                   sendIncludeJobRenderings &&
-                  jobRenderings.length > 0 && (
-                  <div className="mt-12">
+                  sectionJobRenderings.length > 0 && (
+                  <div className="mt-12" data-testid="send-ai-rendering-section">
                     <h3 className="text-2xl font-semibold mb-3 border-b pb-3">
-                      AI Job Renderings (After Completing)
+                      {AI_RENDERING_SECTION_TITLE}
                     </h3>
                     <div className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 leading-relaxed">
-                      <strong className="block mb-1">Concept renderings — AI-generated imagery disclosure</strong>
+                      <strong className="block mb-1 text-sm" data-testid="ai-rendering-disclaimer">
+                        ⚠️ {AI_RENDERING_DISCLAIMER}
+                      </strong>
                       AI renderings are illustrative previews only. They are computer-generated
                       visualizations of possible completed work. Actual results may vary due to site
                       conditions, materials, weather, measurements, code requirements, and final scope.
@@ -20641,7 +20850,7 @@ export default function Home() {
                       agreement.
                     </div>
                     <div className="space-y-8">
-                      {jobRenderings.map((r) => {
+                      {sectionJobRenderings.map((r) => {
                         const beforeUrl = jobRenderDisplayMap[r.sourcePath];
                         const afterUrl = r.resultPath ? jobRenderDisplayMap[r.resultPath] : '';
                         return (
@@ -20652,7 +20861,7 @@ export default function Home() {
                             </p>
                             <div className="grid grid-cols-2 gap-4">
                               <div>
-                                <div className="text-xs text-gray-500 mb-1">Before (site)</div>
+                                <div className="text-xs text-gray-500 mb-1">Before</div>
                                 {beforeUrl ? (
                                   <img
                                     src={beforeUrl}
@@ -20665,7 +20874,7 @@ export default function Home() {
                               </div>
                               <div>
                                 <div className="text-xs text-violet-700 mb-1 font-semibold">
-                                  After (concept rendering)
+                                  AI rendering
                                 </div>
                                 {afterUrl ? (
                                   <img
@@ -20709,10 +20918,10 @@ export default function Home() {
                   </div>
                 )}
 
-                {photoUrls.length === 0 && jobRenderings.length === 0 && videoUrls.length === 0 && (
+                {photoUrls.length === 0 && placedJobRenderings.length === 0 && videoUrls.length === 0 && (
                   <div className="mt-12 rounded-xl border border-dashed border-gray-300 p-6 text-center text-sm text-gray-500">
                     No site photos, AI renderings, or videos on this document yet. Add them in the
-                    editor (Site Photos + AI Job Renderings sections), then return here to send.
+                    editor (Site Photos + AI Renderings sections), then return here to send.
                   </div>
                 )}
               </div>
@@ -20872,7 +21081,7 @@ export default function Home() {
                         {
                           key: 'renders' as const,
                           title: '✨ AI Job Renderings',
-                          count: jobRenderings.length,
+                          count: placedJobRenderings.length,
                           on: sendIncludeJobRenderings,
                           set: setSendIncludeJobRenderings,
                           empty: 'None on this document',
@@ -20940,9 +21149,9 @@ export default function Home() {
 
               {getAiJobRenderingEnabled() &&
                 sendIncludeJobRenderings &&
-                jobRenderings.length > 0 && (
+                placedJobRenderings.length > 0 && (
                 <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-950 leading-relaxed">
-                  <strong className="block mb-1">⚠️ AI-generated imagery disclosure</strong>
+                  <strong className="block mb-1">⚠️ {AI_RENDERING_DISCLAIMER}</strong>
                   AI renderings are illustrative previews only. Actual results may vary. They are
                   not a warranty or contractual specification. The written estimate/invoice and
                   Terms control the agreement.
@@ -21026,7 +21235,7 @@ export default function Home() {
                   const includeRenders =
                     getAiJobRenderingEnabled() &&
                     sendIncludeJobRenderings &&
-                    jobRenderings.length > 0;
+                    placedJobRenderings.length > 0;
 
                   const sitePhotoUrls = includePhotos
                     ? await createEmailMediaUrls(photoUrls.slice(0, 24))
@@ -21056,7 +21265,7 @@ export default function Home() {
                     : [];
                   const clientRenderings = includeRenders
                     ? await Promise.all(
-                        jobRenderings.slice(0, 12).map(async (r) => {
+                        placedJobRenderings.slice(0, 12).map(async (r) => {
                           const beforeUrls = r.sourcePath
                             ? await createEmailMediaUrls([r.sourcePath])
                             : [];

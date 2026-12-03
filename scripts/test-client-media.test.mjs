@@ -48,6 +48,8 @@ test('only the token owner folder, images only, no receipts/videos/traversal/ext
     beforePath: `${UID}/photo/a.jpg`,
     afterPath: `${UID}/render/result-1.png`,
     label: 'Kitchen cabinets',
+    placement: 'section',
+    lineId: null,
   });
   // Foreign "before" is dropped but our own rendering still shows (after only).
   assert.equal(plan.renderings[1].beforePath, null);
@@ -119,12 +121,12 @@ test('document route: media signed from the token row, private bucket, no-store'
   assert.doesNotMatch(fallback, /media:/);
 });
 
-test('approve page renders the gallery with the concept-rendering disclaimer', () => {
+test('approve page renders the gallery with the AI rendering disclaimer', () => {
   const page = src('app/client/approve/page.tsx');
   assert.match(page, /<ClientJobMedia media=\{doc\?\.media\} onExpired=\{refreshMedia\} \/>/);
   const c = src('components/ClientJobMedia.tsx');
-  assert.match(c, /Concept rendering: an AI illustration/);
-  assert.match(c, /After \(concept rendering\)/);
+  assert.match(c, /\{AI_RENDERING_SECTION_TITLE\}/);
+  assert.match(c, /data-testid="ai-rendering-disclaimer"[\s\S]{0,80}\{AI_RENDERING_DISCLAIMER\}/);
   assert.match(c, /referrerPolicy="no-referrer"/);
   assert.match(c, /grid-cols-3/);
 });

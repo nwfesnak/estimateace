@@ -98,8 +98,8 @@ test('approve page: tap-to-enlarge hints, section-wide viewer lists, refresh kep
   assert.match(c, /renderingViewerPhotos/);
   assert.match(c, /handleError/);
   assert.match(c, /onExpired\?\.\(\)/);
-  assert.match(c, /Concept rendering: an AI illustration/);
-  assert.match(c, /Concept rendering — AI illustration, not a guarantee/);
+  assert.match(c, /\{AI_RENDERING_DISCLAIMER\}/);
+  assert.match(c, /const RENDERING_NOTE = AI_RENDERING_DISCLAIMER;/);
   const page = src('app/client/approve/page.tsx');
   assert.match(page, /approve and pay at the bottom of this page/);
   assert.match(page, /✓ Approve estimate/);

@@ -12,7 +12,12 @@ import {
 import { quoteTotalsForItems } from '@/lib/optional-line-items';
 import { lineItemDetailText, type LineItemColumnFlags } from '@/lib/line-item-columns';
 import { openPayPalPaymentPage, openVenmoPaymentPage } from '@/lib/payment-links';
-import { ClientJobMedia, ClientLinePhotoStrip, type ClientJobMediaData } from '@/components/ClientJobMedia';
+import {
+  ClientJobMedia,
+  ClientLinePhotoStrip,
+  ClientLineRenderingStrip,
+  type ClientJobMediaData,
+} from '@/components/ClientJobMedia';
 
 type PayOption = {
   method: string;
@@ -578,6 +583,12 @@ function ApprovePayInner() {
                           lineLabel={it.description || 'Line'}
                           onExpired={refreshMedia}
                         />
+                        <ClientLineRenderingStrip
+                          renderings={doc?.media?.renderings}
+                          lineId={String(it.id || '')}
+                          lineLabel={it.description || 'Line'}
+                          onExpired={refreshMedia}
+                        />
                       </td>
                       {lineCols.total && (
                         <td className="p-2 text-right whitespace-nowrap">{money(it.total)}</td>
@@ -640,6 +651,12 @@ function ApprovePayInner() {
                         lineLabel={it.description || 'Option'}
                         onExpired={refreshMedia}
                       />
+                      <ClientLineRenderingStrip
+                        renderings={doc?.media?.renderings}
+                        lineId={id}
+                        lineLabel={it.description || 'Option'}
+                        onExpired={refreshMedia}
+                      />
                       <span className="block text-sm font-semibold text-amber-900 mt-0.5">
                         {money(it.total)}
                       </span>
@@ -665,6 +682,12 @@ function ApprovePayInner() {
                         ) : null}
                         <ClientLinePhotoStrip
                           photos={doc?.media?.linePhotos?.[String(it.id || '')]}
+                          lineLabel={it.description || 'Option'}
+                          onExpired={refreshMedia}
+                        />
+                        <ClientLineRenderingStrip
+                          renderings={doc?.media?.renderings}
+                          lineId={String(it.id || '')}
                           lineLabel={it.description || 'Option'}
                           onExpired={refreshMedia}
                         />

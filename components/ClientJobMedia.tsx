@@ -3,10 +3,18 @@
 /* eslint-disable @next/next/no-img-element -- short-lived signed Supabase URLs, not optimizable */
 import * as React from 'react';
 import { PhotoViewer, type ViewerPhoto } from '@/components/PhotoViewer';
+import { AI_RENDERING_DISCLAIMER, AI_RENDERING_SECTION_TITLE } from '@/lib/job-render-placement';
 
 export type ClientJobMediaData = {
   photos?: Array<{ url: string }>;
-  renderings?: Array<{ beforeUrl: string | null; afterUrl: string; label: string }>;
+  renderings?: Array<{
+    beforeUrl: string | null;
+    afterUrl: string;
+    label: string;
+    /** 'line' renderings show under their line item (ClientLineRenderingStrip), not in the section. */
+    placement?: 'line' | 'section';
+    lineId?: string | null;
+  }>;
   expiresAt?: string | null;
   /** Per-line photos keyed by the line id from the document's items list. */
   linePhotos?: Record<string, Array<{ url: string }>>;
@@ -20,7 +28,7 @@ type Props = {
   onExpired?: () => void;
 };
 
-const RENDERING_NOTE = 'Concept rendering — AI illustration, not a guarantee.';
+const RENDERING_NOTE = AI_RENDERING_DISCLAIMER;
 
 /** Small "tap to enlarge" cue printed on a thumbnail corner (the button itself is the tap target). */
 function EnlargeBadge() {
@@ -34,10 +42,11 @@ function EnlargeBadge() {
   );
 }
 
-/** Customer approve-page gallery: site photos + before/after concept renderings. */
+/** Customer approve-page gallery: site photos + the AI Rendering Photos section. */
 export function ClientJobMedia({ media, onExpired }: Props) {
   const photos = media?.photos || [];
-  const renderings = media?.renderings || [];
+  // Renderings placed on a line item show under that line instead (see ClientLineRenderingStrip).
+  const renderings = (media?.renderings || []).filter((r) => r.placement !== 'line');
   const lineGroups = (media?.siteLinePhotos || []).filter((g) => g.photos?.length);
   const linePhotoTotal = lineGroups.reduce((n, g) => n + g.photos.length, 0);
   // Which section's photos the viewer is paging through, and where. The photo list is derived
@@ -61,8 +70,8 @@ export function ClientJobMedia({ media, onExpired }: Props) {
   const renderingViewerPhotos = React.useMemo<ViewerPhoto[]>(() => {
     const out: ViewerPhoto[] = [];
     for (const r of renderings) {
-      if (r.beforeUrl) out.push({ url: r.beforeUrl, alt: 'Before (site photo)', caption: r.label || 'Before' });
-      out.push({ url: r.afterUrl, alt: 'After (concept rendering)', caption: r.label || 'After', note: RENDERING_NOTE });
+      if (r.beforeUrl) out.push({ url: r.beforeUrl, alt: 'Before (photo)', caption: r.label || 'Before' });
+      out.push({ url: r.afterUrl, alt: 'AI rendering', caption: r.label || 'AI rendering', note: RENDERING_NOTE });
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -113,12 +122,17 @@ export function ClientJobMedia({ media, onExpired }: Props) {
   return (
     <div className="space-y-4" data-testid="client-job-media">
       {renderings.length > 0 && (
-        <section className="rounded-xl border border-amber-300 bg-amber-50/60 p-3 space-y-3">
+        <section
+          className="rounded-xl border border-amber-300 bg-amber-50/60 p-3 space-y-3"
+          data-testid="client-ai-rendering-section"
+        >
           <div>
-            <p className="text-sm font-semibold text-slate-900">Before / after — concept renderings</p>
-            <p className="mt-1 text-xs text-amber-900" data-testid="concept-rendering-disclaimer">
-              Concept rendering: an AI illustration of the finished work, not a photo or a guarantee.
-              Actual results may vary; the written estimate controls.
+            <p className="text-sm font-semibold text-slate-900">{AI_RENDERING_SECTION_TITLE}</p>
+            <p
+              className="mt-1 rounded-md border border-amber-300 bg-white/70 px-2 py-1.5 text-xs font-semibold text-amber-900"
+              data-testid="ai-rendering-disclaimer"
+            >
+              ⚠️ {AI_RENDERING_DISCLAIMER}
             </p>
             <p className="mt-1 text-xs font-medium text-slate-600" data-testid="tap-to-enlarge-hint">
               Tap a picture to enlarge it.
@@ -133,14 +147,14 @@ export function ClientJobMedia({ media, onExpired }: Props) {
                 <div className={`grid gap-2 ${r.beforeUrl ? 'grid-cols-2' : 'grid-cols-1'}`}>
                   {r.beforeUrl ? (
                     <div>
-                      {thumb('renderings', beforeIdx, r.beforeUrl, 'Before (site photo)', 'aspect-[4/3]')}
+                      {thumb('renderings', beforeIdx, r.beforeUrl, 'Before (photo)', 'aspect-[4/3]')}
                       <p className="mt-1 text-center text-[11px] text-slate-600">Before</p>
                     </div>
                   ) : null}
                   <div>
-                    {thumb('renderings', afterIdx, r.afterUrl, 'After (concept rendering)', 'aspect-[4/3]')}
+                    {thumb('renderings', afterIdx, r.afterUrl, 'AI rendering', 'aspect-[4/3]')}
                     <p className="mt-1 text-center text-[11px] font-medium text-amber-900">
-                      After (concept rendering)
+                      AI rendering
                     </p>
                   </div>
                 </div>
@@ -263,5 +277,82 @@ export function ClientLinePhotoStrip({
         />
       )}
     </>
+  );
+}
+
+/** Customer approve page: AI renderings the contractor attached to one line, with the disclaimer. */
+export function ClientLineRenderingStrip({
+  renderings,
+  lineId,
+  lineLabel,
+  onExpired,
+}: {
+  renderings?: ClientJobMediaData['renderings'] | null;
+  lineId: string;
+  lineLabel: string;
+  onExpired?: () => void;
+}) {
+  const [viewerIndex, setViewerIndex] = React.useState<number | null>(null);
+  const expiredRef = React.useRef(false);
+  const list = (renderings || []).filter(
+    (r) => r?.afterUrl && r.placement === 'line' && lineId !== '' && String(r.lineId ?? '') === lineId
+  );
+  React.useEffect(() => {
+    expiredRef.current = false;
+  }, [renderings]);
+  if (list.length === 0) return null;
+  const handleError = () => {
+    if (expiredRef.current) return;
+    expiredRef.current = true;
+    onExpired?.();
+  };
+  const viewerPhotos: ViewerPhoto[] = list.map((r, i) => ({
+    url: r.afterUrl,
+    alt: `${lineLabel} AI rendering ${i + 1}`,
+    caption: lineLabel,
+    note: RENDERING_NOTE,
+  }));
+  return (
+    <div className="mt-2" data-testid="client-line-renderings">
+      <p className="text-[11px] font-semibold text-violet-800">AI rendering</p>
+      <div className="mt-1 flex flex-wrap gap-2">
+        {list.map((r, i) => (
+          <button
+            key={`${r.afterUrl}-${i}`}
+            type="button"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setViewerIndex(i);
+            }}
+            className="relative h-20 w-28 overflow-hidden rounded-md border border-violet-200 bg-slate-100 focus:outline-none focus:ring-2 focus:ring-violet-500"
+            aria-label={`View larger: ${lineLabel} AI rendering ${i + 1}`}
+          >
+            <img
+              src={r.afterUrl}
+              alt={`${lineLabel} AI rendering ${i + 1}`}
+              loading="lazy"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              onError={handleError}
+              className="h-full w-full object-cover"
+            />
+            <EnlargeBadge />
+          </button>
+        ))}
+      </div>
+      <p className="mt-1 text-[11px] font-semibold text-amber-900" data-testid="ai-rendering-disclaimer">
+        ⚠️ {AI_RENDERING_DISCLAIMER}
+      </p>
+      {viewerIndex !== null && (
+        <PhotoViewer
+          photos={viewerPhotos}
+          index={viewerIndex}
+          onIndexChange={setViewerIndex}
+          onClose={() => setViewerIndex(null)}
+          onImageError={handleError}
+        />
+      )}
+    </div>
   );
 }
