@@ -352,7 +352,7 @@ test("What's included page matches the code (credits, tools, no per-item numbers
   const html = raw.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
   assert.ok(html.includes(`${A.formatCredits(A.AI_MONTHLY_CREDITS.paid)} EA credits for AI each month`));
   assert.match(html, /Credits reset each billing month\./);
-  for (const tool of ['AI quotes', 'Photo estimates', 'Photo analysis', 'Line rewrites', 'Receipt scans', 'Job renders', 'Language translation', 'In-app receptionist messages']) {
+  for (const tool of ['LiDAR room scan', 'AI quotes', 'Photo estimates', 'Photo analysis', 'Line rewrites', 'Receipt scans', 'Job renders', 'Language translation', 'In-app receptionist messages']) {
     assert.ok(html.includes(tool), tool);
   }
   // "roughly 500 AI quotes or 75 photo estimates" comes from the cost table.
@@ -440,7 +440,12 @@ test('reserve passes the 400-credit trial wallet to the RPC for a trialing owner
 test("AI tool names + one-line descriptions: same text in the app and on What's included", () => {
   const raw = src('website/whats-included.html');
   const unescape = (t) => t.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'");
-  const items = [...raw.matchAll(/<li class="ai-tool"><strong[^>]*>([^<]+)<\/strong><span[^>]*>([^<]+)<\/span><\/li>/g)].map((m) => [unescape(m[1]), unescape(m[2])]);
+  // LiDAR room scan is already on What's included (id=lidar-room-scan), listed separately
+  // because it is a device feature, not an EA-credit AI action in AI_ACTION_COSTS.
+  assert.match(raw, /id="lidar-room-scan"/);
+  assert.match(raw, /<strong[^>]*>LiDAR room scan<\/strong>/);
+  const aiList = raw.split('Use them on every AI tool:')[1] || '';
+  const items = [...aiList.matchAll(/<li class="ai-tool"><strong[^>]*>([^<]+)<\/strong><span[^>]*>([^<]+)<\/span><\/li>/g)].map((m) => [unescape(m[1]), unescape(m[2])]);
   assert.deepEqual(items, A.AI_FEATURE_ORDER.map((f) => [A.AI_ACTION_COSTS[f].label, A.AI_ACTION_COSTS[f].description]));
   assert.equal(A.AI_ACTION_COSTS.translation.label, 'Language translation');
   for (const f of A.AI_FEATURE_ORDER) {

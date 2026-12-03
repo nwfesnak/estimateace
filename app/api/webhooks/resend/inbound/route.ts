@@ -32,14 +32,13 @@ const SIGNATURE_TOLERANCE_SECONDS = 5 * 60;
  * base64 part of the `whsec_...` signing secret; header `svix-signature` holds one or
  * more space-separated `v1,<base64sig>` entries.
  *
- * RESEND_WEBHOOK_SECRET unset → allowed (soft launch, logs a warning).
- * RESEND_WEBHOOK_SECRET set   → unsigned / bad / stale requests are rejected.
+ * RESEND_WEBHOOK_SECRET unset → 503, request ignored (fail closed).
+ * RESEND_WEBHOOK_SECRET set   → unsigned / bad / stale requests are rejected (401).
  */
 function verifyResendSignature(request: NextRequest, rawBody: string): { ok: boolean; reason?: string } {
   const secret = process.env.RESEND_WEBHOOK_SECRET?.trim();
   if (!secret) {
-    console.warn('resend inbound: RESEND_WEBHOOK_SECRET not set — accepting unsigned webhook');
-    return { ok: true };
+    return { ok: false, reason: 'Secret not configured' };
   }
   const id = request.headers.get('svix-id') || request.headers.get('webhook-id') || '';
   const ts = request.headers.get('svix-timestamp') || request.headers.get('webhook-timestamp') || '';
@@ -77,6 +76,10 @@ function verifyResendSignature(request: NextRequest, rawBody: string): { ok: boo
 
 export async function POST(request: NextRequest) {
   try {
+    if (!(process.env.RESEND_WEBHOOK_SECRET || '').trim()) {
+      console.error('resend inbound: RESEND_WEBHOOK_SECRET is not set; rejecting');
+      return NextResponse.json({ error: 'Webhook not configured' }, { status: 503 });
+    }
     const rawBody = await request.text();
     const verified = verifyResendSignature(request, rawBody);
     if (!verified.ok) {

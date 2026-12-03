@@ -181,7 +181,7 @@ import {
   isKnownLanguageCode,
   languageLabel,
 } from '@/lib/languages';
-import { getQuoteOfTheDay } from '@/lib/quote-of-the-day';
+import { QuoteOfTheDay } from '@/components/QuoteOfTheDay';
 import {
   learnFromBreakdownEdit,
   learnFromLinePriceEdit,
@@ -13657,24 +13657,11 @@ export default function Home() {
   };
 
   if (!user) {
-    const quoteOfDay = getQuoteOfTheDay();
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#f4f4f4] p-4">
         <ToastContainer />
         <Card className="w-full max-w-md p-8">
-          <div className="mb-5 rounded-xl border border-emerald-200 bg-gradient-to-br from-emerald-50 to-teal-50 px-4 py-3.5 text-center shadow-sm">
-            <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-700 mb-1.5">
-              Quote of the day
-            </p>
-            <p className="text-sm sm:text-[15px] text-[#1e293b] leading-relaxed font-medium italic">
-              “{quoteOfDay.text}”
-            </p>
-            {quoteOfDay.author ? (
-              <p className="text-xs text-emerald-800/80 mt-2 font-medium">— {quoteOfDay.author}</p>
-            ) : (
-              <p className="text-[10px] text-emerald-700/70 mt-2">New inspiration every day</p>
-            )}
-          </div>
+          <QuoteOfTheDay />
           <div>
             <h1 className="text-4xl font-bold text-center text-[#1e293b]">EstimateAce</h1>
             <p className="text-center text-sm text-gray-500 mt-2">
