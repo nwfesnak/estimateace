@@ -41,10 +41,15 @@ payments through Stripe are hidden on the client pay page and the API returns
   disputes are still taken from the contractor's balance first. Requires direct charges (we use
   them) and Radar for connected accounts.
 - Settings → Payment methods → **connected accounts**: Cards and US bank account (ACH) on.
-- Webhooks → Add endpoint → **Events on Connected accounts**:
-  `https://app.estimateace.com/api/payments/connect/webhook` with
-  `account.updated`, `account.application.deauthorized`, `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
-  `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated`,
-  `customer.subscription.deleted`.
-  Put its signing secret in Vercel as `STRIPE_CONNECT_WEBHOOK_SECRET` and redeploy.
+- Webhooks: Stripe cannot switch an existing endpoint from "Your account" to
+  "Events on Connected accounts". Keep the existing platform endpoint if it already
+  points at this URL, and add a **second** endpoint at the same URL:
+  `https://app.estimateace.com/api/payments/connect/webhook` → **Events on Connected accounts**,
+  with `account.updated`, `account.application.deauthorized`, `checkout.session.completed`,
+  `checkout.session.async_payment_succeeded`, `invoice.paid`, `invoice.payment_failed`,
+  `customer.subscription.updated`, `customer.subscription.deleted`,
+  `charge.dispute.created`, `charge.dispute.closed`.
+  Put the existing endpoint's signing secret in Vercel as `STRIPE_CONNECT_WEBHOOK_SECRET`
+  and the new Connected-accounts secret as `STRIPE_CONNECT_ACCOUNTS_WEBHOOK_SECRET`, then redeploy.
+  The route accepts either secret.
 - The platform account's own identity and bank verification complete (for EstimateAce's payouts).
