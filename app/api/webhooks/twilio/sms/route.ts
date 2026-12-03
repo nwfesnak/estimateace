@@ -78,7 +78,7 @@ export async function POST(request: NextRequest) {
       status: 200,
       headers: { 'Content-Type': 'text/xml' },
     });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('twilio sms webhook:', e);
     return emptyTwiml();
   }

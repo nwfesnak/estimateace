@@ -60,7 +60,7 @@ export function addClosedJobKey(keys: ClosedJobKeys, key: string, closedAt: numb
  * that was closed at or after the estimate was created.
  */
 export function tightJobMatchClosesEstimate(
-  est: any,
+  est: unknown,
   estJobKeys: string[],
   closedJobKeys: ClosedJobKeys
 ): boolean {

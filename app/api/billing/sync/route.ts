@@ -39,7 +39,7 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json({ ok: true, status: sync.status, billing });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('billing/sync:', e);
     return NextResponse.json({ error: 'Sync failed' }, { status: 500 });
   }

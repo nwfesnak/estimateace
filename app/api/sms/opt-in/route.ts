@@ -120,7 +120,7 @@ export async function POST(request: NextRequest) {
         'Check your phone and reply YES to finish opting in. Reply STOP anytime to opt out.',
       smsStatus: sms.status,
     });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('sms opt-in:', e);
     return NextResponse.json({ error: 'Opt-in failed' }, { status: 500 });
   }

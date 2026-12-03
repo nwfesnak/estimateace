@@ -92,7 +92,7 @@ export async function POST(request: NextRequest) {
       ok: true,
       tabAccess: normalizeCrewTabAccess((data as any).tab_access),
     });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('crew update:', e);
     return NextResponse.json({ error: 'Update failed' }, { status: 500 });
   }

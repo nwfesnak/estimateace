@@ -89,7 +89,7 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json({ ok: true });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('crew remove:', e);
     return NextResponse.json({ error: 'Remove failed' }, { status: 500 });
   }

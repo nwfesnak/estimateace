@@ -71,7 +71,7 @@ export async function POST(request: NextRequest) {
         ? 'Receptionist disabled and number released.'
         : 'Receptionist disabled. Number kept for later.',
     });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('receptionist/disable:', e);
     return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }

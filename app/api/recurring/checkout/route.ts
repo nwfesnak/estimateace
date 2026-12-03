@@ -67,7 +67,7 @@ export async function POST(request: NextRequest) {
       clientLink: buildRecurringClientLink(ownerUserId, planId, request.url),
       note: 'Client recurring billing only — not EstimateAce SaaS.',
     });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('recurring/checkout:', e);
     return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }

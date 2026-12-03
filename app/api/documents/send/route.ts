@@ -36,12 +36,12 @@ type LineItem = {
   unit?: string;
   price?: number;
   total?: number;
-  materialsList?: any[];
-  materialBreakdown?: any;
-  laborBreakdown?: any;
+  materialsList?: unknown[];
+  materialBreakdown?: unknown;
+  laborBreakdown?: unknown;
   breakdownUserEdited?: boolean;
   breakdownLocked?: boolean;
-  [key: string]: any;
+  [key: string]: unknown;
 };
 
 function money(n: number) {
@@ -621,7 +621,7 @@ export async function POST(request: NextRequest) {
       partial: errors.length > 0,
       actionUrl,
     });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('documents/send:', e);
     return NextResponse.json({ error: 'Send failed' }, { status: 500 });
   }

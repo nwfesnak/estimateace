@@ -66,7 +66,7 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json({ ok: true });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('support/contact:', e);
     return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }

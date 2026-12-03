@@ -149,7 +149,7 @@ export async function POST(request: NextRequest) {
       url: session.url,
       amountDisplay: CREW_SEAT_AMOUNT_DISPLAY,
     });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('crew/seat-checkout:', e);
     return NextResponse.json({ error: 'Checkout failed' }, { status: 500 });
   }

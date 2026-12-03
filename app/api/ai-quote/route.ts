@@ -291,7 +291,7 @@ async function handlePost(request: NextRequest) {
       // No competing built-up — total is the only bid
       priceRange: null,
     });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('ai-quote template error:', e);
     return NextResponse.json(
       { error: 'Could not price this description' },

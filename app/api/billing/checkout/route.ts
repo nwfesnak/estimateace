@@ -217,7 +217,7 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json({ url: session.url });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('billing/checkout:', e);
     return NextResponse.json(
       { error: 'Checkout failed' },

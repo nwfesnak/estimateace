@@ -235,7 +235,7 @@ export async function searchBuildCalculator(
     const data = await res.json().catch(() => ({}));
     const results = Array.isArray(data.results) ? data.results : [];
     return results
-      .map((r: any) => normalizeHit(r, q))
+      .map((r: unknown) => normalizeHit(r, q))
       .sort((a: BuildCalcHit, b: BuildCalcHit) => b.score - a.score);
   } catch (e: any) {
     console.warn('BuildCalculator search failed:', e?.message || e);

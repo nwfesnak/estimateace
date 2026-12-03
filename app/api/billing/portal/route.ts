@@ -89,7 +89,7 @@ export async function POST(request: NextRequest) {
       }
       throw e;
     }
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('billing/portal:', e);
     return NextResponse.json({ error: 'Portal failed' }, { status: 500 });
   }

@@ -401,7 +401,7 @@ export async function GET(request: NextRequest) {
         return mapped;
       }),
     }, { headers: { 'Cache-Control': 'private, no-store' } });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('client/document:', e);
     return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
   }

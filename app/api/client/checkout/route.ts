@@ -188,7 +188,7 @@ export async function POST(request: NextRequest) {
       kind,
       mode: result.mode,
     });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('client/checkout:', e);
     return NextResponse.json({ error: 'Checkout failed' }, { status: 500 });
   }

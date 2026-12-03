@@ -286,7 +286,7 @@ export async function PATCH(request: NextRequest) {
       plan: result.plan,
       message: 'Plan updated.',
     });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('recurring/plans PATCH:', e);
     return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }

@@ -1404,7 +1404,7 @@ export async function restoreRecurringPlanFromArchive(
 
   let { error: insErr } = await admin.from('estimates').upsert(row, { onConflict: 'id' });
   if (insErr) {
-    const lower: Record<string, any> = {};
+    const lower: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(row)) {
       if (k === 'id' || k === 'user_id' || k === 'updated_at') lower[k] = v;
       else lower[k.toLowerCase()] = v;

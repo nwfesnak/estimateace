@@ -847,7 +847,7 @@ ${text}`,
   }
 }
 
-function parseAgentJson(raw: string): any | null {
+function parseAgentJson(raw: string): unknown | null {
   const cleaned = raw
     .replace(/^```json\s*/i, '')
     .replace(/^```\s*/i, '')

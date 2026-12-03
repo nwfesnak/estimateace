@@ -100,7 +100,7 @@ export async function GET(request: NextRequest) {
         cancelAtPeriodEnd: Boolean(billing.cancelAtPeriodEnd),
       },
     });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('receptionist GET:', e);
     return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }
@@ -211,7 +211,7 @@ export async function PATCH(request: NextRequest) {
       phoneNumber: next.twilio?.phoneNumber || null,
       status: next.status,
     });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('receptionist PATCH:', e);
     return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }
