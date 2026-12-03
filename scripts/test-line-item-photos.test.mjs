@@ -214,8 +214,8 @@ test('v3 wiring: send route + editor payload + print view follows the switch', (
   const route = src('app/api/documents/send/route.ts');
   assert.match(route, /sanitizeEmailLinePhotoUrls\(body\.linePhotoUrls\)/);
   assert.match(route, /sanitizeEmailSiteLinePhotos\(body\.siteLinePhotos, body\.includeSitePhotos !== false\)/);
-  assert.match(route, /emailLinePhotoThumbsHtml\(linePhotoUrls\[String\(it\.id\)\], escapeHtml\)/);
-  assert.match(route, /mediaHtml \+= emailSitePhotosBlockHtml\(sitePhotoUrls, siteLinePhotos, escapeHtml\)/);
+  assert.match(route, /emailLinePhotoThumbsHtml\(linePhotoUrls\[String\(it\.id\)\], escapeHtml, actionUrl\)/);
+  assert.match(route, /mediaHtml \+= emailSitePhotosBlockHtml\(sitePhotoUrls, siteLinePhotos, escapeHtml, actionUrl\)/);
   const page = src('app/page.tsx');
   assert.match(page, /const includePhotos = sendIncludeSitePhotos && sitePhotoSectionTotal > 0;/);
   assert.match(page, /const emailSiteLinePhotos = includePhotos\s*\?/);

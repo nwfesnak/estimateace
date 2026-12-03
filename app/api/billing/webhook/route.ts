@@ -3,6 +3,7 @@ import type Stripe from 'stripe';
 import { getStripe } from '@/lib/stripe-server';
 import { handleDisputeEvent } from '@/lib/stripe-disputes';
 import { upsertSubscriptionFromStripe } from '@/lib/billing-sync';
+import { getSupabaseAdmin } from '@/lib/supabase/admin';
 import { markDocumentPaidFromJobCheckout } from '@/lib/job-payments';
 import { markRecurringActiveFromCheckout } from '@/lib/recurring-services';
 import {
@@ -141,6 +142,15 @@ export async function POST(request: NextRequest) {
           }
           const result = await upsertSubscriptionFromStripe(sub, userId || null);
           if (!result.ok) console.error('webhook checkout upsert:', result.error);
+          // Card free trial started: remember this email / phone so delete + re-sign-up
+          // gets no second free trial (hashes only; best effort, never fails the webhook).
+          if (sub.status === 'trialing' && userId) {
+            const admin = getSupabaseAdmin();
+            if (admin) {
+              const { recordTrialForUserId } = await import('@/lib/trial-history');
+              await recordTrialForUserId(admin, userId, String(sub.metadata?.signup_offer || 'card'));
+            }
+          }
         }
         break;
       }

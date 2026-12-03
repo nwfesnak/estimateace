@@ -43,7 +43,7 @@ export async function GET(request: NextRequest) {
       },
       note: 'You are approving/paying your contractor for a recurring service — not EstimateAce software.',
     });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('client/recurring GET:', e);
     return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }
@@ -108,7 +108,7 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json({ ok: true, url: result.url });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('client/recurring POST:', e);
     return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }

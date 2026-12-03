@@ -43,16 +43,6 @@ function todayISO(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-function parseDate(raw: string): Date | null {
-  if (!raw) return null;
-  if (/^\d{4}-\d{2}-\d{2}/.test(raw)) {
-    const [y, m, d] = raw.slice(0, 10).split('-').map(Number);
-    const dt = new Date(y, m - 1, d);
-    return isNaN(dt.getTime()) ? null : dt;
-  }
-  const dt = new Date(raw);
-  return isNaN(dt.getTime()) ? null : dt;
-}
 
 function formatMoney(n: number): string {
   return `$${n.toFixed(2)}`;

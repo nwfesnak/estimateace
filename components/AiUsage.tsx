@@ -20,6 +20,7 @@ import {
   AI_ALLOWANCE_REACHED,
   AI_FEATURE_ORDER,
   AI_MONTHLY_CREDITS,
+  AI_TRIAL_RAMP,
   creditCost,
   formatCredits,
   formatResetDate,
@@ -39,6 +40,8 @@ export type AiUsageResponse = {
   /** 'trial' = free trial not paid yet (smaller wallet). */
   tier?: 'paid' | 'trial';
   trialEndsAt?: string | null;
+  /** Trial first week: when the 100-credit limit ends and the trial wallet grows. */
+  trialRampEndsAt?: string | null;
   wallet: CreditWallet;
   receptionist: { active: boolean; minutesUsed: number; minutesCap: number; minutesIncluded: number; periodEnd: string } | null;
   isCrew?: boolean;
@@ -190,6 +193,7 @@ export function AiUsageMeter({
   const reset = formatResetDate(usage.periodEnd);
   const trial = usage.tier === 'trial';
   const trialEnd = usage.trialEndsAt ? formatResetDate(usage.trialEndsAt) : '';
+  const rampEnd = trial && usage.trialRampEndsAt ? formatResetDate(usage.trialRampEndsAt) : '';
   const packs = usage.packs.filter((p) => !p.requiresReceptionistAddon || usage.receptionist?.active);
   return (
     <Card className="border-emerald-200" data-testid="ai-usage-card">
@@ -205,6 +209,12 @@ export function AiUsageMeter({
           {trial && (
             <p className="mt-2 rounded-lg border border-sky-200 bg-sky-50 p-2 text-sm text-sky-950" data-testid="ai-usage-trial-note">
               When your paid plan begins{trialEnd ? ` on ${trialEnd}` : ''}, you get {formatCredits(AI_MONTHLY_CREDITS.paid)} EA credits every month.
+            </p>
+          )}
+          {rampEnd && (
+            <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-2 text-sm text-amber-950" data-testid="ai-usage-trial-ramp-note">
+              Your first week includes {formatCredits(AI_TRIAL_RAMP.credits)} EA credits. On {rampEnd} your free trial balance goes up to{' '}
+              {formatCredits(AI_MONTHLY_CREDITS.trial)}.
             </p>
           )}
         </div>
@@ -391,6 +401,7 @@ export function AiLimitReachedDialog({
   const reset = formatResetDate(limit.resetsAt);
   const trial = limit.tier === 'trial';
   const trialEnd = limit.trialEndsAt ? formatResetDate(limit.trialEndsAt) : '';
+  const rampEnd = trial && limit.trialRampEndsAt ? formatResetDate(limit.trialRampEndsAt) : '';
   const empty = limit.remaining <= 0;
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" data-testid="ai-limit-dialog">
@@ -409,14 +420,14 @@ export function AiLimitReachedDialog({
         </div>
         <p className="text-sm text-slate-700">
           {empty ? (
-            <>You&apos;ve used all {formatCredits(limit.limit)} EA credits this month. </>
+            <>You&apos;ve used all {formatCredits(limit.limit)} EA credits {rampEnd ? 'for your first week' : 'this month'}. </>
           ) : (
             <>
               You have {formatCredits(limit.remaining)} credits left and this {AI_ACTION_COSTS[limit.feature]?.noun || 'action'} needs{' '}
               {limit.needed}.{' '}
             </>
           )}
-          {reset ? (
+          {rampEnd ? null : reset ? (
             <>
               Credits reset on <strong>{reset}</strong>.
             </>
@@ -435,6 +446,12 @@ export function AiLimitReachedDialog({
               </>
             ) : null}
             , you get <strong>{formatCredits(limit.paidMonthly)} EA credits</strong> every month.
+          </p>
+        )}
+        {rampEnd && (
+          <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" data-testid="ai-limit-trial-ramp-note">
+            Your first week of the free trial includes {formatCredits(AI_TRIAL_RAMP.credits)} EA credits. On <strong>{rampEnd}</strong> your
+            trial balance goes up to {formatCredits(AI_MONTHLY_CREDITS.trial)}.
           </p>
         )}
         {nativeApp ? (

@@ -15,10 +15,10 @@ function loadTs(relPath) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
     fileName: relPath,
   });
-  const module = { exports: {} };
+  const mod = { exports: {} };
   const fn = new Function('require', 'module', 'exports', outputText);
-  fn(require, module, module.exports);
-  return module.exports;
+  fn(require, mod, mod.exports);
+  return mod.exports;
 }
 
 const { getTaxRateFromZip, STATE_TAX_RATES } = loadTs('lib/tax-rates.ts');

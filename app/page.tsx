@@ -27,7 +27,6 @@ import {
 } from '@/lib/stripe-fees';
 import {
   MileageTracker,
-  normalizeMileageLogs,
   mileageLogsFromDoc,
   sumMileageLogs,
   DEFAULT_MILEAGE_RATE,
@@ -140,10 +139,23 @@ import { mergeFilledPaymentSettings, stripeConnectedFlagFromStatus } from '@/lib
 import {
   DEFAULT_JOB_SETTINGS_SNAPSHOT,
   buildNewJobSettingsSnapshot,
+  diffGlobalSettingsForJob,
+  profileSettingsDifferingFromJob,
+  applyJobSettingsChanges,
+  type JobSettingsChanges,
   resolveDocTaxesEnabled,
   resolveJobSettingsFromDoc,
   type JobSettingsSnapshot,
 } from '@/lib/job-settings-snapshot';
+import {
+  DEFAULT_LINE_ITEM_COLUMNS,
+  effectiveLineItemColumns,
+  hasLineItemColumns,
+  normalizeLineItemColumns,
+  omitLumpSumUnitBreakdown,
+  type LineItemColumns,
+} from '@/lib/line-item-columns';
+import { LineItemColumnsSetting } from '@/components/LineItemColumnsSetting';
 import {
   buildAppointmentNotifyMessages,
   collectEstimateEmails,
@@ -168,7 +180,7 @@ import {
   isKnownLanguageCode,
   languageLabel,
 } from '@/lib/languages';
-import { getQuoteOfTheDay } from '@/lib/quote-of-the-day';
+import { QuoteOfTheDay } from '@/components/QuoteOfTheDay';
 import {
   learnFromBreakdownEdit,
   learnFromLinePriceEdit,
@@ -467,7 +479,7 @@ export default function Home() {
   const [password, setPassword] = useState('');
   const [loginLoading, setLoginLoading] = useState(false);
   const [loginError, setLoginError] = useState('');
-  const [showLogin, setShowLogin] = useState(true);
+  const [, setShowLogin] = useState(true);
 
   // Crew session (same main login as owner; resolved via /api/crew/me)
   const [currentCrew, setCurrentCrew] = useState<any>(null);
@@ -492,7 +504,7 @@ export default function Home() {
   const [twoFactorCode, setTwoFactorCode] = useState('');
   const [twoFactorBusy, setTwoFactorBusy] = useState(false);
   const [twoFactorError, setTwoFactorError] = useState('');
-  const [mfaChecking, setMfaChecking] = useState(false);
+  const [, setMfaChecking] = useState(false);
 
   // Simple i18n translations (expand as needed) - full keys for entire app
   const translations: any = {
@@ -1174,6 +1186,8 @@ export default function Home() {
      * - printed: full terms text shown below the estimate/invoice
      */
     termsDisplayMode: 'link' as 'link' | 'printed',
+    /** Which line-item columns clients see (display only). Standard = today's look. */
+    lineItemColumns: { ...DEFAULT_LINE_ITEM_COLUMNS } as LineItemColumns,
     certificateUrl: '',
     logoUrl: '',
     logoSize: 'medium',
@@ -1277,6 +1291,13 @@ export default function Home() {
     ...DEFAULT_JOB_SETTINGS_SNAPSHOT,
   }));
   const jobSettingsSnapshottedAtRef = useRef<string>('');
+  /** After opening Company Profile from a deep link, scroll this section into view. */
+  const pendingProfileScrollRef = useRef<string | null>(null);
+  /**
+   * Settings changed in Profile → Settings while this existing estimate is open.
+   * Applied to the estimate (and saved) when the contractor clicks Save Estimate.
+   */
+  const pendingJobSettingsRef = useRef<{ docId: string; changes: JobSettingsChanges } | null>(null);
   const jobTaxRateSnapshotRef = useRef<{ rate: number; zip: string; state: string } | null>(null);
   const editorOpenedAsNewRef = useRef(false);
   const jobRenderingsRef = useRef<JobRendering[]>(jobRenderings);
@@ -1634,6 +1655,7 @@ export default function Home() {
     certificateUrl: full.certificateUrl || '',
     disclosure: full.disclosure || '', // terms
     termsDisplayMode: full.termsDisplayMode === 'printed' ? 'printed' : 'link',
+    lineItemColumns: normalizeLineItemColumns(full.lineItemColumns),
     city: full.city || '',
     state: full.state || '',
     zipCode: full.zipCode || '',
@@ -1777,8 +1799,6 @@ export default function Home() {
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<string | null>(null);
 
   // Crew / Sub-contractors payment states
-  const [isCrewPayModalOpen, setIsCrewPayModalOpen] = useState(false);
-  const [pendingCrewEmail, setPendingCrewEmail] = useState('');
   // This price is set by the owner of Estimate Ace (you). 
   // End users / account holders of sold instances cannot change it.
   // Other states
@@ -2014,6 +2034,14 @@ export default function Home() {
   const [billingEnforced, setBillingEnforced] = useState(false);
   /** Days of free trial a brand-new card-required account gets in Checkout (null = none). */
   const [billingCardTrialDays, setBillingCardTrialDays] = useState<number | null>(null);
+  // false when this email / phone already used a free trial: the paywall says so.
+  const [billingTrialUnavailable, setBillingTrialUnavailable] = useState(false);
+  // Why (reason + which identity matched), so the paywall can explain a refused 6-month promo.
+  const [billingTrialBlock, setBillingTrialBlock] = useState<{
+    reason?: string;
+    matched?: Array<'email' | 'phone'>;
+    offer?: string;
+  } | null>(null);
   const [billingStripeOk, setBillingStripeOk] = useState(false);
   const [billingStripeDiag, setBillingStripeDiag] = useState<{
     hasSecretKey?: boolean;
@@ -2082,7 +2110,6 @@ export default function Home() {
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [saveErrorDetail, setSaveErrorDetail] = useState('');
   const [toasts, setToasts] = useState<any[]>([]);
-  const saveInFlightRef = useRef(false);
 
   const showMessage = (message: string) => {
     const clean = message.replace(/^[^\s]*\.vercel\.app says:\s*/i, '').trim();
@@ -2164,8 +2191,6 @@ export default function Home() {
   const hasItemBreakdown = (item: any) =>
     getItemMaterials(item).length > 0 || !!item.laborBreakdown;
 
-  const getMaterialCostTotal = (materials: any[]) =>
-    materials.reduce((sum, m) => sum + (Number(m.total) || Number(m.qty || 0) * Number(m.unitPrice || 0)), 0);
 
   const itemHasCostData = (item: any) => {
     const materials = getItemMaterials(item);
@@ -3608,7 +3633,7 @@ export default function Home() {
         setForgotEmail('');
         setShowMainForgot(false);
       }
-    } catch (e: any) {
+    } catch {
       showMessage('Failed to send reset link. Please try again.');
     } finally {
       refreshAuthCaptcha();
@@ -4366,7 +4391,7 @@ export default function Home() {
       void (async () => {
         setReceiptScanBusy(true);
         setReceiptScanStatus('AI scanning receipt…');
-        let addedDetails: any[] = [];
+        const addedDetails: any[] = [];
         try {
           for (let i = 0; i < newUrls.length; i++) {
             const path = newUrls[i];
@@ -5308,61 +5333,6 @@ export default function Home() {
     return tightJobMatchClosesEstimate(est, jobMatchKeys(est), closed.jobKeys);
   };
 
-  /**
-   * Delete ONLY the estimate/work-order twins of the given closed invoice(s).
-   * Never mass-delete all estimates. Number twin (EST↔INV) first; optional tight job match.
-   */
-  const purgeRelatedEstimatesForClosedDocs = async (
-    closedDocs: any[],
-    uid?: string
-  ): Promise<string[]> => {
-    if (!supabase || !user) return [];
-    const userId = uid || workspaceUserId;
-    const closed = buildClosedWorkIndex(closedDocs);
-    if (closed.numberKeys.size === 0 && closed.jobKeys.size === 0) return [];
-
-    const { data: activeRows, error } = await supabase
-      .from('estimates')
-      .select('*')
-      .eq('user_id', userId);
-    if (error || !activeRows?.length) {
-      if (error) console.warn('purgeRelatedEstimatesForClosedDocs fetch failed:', error);
-      return [];
-    }
-
-    const closedIds = new Set(
-      (closedDocs || []).map((d) => String(d?.id || '')).filter(Boolean)
-    );
-    const toDelete: string[] = [];
-    for (const row of activeRows) {
-      const rid = String(row.id || '');
-      if (!rid || closedIds.has(rid) || isSettingsDocRow(row) || isRecurringPlanRow(row)) continue;
-      // Never delete open unpaid invoices
-      if (isInvoiceDocRow(row) && !isPaidDocRow(row)) continue;
-      // ONLY rows that actually belong to this closed work (number twin / tight job match)
-      if (estimateBelongsToClosedWork(row, closed)) {
-        toDelete.push(rid);
-      }
-    }
-
-    // Unique ids
-    const unique = Array.from(new Set(toDelete));
-    for (const estId of unique) {
-      const { error: delErr } = await supabase
-        .from('estimates')
-        .delete()
-        .eq('id', estId)
-        .eq('user_id', userId);
-      if (delErr) console.warn('Failed to purge estimate', estId, delErr);
-    }
-
-    if (unique.length > 0) {
-      setSavedEstimatesList((prev) =>
-        (prev || []).filter((r: any) => !unique.includes(String(r.id)))
-      );
-    }
-    return unique;
-  };
 
   const refreshSavedList = async () => {
     if (!workspaceUserId || !supabase) return [] as any[];
@@ -5487,6 +5457,9 @@ export default function Home() {
     docSyncBaseRef.current = est ? { id: String(est.id || est.invoiceNumber || est.invoicenumber || ''), row: est } : null;
     unsavedNewDocIdRef.current = null;
     loadedDocNumberRef.current = String(est?.invoiceNumber || est?.invoicenumber || est?.id || '');
+    if (pendingJobSettingsRef.current?.docId !== loadedDocNumberRef.current) {
+      pendingJobSettingsRef.current = null;
+    }
     freshDocumentRef.current = false;
     editorOpenedAsNewRef.current = false;
     {
@@ -5530,6 +5503,7 @@ export default function Home() {
       chargeCCFee: _jobFee,
       ccFeePercentage: _jobFeePct,
       paymentSettings: _jobPay,
+      lineItemColumns: _jobLineCols,
       ...loadedProfileWithoutBreakdown
     } = loadedProfile;
     setEstimateBreakdownSettings(getBreakdownSettingsFromDoc(loadedProfile));
@@ -5613,6 +5587,12 @@ export default function Home() {
             : loadedProfile.termsDisplayMode === 'printed'
               ? 'printed'
               : 'link') as 'link' | 'printed',
+      // Profile shows the COMPANY default, not this estimate's own copy (that lives in jobSettings).
+      lineItemColumns: hasLineItemColumns(cached.lineItemColumns)
+        ? normalizeLineItemColumns(cached.lineItemColumns)
+        : hasLineItemColumns((serverProfile as any)?.lineItemColumns)
+          ? normalizeLineItemColumns((serverProfile as any).lineItemColumns)
+          : normalizeLineItemColumns(profile.lineItemColumns),
       ...displaySettings,
       appointmentReminderEnabled: 'appointmentReminderEnabled' in loadedProfile
         ? !!loadedProfile.appointmentReminderEnabled
@@ -5623,9 +5603,16 @@ export default function Home() {
         loadedProfile.invoiceReminderDays,
         profile.invoiceReminderDays
       ),
-      showDepositOnApproval: 'showDepositOnApproval' in loadedProfile
-        ? loadedProfile.showDepositOnApproval !== false
-        : (cached.showDepositOnApproval ?? profile.showDepositOnApproval ?? true),
+      // Profile → Settings must show the COMPANY defaults, not the open estimate's own copy
+      // (the estimate's copy lives in jobSettings). Otherwise Save Profile would overwrite the
+      // company default with this estimate's old value.
+      showDepositOnApproval: 'showDepositOnApproval' in cached
+        ? cached.showDepositOnApproval !== false
+        : serverProfile && 'showDepositOnApproval' in serverProfile
+          ? (serverProfile as any).showDepositOnApproval !== false
+          : 'showDepositOnApproval' in loadedProfile
+            ? loadedProfile.showDepositOnApproval !== false
+            : (profile.showDepositOnApproval ?? true),
       depositMinimumAmount:
         'depositMinimumAmount' in cached
           ? Math.max(0, Number(cached.depositMinimumAmount) || 0)
@@ -5634,9 +5621,13 @@ export default function Home() {
             : ('depositMinimumAmount' in loadedProfile
               ? Math.max(0, Number(loadedProfile.depositMinimumAmount) || 0)
               : Math.max(0, Number(profile.depositMinimumAmount) || 0))),
-      thirdPartyEscrowEnabled: 'thirdPartyEscrowEnabled' in loadedProfile
-        ? !!loadedProfile.thirdPartyEscrowEnabled
-        : (cached.thirdPartyEscrowEnabled ?? profile.thirdPartyEscrowEnabled ?? false),
+      thirdPartyEscrowEnabled: 'thirdPartyEscrowEnabled' in cached
+        ? !!cached.thirdPartyEscrowEnabled
+        : serverProfile && 'thirdPartyEscrowEnabled' in serverProfile
+          ? !!(serverProfile as any).thirdPartyEscrowEnabled
+          : 'thirdPartyEscrowEnabled' in loadedProfile
+            ? !!loadedProfile.thirdPartyEscrowEnabled
+            : (profile.thirdPartyEscrowEnabled ?? false),
       escrowMinimumAmount:
         'escrowMinimumAmount' in cached
           ? Math.max(0, Number(cached.escrowMinimumAmount) || 0)
@@ -5645,7 +5636,12 @@ export default function Home() {
             : ('escrowMinimumAmount' in loadedProfile
               ? Math.max(0, Number(loadedProfile.escrowMinimumAmount) || 0)
               : Math.max(0, Number(profile.escrowMinimumAmount) || 0))),
-      depositPercentage: loadedProfile.depositPercentage ?? cached.depositPercentage ?? profile.depositPercentage ?? 10,
+      depositPercentage:
+        cached.depositPercentage ??
+        (serverProfile as any)?.depositPercentage ??
+        loadedProfile.depositPercentage ??
+        profile.depositPercentage ??
+        10,
       paymentSettings: paymentSettingsTouchedRef.current
         ? mergePaymentSettings(profileRef.current.paymentSettings)
         : mergeFilledPaymentSettings(
@@ -5813,6 +5809,7 @@ export default function Home() {
           chargeCCFee: _jobFee,
           ccFeePercentage: _jobFeePct,
           paymentSettings: _jobPay,
+          lineItemColumns: _latestLineCols,
           ...loadedWithoutBreakdown
         } = l as any;
 
@@ -5911,6 +5908,11 @@ export default function Home() {
                 : (l as any).termsDisplayMode === 'printed'
                   ? 'printed'
                   : 'link') as 'link' | 'printed',
+          lineItemColumns: hasLineItemColumns(cached.lineItemColumns)
+            ? normalizeLineItemColumns(cached.lineItemColumns)
+            : hasLineItemColumns((serverProfile as any)?.lineItemColumns)
+              ? normalizeLineItemColumns((serverProfile as any).lineItemColumns)
+              : { ...DEFAULT_LINE_ITEM_COLUMNS },
           ...displaySettings,
           appointmentReminderEnabled: 'appointmentReminderEnabled' in (s as any)
             ? !!(s as any).appointmentReminderEnabled
@@ -6068,6 +6070,7 @@ export default function Home() {
     skipAutosaveUntilRef.current = Date.now() + 3000;
     freshDocumentRef.current = true;
     loadedDocNumberRef.current = '';
+    pendingJobSettingsRef.current = null;
     jobTaxRateSnapshotRef.current = null;
     jobSettingsSnapshottedAtRef.current = new Date().toISOString();
     profileHydratingRef.current = true;
@@ -6234,17 +6237,6 @@ export default function Home() {
     setView('editor');
   };
 
-  const openExistingDocument = async (est: any) => {
-    const isInv =
-      String(est?.documentType || est?.documenttype || '').toLowerCase() === 'invoice' ||
-      String(est?.invoiceNumber || est?.invoicenumber || '').toUpperCase().startsWith('INV');
-    if (currentCrew && !hasCrewTab(isInv ? 'invoices' : 'estimates')) {
-      showMessage(CREW_TAB_DENIED_MESSAGE);
-      return;
-    }
-    await loadSelectedEstimate(est);
-    setView('editor');
-  };
 
   const goToDashboard = () => {
     if (currentCrew && !hasCrewTab('dashboard')) {
@@ -6412,7 +6404,6 @@ export default function Home() {
 
         const updatedItem: any = { ...item, [field]: value };
         const oldQty = Number(item.qty) || 0;
-        const oldTotal = getLineItemExpectedTotal(item);
 
         if (field === 'total') {
           const total = parseFloat(value) || 0;
@@ -7486,14 +7477,45 @@ export default function Home() {
   const removeEmail = (i: number) => setEmails(emails.filter((_, idx) => idx !== i));
   const updateEmail = (i: number, value: string) => { const arr = [...emails]; arr[i] = value; setEmails(arr); };
 
+  /**
+   * Settings changed in Profile → Settings while this saved estimate is open (deposit %, payment
+   * options, card fee, ...) are held in pendingJobSettingsRef. Anything that saves or SENDS the
+   * estimate applies them first, so the editor, the saved estimate, the email/text and the client
+   * link all show the same numbers. Returns the settings to save, or undefined if nothing is pending.
+   */
+  const applyPendingJobSettings = (): JobSettingsSnapshot | undefined => {
+    const pending = pendingJobSettingsRef.current;
+    const openDocId = String(loadedDocNumberRef.current || '');
+    const pendingChanges =
+      pending && openDocId && pending.docId === openDocId && documentType !== 'invoice'
+        ? pending.changes
+        : null;
+    if (!pendingChanges || Object.keys(pendingChanges).length === 0) return undefined;
+    const settingsWithChanges = applyJobSettingsChanges(jobSettingsRef.current, pendingChanges);
+    jobSettingsRef.current = settingsWithChanges;
+    setJobSettings(settingsWithChanges);
+    return settingsWithChanges;
+  };
+
   const saveNamedEstimate = async () => {
-    const result = await saveToDB({ quiet: false });
+    // Clicking Save Estimate on an existing estimate saves the settings that were just changed
+    // in Settings (deposit %, payment options, card fee, ...) onto this estimate.
+    const settingsWithChanges = applyPendingJobSettings();
+    const hasPendingChanges = !!settingsWithChanges;
+    const result = await saveToDB(
+      settingsWithChanges ? { quiet: false, jobSettings: settingsWithChanges } : { quiet: false }
+    );
     if (result.skipped) {
       showMessage(BLANK_NOTHING_TO_SAVE_MESSAGE);
       return;
     }
     if (result.ok) {
-      showMessage(`✅ Saved as "${jobName || 'Untitled'} - ${result.id || invoiceNumber}"`);
+      if (hasPendingChanges) pendingJobSettingsRef.current = null;
+      showMessage(
+        hasPendingChanges
+          ? `✅ Saved as "${jobName || 'Untitled'} - ${result.id || invoiceNumber}" with your updated settings`
+          : `✅ Saved as "${jobName || 'Untitled'} - ${result.id || invoiceNumber}"`
+      );
     }
     // errors already toasted inside saveToDB
   };
@@ -8694,8 +8716,6 @@ export default function Home() {
     }
   };
 
-  /** @deprecated use openMarkPaidChooser / markAsPaidWithMethod */
-  const markAsPaidCash = () => openMarkPaidChooser();
 
   /**
    * Clear a deposit/payment amount recorded by mistake (e.g. convert-to-invoice
@@ -9209,6 +9229,8 @@ export default function Home() {
         setBillingCardTrialDays(
           typeof data.cardTrialDays === 'number' && data.cardTrialDays > 0 ? data.cardTrialDays : null
         );
+        setBillingTrialUnavailable(data.trialAvailable === false);
+        setBillingTrialBlock(data.trialAvailable === false && data.trialBlock ? data.trialBlock : null);
         setBillingStripeOk(!!data.stripeConfigured || !!data.stripe?.configured);
         setBillingStripeDiag(data.stripe || {});
         // Email-confirm 6-month promo signup: the server just started the trial.
@@ -9901,6 +9923,37 @@ export default function Home() {
       return;
     }
     const run = async () => {
+    // An existing estimate is open: remember which per-estimate settings were just changed
+    // so "Save Estimate" can write them onto that estimate (instead of keeping the old snapshot).
+    if (loadedDocNumberRef.current && !freshDocumentRef.current) {
+      const openDocId = String(loadedDocNumberRef.current);
+      const changed = diffGlobalSettingsForJob(
+        getProfileSettingsCache(),
+        nextProfile,
+        jobSettingsRef.current
+      );
+      if (Object.keys(changed).length > 0) {
+        const prior =
+          pendingJobSettingsRef.current?.docId === openDocId
+            ? pendingJobSettingsRef.current.changes
+            : {};
+        pendingJobSettingsRef.current = { docId: openDocId, changes: { ...prior, ...changed } };
+      }
+    } else if (!loadedDocNumberRef.current && !freshDocumentRef.current) {
+      // A draft with content that has not been saved yet (so there is no saved copy to update
+      // later): take the changed settings now, otherwise it keeps the old deposit % and its first
+      // save, the email and the client link would all use it.
+      const changed = diffGlobalSettingsForJob(
+        getProfileSettingsCache(),
+        nextProfile,
+        jobSettingsRef.current
+      );
+      if (Object.keys(changed).length > 0) {
+        const merged = applyJobSettingsChanges(jobSettingsRef.current, changed);
+        jobSettingsRef.current = merged;
+        setJobSettings(merged);
+      }
+    }
     setProfileSettingsCache({
       depositPercentage: nextProfile.depositPercentage,
       showDepositOnApproval: nextProfile.showDepositOnApproval,
@@ -9921,6 +9974,7 @@ export default function Home() {
       monitoredEmail: String((nextProfile as any).monitoredEmail || '').trim(),
       aiReceptionistAddonActive: (nextProfile as any).aiReceptionistAddonActive === true,
       termsDisplayMode: nextProfile.termsDisplayMode === 'printed' ? 'printed' : 'link',
+      lineItemColumns: normalizeLineItemColumns(nextProfile.lineItemColumns),
       paymentSettings: nextProfile.paymentSettings,
       chargeCCFee: nextProfile.chargeCCFee === true,
       ccFeePercentage: Number.isFinite(Number(nextProfile.ccFeePercentage))
@@ -9991,11 +10045,51 @@ export default function Home() {
     }
   };
 
+  /**
+   * "Save Profile" also applies the saved Profile settings (deposit %, payment options, card fee,
+   * taxes, terms display, ...) to the estimate that is currently open, and saves it.
+   * Rule: ONLY the open estimate changes — other saved estimates keep their own settings.
+   * Skipped for invoices, crew, brand-new unsaved docs (they already take the new defaults)
+   * and estimates that already have a deposit recorded as paid.
+   */
+  const applyProfileSettingsToOpenEstimate = async (
+    nextProfile: typeof profile
+  ): Promise<{ status: 'none' | 'applied' | 'unchanged' | 'failed'; id?: string }> => {
+    const openId = String(loadedDocNumberRef.current || '');
+    if (!openId || freshDocumentRef.current || currentCrew) return { status: 'none' };
+    if (documentType === 'invoice' || (Number(amountPaid) || 0) > 0) return { status: 'none' };
+    const changes = profileSettingsDifferingFromJob(nextProfile, jobSettingsRef.current);
+    if (Object.keys(changes).length === 0) {
+      if (pendingJobSettingsRef.current?.docId === openId) pendingJobSettingsRef.current = null;
+      return { status: 'unchanged', id: openId };
+    }
+    const merged = applyJobSettingsChanges(jobSettingsRef.current, changes);
+    jobSettingsRef.current = merged;
+    setJobSettings(merged);
+    const result = await saveToDB({ quiet: true, jobSettings: merged });
+    if (result.ok) {
+      if (pendingJobSettingsRef.current?.docId === openId) pendingJobSettingsRef.current = null;
+      return { status: 'applied', id: result.id || openId };
+    }
+    return { status: 'failed', id: openId };
+  };
+
   const saveProfile = async () => {
     await saveProfileSettings(profile);
     lastSavedCompanyFingerprintRef.current = companyProfileFingerprint;
     setProfileAutoSaveLabel('Saved');
-    showMessage('✅ Profile saved!');
+    const applied = await applyProfileSettingsToOpenEstimate(profile);
+    if (applied.status === 'applied') {
+      showMessage(
+        `✅ Profile saved and applied to the open estimate (${applied.id}). Your other saved estimates were not changed.`
+      );
+    } else if (applied.status === 'failed') {
+      showMessage(
+        `✅ Profile saved. ⚠️ Could not save the new settings onto the open estimate (${applied.id}) — click Save Estimate on it.`
+      );
+    } else {
+      showMessage('✅ Profile saved!');
+    }
   };
 
   const companyProfileFingerprint = useMemo(
@@ -10934,6 +11028,31 @@ export default function Home() {
   /** Main scrollable app column (editor → preview must reset so docs open at top on mobile). */
   const mainScrollRef = useRef<HTMLDivElement>(null);
 
+  /** Open Company Profile → Company Info and scroll to a section (owner only). */
+  const openCompanyProfileSection = (anchorId: string) => {
+    if (currentCrew) return;
+    pendingProfileScrollRef.current = anchorId;
+    setProfileTab('info');
+    setView('profileView');
+  };
+
+  const scrollProfileSectionInView = (anchorId: string) => {
+    const el = document.getElementById(anchorId);
+    const sc = mainScrollRef.current;
+    if (!el || !sc) return;
+    const top = el.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop - 12;
+    sc.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    if (view !== 'profileView' || profileTab !== 'info') return;
+    const id = pendingProfileScrollRef.current;
+    if (!id) return;
+    pendingProfileScrollRef.current = null;
+    const timer = window.setTimeout(() => scrollProfileSectionInView(id), 80);
+    return () => window.clearTimeout(timer);
+  }, [view, profileTab]);
+
   const debouncedSave = () => {
     if (profileRef.current?.autoSaveEnabled === false) return;
     if (!user?.id || !workspaceUserId || !supabase) return;
@@ -11423,38 +11542,6 @@ export default function Home() {
     await refreshSavedList();
   };
 
-  const renderVenmoPayButton = (
-    amount: number,
-    label: string,
-    options?: { className?: string; size?: 'default' | 'large' }
-  ) => {
-    if (!isVenmoPaymentReady()) return null;
-    const handle = cleanVenmoHandle(getVenmoSettings()?.handle || '');
-    const isLarge = options?.size === 'large';
-
-    return (
-      <Button
-        type="button"
-        onClick={() => openVenmoPayment(amount, label)}
-        className={
-          options?.className ||
-          (isLarge
-            ? 'flex-1 text-xl py-6 bg-[#008cff] hover:bg-[#0070cc] text-white font-semibold rounded-2xl shadow-lg'
-            : 'w-full bg-[#008cff] hover:bg-[#0070cc] text-white font-semibold')
-        }
-      >
-        <span className="inline-flex items-center justify-center gap-2">
-          <span>📱</span>
-          <span>
-            Pay ${amount.toFixed(2)} with Venmo
-            <span className={`block font-normal opacity-90 ${isLarge ? 'text-sm' : 'text-xs'}`}>
-              @{handle} · invoice note included
-            </span>
-          </span>
-        </span>
-      </Button>
-    );
-  };
 
   /** Public URL for full terms (hyperlink on estimate/invoice — not pasted full text) */
   const refreshDocumentTermsLink = async () => {
@@ -11494,6 +11581,22 @@ export default function Home() {
 
   const getTermsDisplayMode = (): 'link' | 'printed' =>
     jobSettings.termsDisplayMode === 'printed' ? 'printed' : 'link';
+
+  /** Company Profile default for which line-item columns clients see. */
+  const getGlobalLineItemColumns = (): LineItemColumns => {
+    const cached = getProfileSettingsCache();
+    if (hasLineItemColumns(cached.lineItemColumns)) {
+      return normalizeLineItemColumns(cached.lineItemColumns);
+    }
+    return normalizeLineItemColumns(profile.lineItemColumns);
+  };
+
+  /** This estimate's own copy (client page, email and PDF all read it). */
+  const getJobLineItemColumns = (): LineItemColumns =>
+    normalizeLineItemColumns(jobSettings.lineItemColumns);
+
+  /** Columns the PDF / print view renders for this estimate. */
+  const getPdfLineItemColumns = () => effectiveLineItemColumns(getJobLineItemColumns(), 'pdf');
 
   /** Terms on client-facing docs: hyperlink OR full text printed below the estimate */
   const renderPaySectionDisclosures = (options?: { className?: string }) => {
@@ -11585,7 +11688,7 @@ export default function Home() {
 
     const interactive = options?.interactive ?? true;
     const isApproved = Boolean(estimateApprovedAt);
-    const depositBase = grandTotal * (profile.depositPercentage || 0) / 100;
+    const depositBase = grandTotal * (jobSettings.depositPercentage || 0) / 100;
     const depositDue = getDepositDueAmount();
 
     if (!isApproved) {
@@ -11821,8 +11924,6 @@ export default function Home() {
 
   const getMailCheckSettings = () => mergePaymentSettings(jobSettings.paymentSettings).mailcheck;
 
-  const hasMailCheckSetup = (settings?: { enabled?: boolean; handle?: string } | null) =>
-    !!settings?.enabled && !!(settings.handle || '').trim();
 
   const mailCheckSaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [mailCheckSaveLabel, setMailCheckSaveLabel] = useState('');
@@ -13469,24 +13570,11 @@ export default function Home() {
   };
 
   if (!user) {
-    const quoteOfDay = getQuoteOfTheDay();
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#f4f4f4] p-4">
         <ToastContainer />
         <Card className="w-full max-w-md p-8">
-          <div className="mb-5 rounded-xl border border-emerald-200 bg-gradient-to-br from-emerald-50 to-teal-50 px-4 py-3.5 text-center shadow-sm">
-            <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-700 mb-1.5">
-              Quote of the day
-            </p>
-            <p className="text-sm sm:text-[15px] text-[#1e293b] leading-relaxed font-medium italic">
-              “{quoteOfDay.text}”
-            </p>
-            {quoteOfDay.author ? (
-              <p className="text-xs text-emerald-800/80 mt-2 font-medium">— {quoteOfDay.author}</p>
-            ) : (
-              <p className="text-[10px] text-emerald-700/70 mt-2">New inspiration every day</p>
-            )}
-          </div>
+          <QuoteOfTheDay />
           <div>
             <h1 className="text-4xl font-bold text-center text-[#1e293b]">EstimateAce</h1>
             <p className="text-center text-sm text-gray-500 mt-2">
@@ -13700,6 +13788,8 @@ export default function Home() {
           busy={billingBusy}
           supportEmail={SUPPORT_EMAIL}
           cardTrialDays={billingCardTrialDays}
+          trialUnavailable={billingTrialUnavailable}
+          trialBlock={billingTrialBlock}
           onCheckout={startSubscriptionCheckout}
           onPortal={openBillingPortal}
           onRefresh={refreshBillingStatus}
@@ -14890,6 +14980,16 @@ export default function Home() {
                 <div className="hidden sm:block w-px h-8 bg-gray-300 mx-1" aria-hidden />
                 <Button onClick={addRow} variant="outline">{t('addLineItem')}</Button>
                 <Button onClick={openQuickLinesModal} variant="outline">{t('quickLines')}</Button>
+                {!currentCrew && (
+                  <button
+                    type="button"
+                    data-testid="open-line-item-columns-setting"
+                    className="text-sm font-semibold text-emerald-700 underline underline-offset-2 px-1 py-2"
+                    onClick={() => openCompanyProfileSection('line-item-columns')}
+                  >
+                    Choose which columns clients see (Qty, unit price, total) →
+                  </button>
+                )}
                 <Button
                   type="button"
                   onClick={() => setPhotoEstimateOpen(true)}
@@ -15480,6 +15580,32 @@ export default function Home() {
                 </div>
               ) : (
                 <>
+                  {canSeeDocumentMath && !currentCrew && isDepositOnApprovalEnabled() && (
+                    <div
+                      className="flex flex-wrap items-center gap-3 mb-4 text-sm"
+                      data-testid="estimate-deposit-setting"
+                    >
+                      <label htmlFor="estimate-deposit-percent" className="font-semibold text-gray-800">
+                        Deposit on approval (this estimate only)
+                      </label>
+                      <Input
+                        id="estimate-deposit-percent"
+                        type="number"
+                        min={0}
+                        max={100}
+                        step="1"
+                        className="w-24"
+                        value={jobSettings.depositPercentage ?? 0}
+                        onChange={(e) => {
+                          const pct = Math.min(100, Math.max(0, parseFloat(e.target.value) || 0));
+                          const withDeposit = { ...jobSettingsRef.current, depositPercentage: pct };
+                          jobSettingsRef.current = withDeposit;
+                          setJobSettings(withDeposit);
+                        }}
+                      />
+                      <span className="text-gray-600">% of total — saved with this estimate when you click Save Estimate</span>
+                    </div>
+                  )}
                   <div className="flex flex-wrap items-center gap-3 mb-8">
                     <Button onClick={() => void saveNamedEstimate()} className="bg-[#1e293b]">
                       {t('saveEstimate')}
@@ -16475,10 +16601,10 @@ export default function Home() {
                   <thead>
                     <tr className="border-b-2 border-gray-800">
                       <th className="text-left py-2">Description</th>
-                      <th className="text-right py-2">Qty</th>
-                      <th className="text-right py-2">SF/Unit</th>
-                      <th className="text-right py-2">SF/Unit Price</th>
-                      <th className="text-right py-2">Total</th>
+                      {getPdfLineItemColumns().qty && <th className="text-right py-2">Qty</th>}
+                      {getPdfLineItemColumns().unit && <th className="text-right py-2">SF/Unit</th>}
+                      {getPdfLineItemColumns().unitPrice && <th className="text-right py-2">SF/Unit Price</th>}
+                      {getPdfLineItemColumns().total && <th className="text-right py-2">Total</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -16493,10 +16619,26 @@ export default function Home() {
                             lineNumber={i + 1}
                           />
                         </td>
-                        <td className="py-3 text-right">{item.qty}</td>
-                        <td className="py-3 text-right">{item.unit || '—'}</td>
-                        <td className="py-3 text-right">{canSeePricing ? `$${item.price.toFixed(2)}` : '—'}</td>
-                        <td className="py-3 text-right">{canSeePricing ? `$${item.total.toFixed(2)}` : '—'}</td>
+                        {getPdfLineItemColumns().qty && (
+                          <td className="py-3 text-right">
+                            {omitLumpSumUnitBreakdown(item, getJobLineItemColumns().preset) ? '' : item.qty}
+                          </td>
+                        )}
+                        {getPdfLineItemColumns().unit && (
+                          <td className="py-3 text-right">
+                            {omitLumpSumUnitBreakdown(item, getJobLineItemColumns().preset) ? '' : (item.unit || '—')}
+                          </td>
+                        )}
+                        {getPdfLineItemColumns().unitPrice && (
+                          <td className="py-3 text-right">
+                            {omitLumpSumUnitBreakdown(item, getJobLineItemColumns().preset)
+                              ? ''
+                              : canSeePricing
+                                ? `$${item.price.toFixed(2)}`
+                                : '—'}
+                          </td>
+                        )}
+                        {getPdfLineItemColumns().total && <td className="py-3 text-right">{canSeePricing ? `$${item.total.toFixed(2)}` : '—'}</td>}
                       </tr>
                     ))}
                   </tbody>
@@ -17611,6 +17753,25 @@ export default function Home() {
                         </span>
                       )}
                     </div>
+                    <nav
+                      className="flex flex-wrap gap-x-3 gap-y-1 text-sm text-emerald-800"
+                      aria-label="Jump to a Company Info section"
+                      data-testid="company-info-jump-links"
+                    >
+                      <span className="text-gray-500">Jump to:</span>
+                      <button type="button" className="font-semibold underline underline-offset-2" onClick={() => scrollProfileSectionInView('profile-deposit-settings')}>
+                        Deposit
+                      </button>
+                      <button type="button" className="font-semibold underline underline-offset-2" data-testid="jump-what-clients-see" onClick={() => scrollProfileSectionInView('what-clients-see')}>
+                        What clients see
+                      </button>
+                      <button type="button" className="font-semibold underline underline-offset-2" onClick={() => scrollProfileSectionInView('profile-terms')}>
+                        Terms
+                      </button>
+                      <button type="button" className="font-semibold underline underline-offset-2" onClick={() => scrollProfileSectionInView('profile-crew')}>
+                        Crew
+                      </button>
+                    </nav>
                     <div className="border rounded-xl p-4 space-y-2 bg-gray-50">
                       <p className="font-semibold">Automatic invoice reminders</p>
                       <p className="text-sm text-gray-500">
@@ -17839,7 +18000,7 @@ export default function Home() {
                       </p>
                     </div>
 
-                    <div>
+                    <div id="profile-terms">
                       <label className="block text-sm font-semibold mb-2">{t('termsConditions')}</label>
                       <Textarea 
                         value={profile.disclosure} 
@@ -18012,7 +18173,7 @@ export default function Home() {
                       </label>
                     </div>
 
-                    <div className="border rounded-xl p-4 space-y-4 bg-gray-50">
+                    <div id="profile-deposit-settings" className="border rounded-xl p-4 space-y-4 bg-gray-50">
                       <div className="flex items-center justify-between">
                         <div>
                           <p className="font-semibold">Default Deposit on Approved Estimates</p>
@@ -18173,6 +18334,84 @@ export default function Home() {
                           <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-[#10b981] rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#10b981]"></div>
                         </label>
                       </div>
+                    </div>
+
+                    <div
+                      id="what-clients-see"
+                      className="space-y-4 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4"
+                      data-testid="what-clients-see-section"
+                    >
+                      <div>
+                        <p className="font-semibold text-[#1e293b]">What clients see on estimates &amp; invoices</p>
+                        <p className="text-sm text-gray-600 mt-1">
+                          Choose how line items, breakdowns, and discounts appear on the client page, the PDF / print view, and the estimate email.
+                          Your own editor always shows everything.
+                        </p>
+                      </div>
+                    <div className="border rounded-xl p-4 space-y-4 bg-gray-50" data-testid="client-estimate-display-card">
+                      <div className="flex items-center justify-between gap-4">
+                        <div>
+                          <p className="font-semibold">Client Estimate Display</p>
+                          <p className="text-sm text-gray-500">
+                            Show material, labor, and cost breakdowns on the customer estimate, PDF, and email.
+                            Use the breakdown buttons on the estimate editor (above Add Line Item) to choose which parts appear.
+                          </p>
+                        </div>
+                        <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                          <input
+                            type="checkbox"
+                            checked={getGlobalShowClientEstimateDisplay()}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              void saveBreakdownProfileSettings({ showClientEstimateDisplay: checked });
+                            }}
+                            className="sr-only peer"
+                          />
+                          <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-[#10b981] rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#10b981]"></div>
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="border rounded-xl p-4 space-y-4 bg-gray-50" data-testid="show-discount-on-estimate-card">
+                      <div className="flex items-center justify-between gap-4">
+                        <div>
+                          <p className="font-semibold">Show Discount on Estimate</p>
+                          <p className="text-sm text-gray-500">Show discount line to clients when a discount name and amount are entered. Hidden discounts still apply to the total.</p>
+                        </div>
+                        <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                          <input
+                            type="checkbox"
+                            checked={getGlobalShowDiscountOnEstimate()}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              void saveBreakdownProfileSettings({ showDiscountOnEstimate: checked });
+                            }}
+                            className="sr-only peer"
+                          />
+                          <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-[#10b981] rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#10b981]"></div>
+                        </label>
+                      </div>
+                    </div>
+
+                    <div id="line-item-columns" className="scroll-mt-2">
+                    <LineItemColumnsSetting
+                      value={getGlobalLineItemColumns()}
+                      onChange={async (next) => {
+                        const nextProfile = { ...profile, lineItemColumns: next };
+                        setProfile(nextProfile);
+                        await saveProfileSettings(nextProfile);
+                        showMessage(
+                          next.preset === 'price_only'
+                            ? '✅ Clients will see the line total only.'
+                            : next.preset === 'standard'
+                              ? '✅ Line item columns back to standard.'
+                              : '✅ Line item columns saved.'
+                        );
+                      }}
+                    />
+                    </div>
+
+
                     </div>
 
                     <div className="border rounded-xl p-4 space-y-4 bg-gray-50">
@@ -18370,51 +18609,6 @@ export default function Home() {
                       </div>
                     </div>
 
-                    <div className="border rounded-xl p-4 space-y-4 bg-gray-50" data-testid="client-estimate-display-card">
-                      <div className="flex items-center justify-between gap-4">
-                        <div>
-                          <p className="font-semibold">Client Estimate Display</p>
-                          <p className="text-sm text-gray-500">
-                            Show material, labor, and cost breakdowns on the customer estimate, PDF, and email.
-                            Use the breakdown buttons on the estimate editor (above Add Line Item) to choose which parts appear.
-                          </p>
-                        </div>
-                        <label className="relative inline-flex items-center cursor-pointer shrink-0">
-                          <input
-                            type="checkbox"
-                            checked={getGlobalShowClientEstimateDisplay()}
-                            onChange={(e) => {
-                              const checked = e.target.checked;
-                              void saveBreakdownProfileSettings({ showClientEstimateDisplay: checked });
-                            }}
-                            className="sr-only peer"
-                          />
-                          <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-[#10b981] rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#10b981]"></div>
-                        </label>
-                      </div>
-                    </div>
-
-                    <div className="border rounded-xl p-4 space-y-4 bg-gray-50" data-testid="show-discount-on-estimate-card">
-                      <div className="flex items-center justify-between gap-4">
-                        <div>
-                          <p className="font-semibold">Show Discount on Estimate</p>
-                          <p className="text-sm text-gray-500">Show discount line to clients when a discount name and amount are entered. Hidden discounts still apply to the total.</p>
-                        </div>
-                        <label className="relative inline-flex items-center cursor-pointer shrink-0">
-                          <input
-                            type="checkbox"
-                            checked={getGlobalShowDiscountOnEstimate()}
-                            onChange={(e) => {
-                              const checked = e.target.checked;
-                              void saveBreakdownProfileSettings({ showDiscountOnEstimate: checked });
-                            }}
-                            className="sr-only peer"
-                          />
-                          <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-[#10b981] rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#10b981]"></div>
-                        </label>
-                      </div>
-                    </div>
-
                     <div className="border rounded-xl p-4 space-y-4 bg-gray-50">
                       <div>
                         <p className="font-semibold">{t('appointmentReminders')}</p>
@@ -18562,7 +18756,7 @@ export default function Home() {
                       </Button>
                     </div>
 
-                    <div className="border-t pt-8">
+                    <div id="profile-crew" className="border-t pt-8">
                       <h3 className="font-semibold mb-2">{t('crew')}</h3>
                       <p className="text-sm text-gray-500 mb-3">
                         Add, pay for your plan, and manage crew under{' '}
@@ -20189,7 +20383,7 @@ export default function Home() {
                           });
                           const data = await res.json();
                           if (data.translatedText) finalTerms = data.translatedText;
-                        } catch (e) {
+                        } catch {
                           showMessage('⚠️ Could not translate Terms. Sending in current language. (Grok translation failed)');
                         }
                       }
@@ -20257,10 +20451,10 @@ export default function Home() {
                   <thead>
                     <tr className="border-b-2 border-gray-800">
                       <th className="text-left py-2">Description</th>
-                      <th className="text-right py-2 border-l border-gray-400 px-3">Qty</th>
-                      <th className="text-right py-2 border-l border-gray-400 px-3">SF/Unit</th>
-                      <th className="text-right py-2 border-l border-gray-400 px-3">SF/Unit Price</th>
-                      <th className="text-right py-2 border-l border-gray-400 px-3">Total</th>
+                      {getPdfLineItemColumns().qty && <th className="text-right py-2 border-l border-gray-400 px-3">Qty</th>}
+                      {getPdfLineItemColumns().unit && <th className="text-right py-2 border-l border-gray-400 px-3">SF/Unit</th>}
+                      {getPdfLineItemColumns().unitPrice && <th className="text-right py-2 border-l border-gray-400 px-3">SF/Unit Price</th>}
+                      {getPdfLineItemColumns().total && <th className="text-right py-2 border-l border-gray-400 px-3">Total</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -20275,10 +20469,26 @@ export default function Home() {
                             lineNumber={i + 1}
                           />
                         </td>
-                        <td className="py-3 text-right border-l border-gray-400 px-3">{item.qty}</td>
-                        <td className="py-3 text-right border-l border-gray-400 px-3">{item.unit || '—'}</td>
-                        <td className="py-3 text-right border-l border-gray-400 px-3">{canSeePricing ? `$${item.price.toFixed(2)}` : '—'}</td>
-                        <td className="py-3 text-right border-l border-gray-400 px-3">{canSeePricing ? `$${item.total.toFixed(2)}` : '—'}</td>
+                        {getPdfLineItemColumns().qty && (
+                          <td className="py-3 text-right border-l border-gray-400 px-3">
+                            {omitLumpSumUnitBreakdown(item, getJobLineItemColumns().preset) ? '' : item.qty}
+                          </td>
+                        )}
+                        {getPdfLineItemColumns().unit && (
+                          <td className="py-3 text-right border-l border-gray-400 px-3">
+                            {omitLumpSumUnitBreakdown(item, getJobLineItemColumns().preset) ? '' : (item.unit || '—')}
+                          </td>
+                        )}
+                        {getPdfLineItemColumns().unitPrice && (
+                          <td className="py-3 text-right border-l border-gray-400 px-3">
+                            {omitLumpSumUnitBreakdown(item, getJobLineItemColumns().preset)
+                              ? ''
+                              : canSeePricing
+                                ? `$${item.price.toFixed(2)}`
+                                : '—'}
+                          </td>
+                        )}
+                        {getPdfLineItemColumns().total && <td className="py-3 text-right border-l border-gray-400 px-3">{canSeePricing ? `$${item.total.toFixed(2)}` : '—'}</td>}
                       </tr>
                     ))}
                   </tbody>
@@ -20862,10 +21072,17 @@ export default function Home() {
                     photos: sendIncludeSitePhotos,
                     renderings: getAiJobRenderingEnabled() && sendIncludeJobRenderings,
                   };
-                  void saveToDB({
+                  // Save BEFORE sending (and apply any Profile settings change still waiting on this
+                  // estimate, e.g. a new deposit %) so the saved estimate, the email/text and the
+                  // client link all agree. The server reads the deposit from this saved copy.
+                  const pendingSendSettings = applyPendingJobSettings();
+                  const presendSave = await saveToDB({
                     quiet: true,
                     jobRenderings,
-                  }).catch(() => {});
+                    ...(pendingSendSettings ? { jobSettings: pendingSendSettings } : {}),
+                  }).catch(() => ({ ok: false }));
+                  if (presendSave.ok && pendingSendSettings) pendingJobSettingsRef.current = null;
+                  const sendSettings = pendingSendSettings ?? jobSettingsRef.current;
 
                   // Slim payload only — avoid non-serializable / huge fields that break send
                   const emailItems = stripItemTranslations((items || []).slice(0, 40)).map((it: any) => ({
@@ -20939,12 +21156,13 @@ export default function Home() {
                       showDiscountOnEstimate: getShowDiscountOnEstimate(),
                       showClientEstimateDisplay: getShowClientEstimateDisplay(),
                       taxAmount,
-                      depositPercent: Number(jobSettings.depositPercentage) || 0,
-                      showDepositOnApproval: jobSettings.showDepositOnApproval !== false,
-                      depositMinimumAmount: Math.max(0, Number(jobSettings.depositMinimumAmount) || 0),
+                      depositPercent: Number(sendSettings.depositPercentage) || 0,
+                      showDepositOnApproval: sendSettings.showDepositOnApproval !== false,
+                      depositMinimumAmount: Math.max(0, Number(sendSettings.depositMinimumAmount) || 0),
                       termsDisplayMode: getTermsDisplayMode(),
-                      chargeCCFee: jobSettings.chargeCCFee === true,
-                      ccFeePercentage: Number(jobSettings.ccFeePercentage) || 0,
+                      lineItemColumns: getJobLineItemColumns(),
+                      chargeCCFee: sendSettings.chargeCCFee === true,
+                      ccFeePercentage: Number(sendSettings.ccFeePercentage) || 0,
                       breakdownSettings: {
                         showMaterialBreakdownOnEstimate:
                           !!estimateBreakdownSettings.showMaterialBreakdownOnEstimate,
@@ -20981,8 +21199,9 @@ export default function Home() {
                   if (json.smsSent?.length) {
                     parts.push(`SMS sent to: ${json.smsSent.join(', ')}`);
                   }
-                  if (json.errors?.length) {
-                    parts.push(`Some failed: ${json.errors.join('; ')}`);
+                  const sendProblems: string[] = Array.isArray(json.errors) ? json.errors : [];
+                  if (sendProblems.length) {
+                    parts.push(`NOT sent: ${sendProblems.join('; ')}`);
                   }
                   if (!parts.length) {
                     parts.push('Request completed, but no recipients were confirmed.');
@@ -21001,8 +21220,14 @@ export default function Home() {
                   } else {
                     parts.push('No media attachments included');
                   }
+                  // A failed text or email must not hide under a green check mark.
+                  const docWord = documentType === 'invoice' ? 'Invoice' : 'Estimate';
                   showMessage(
-                    `✅ ${documentType === 'invoice' ? 'Invoice' : 'Estimate'} sent!\n${parts.join('\n')}`
+                    `${
+                      sendProblems.length
+                        ? `⚠️ ${docWord} was only partly sent.`
+                        : `✅ ${docWord} sent!`
+                    }\n${parts.join('\n')}`
                   );
                   if (documentType === 'invoice') {
                     const sentStamp = new Date().toISOString();

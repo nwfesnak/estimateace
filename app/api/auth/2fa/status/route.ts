@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
         process.env.TWILIO_PHONE_NUMBER
       ),
     });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('2fa status:', e);
     return NextResponse.json({ error: 'Status failed' }, { status: 500 });
   }

@@ -22,6 +22,8 @@ import { purgeIfAccountClosed } from '@/lib/account-purge';
 import { seedSettingsFromSignupMetadata, signupFieldsFromMetadata } from '@/lib/signup-profile';
 import { maybeSendAndPersistWelcomeOnboarding, welcomeSkipReason } from '@/lib/welcome-onboarding';
 import { attributionFromMetadata, persistSignupAttribution } from '@/lib/signup-attribution';
+import { checkTrialEligibility, recordTrialIdentities, signupPhones } from '@/lib/trial-history';
+import { maybeSendPromoThresholdAlert } from '@/lib/promo-alerts';
 
 function rowToSnapshot(row: any): BillingSnapshot {
   if (!row) return { ...DEFAULT_BILLING_SNAPSHOT };
@@ -50,6 +52,11 @@ export async function GET(request: NextRequest) {
     // Set when THIS call started a capped card-free promo trial (email-confirm signups):
     // the app fires the Meta Pixel signup conversion once.
     let signupConversion: string | null = null;
+    // false when this email / phone already had a free trial (or is disposable): the
+    // paywall then offers the paid plan with no trial.
+    let trialAvailable = true;
+    // Why a requested free trial was not granted (shown on the paywall instead of a bare "Subscribe").
+    let trialBlock: { reason?: string; matched?: string[]; offer: string } | null = null;
 
     if (admin) {
       // If close date passed, purge and force re-login
@@ -93,10 +100,36 @@ export async function GET(request: NextRequest) {
           isEligibleForCardTrial(data) &&
           isEmailConfirmed(user)
         ) {
-          const claim = await claimPromoSpot(admin, freeOffer, user.id);
-          if (claim.ok) {
+          const eligibility = await checkTrialEligibility(admin, {
+            userId: user.id,
+            email: user.email,
+            phones: signupPhones(user),
+          });
+          trialAvailable = eligibility.eligible;
+          if (!eligibility.eligible) {
+            trialBlock = { reason: eligibility.reason, matched: eligibility.matched, offer: freeOffer };
+          }
+          const claim = eligibility.eligible ? await claimPromoSpot(admin, freeOffer, user.id) : null;
+          if (claim?.ok) {
             seed = { ...snapshot, status: 'none', trialEndsAt: null };
             promoDays = TRIAL_OFFERS[freeOffer]();
+            if (!claim.already) {
+              await recordTrialIdentities(admin, {
+                userId: user.id,
+                email: user.email,
+                phones: signupPhones(user),
+                offer: freeOffer,
+              });
+              const alertAdmin = admin;
+              const alertInput = { promo: freeOffer, claimed: claim.claimed, limit: claim.limit };
+              after(async () => {
+                try {
+                  await maybeSendPromoThresholdAlert(alertAdmin, alertInput);
+                } catch (alertErr) {
+                  console.warn('billing/status promo threshold alert:', alertErr);
+                }
+              });
+            }
           }
         }
         // ensureTrialEndsAt starts a new trial when none is set; we only want that for
@@ -138,6 +171,12 @@ export async function GET(request: NextRequest) {
           const signup = signupFieldsFromMetadata(user);
           const userId = user.id;
           const email = user.email || '';
+          // 6-month welcome only when the account actually holds the free promo trial
+          // (not when the spots were full or a free trial was already used). Promo-link
+          // signups never get the welcome text either way.
+          const promoSignup = Boolean(cardFreeOffer(signup.promo));
+          const promoTrialActive = Boolean(snapshot.trialEndsAt) && !snapshot.stripeSubscriptionId;
+          const welcomePromo = promoSignup && !promoTrialActive ? '' : signup.promo;
           after(async () => {
             try {
               await maybeSendAndPersistWelcomeOnboarding({
@@ -147,7 +186,8 @@ export async function GET(request: NextRequest) {
                 phone: signup.phone,
                 name: signup.name,
                 company: signup.company,
-                promo: signup.promo,
+                promo: welcomePromo,
+                promoSignup,
               });
             } catch (welcomeErr) {
               console.warn('billing/status welcome onboarding:', welcomeErr);
@@ -204,10 +244,19 @@ export async function GET(request: NextRequest) {
     const stripeDiag = getStripeConfigDiagnostics();
     // New card-required accounts: tell the paywall how long the Checkout trial will be.
     const metaPromo = String(((user.user_metadata || {}) as Record<string, unknown>).promo || '');
-    const cardTrialDays =
+    let cardTrialDays =
       snapshot.status === 'none' && !snapshot.trialEndsAt && !snapshot.stripeSubscriptionId
         ? cardTrialDaysForPromo(metaPromo)
         : null;
+    if (cardTrialDays != null && admin && trialAvailable) {
+      const eligibility = await checkTrialEligibility(admin, {
+        userId: user.id,
+        email: user.email,
+        phones: signupPhones(user),
+      });
+      trialAvailable = eligibility.eligible;
+    }
+    if (!trialAvailable) cardTrialDays = null;
     return NextResponse.json({
       billing: snapshot,
       cardTrialDays,
@@ -217,6 +266,8 @@ export async function GET(request: NextRequest) {
       stripeConfigured: isStripeConfigured(),
       stripe: stripeDiag,
       ...(signupConversion ? { signupConversion } : {}),
+      ...(trialAvailable ? {} : { trialAvailable: false }),
+      ...(!trialAvailable && trialBlock ? { trialBlock } : {}),
     });
   } catch (e) {
     console.error('billing/status:', e);

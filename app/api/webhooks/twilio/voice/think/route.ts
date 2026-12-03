@@ -254,7 +254,6 @@ export async function POST(request: NextRequest) {
     if (result.action === 'end' && !complete && session.callStage !== 'thanks') {
       // Soft guard: if agent tried to end early, keep gathering
       result.action = 'continue';
-      const stage = session.callStage || 'need';
       const first = (session.collectedName || '').split(/\s+/)[0];
       const hi = first ? `${first}, ` : '';
       if (!session.collectedNotes) {

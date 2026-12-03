@@ -34,7 +34,6 @@ function BuiltinTutorialCard({ video }: { video: TutorialVideo }) {
     >
       {thumbnailUrl ? (
         // External YouTube thumbs; next/image is not required for this catalog.
-        // eslint-disable-next-line @next/next/no-img-element
         <a
           href={video.url}
           target="_blank"
@@ -454,7 +453,6 @@ export function VideoTutorialsPanel({ onMessage }: VideoTutorialsPanelProps) {
                     <div data-testid={`tutorial-open-${vid.id}`}>
                       {vid.thumbnailUrl ? (
                         // External YouTube/Vimeo thumbs; next/image is not required for this catalog.
-                        // eslint-disable-next-line @next/next/no-img-element
                         <a
                           href={vid.url}
                           target="_blank"

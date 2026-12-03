@@ -97,7 +97,7 @@ export async function POST(request: NextRequest) {
       totalCharged: result.totalCharged,
       message: 'Checkout created on your connected Stripe account.',
     });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('job-checkout:', e);
     return NextResponse.json({ error: 'Checkout failed' }, { status: 500 });
   }

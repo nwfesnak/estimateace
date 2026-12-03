@@ -19,6 +19,9 @@ import { rateLimit, serverError, tooManyRequests } from '@/lib/rate-limit';
 import { refuseInAppPurchase } from '@/lib/native-app-server';
 import { signupFieldsFromMetadata } from '@/lib/signup-profile';
 import { attributionFromMetadata, persistSignupAttribution } from '@/lib/signup-attribution';
+import { checkTrialEligibility, recordTrialIdentities, signupPhones } from '@/lib/trial-history';
+import { DISPOSABLE_EMAIL_MESSAGE, PRIOR_TRIAL_MESSAGE } from '@/lib/signup-guard';
+import { maybeSendPromoThresholdAlert } from '@/lib/promo-alerts';
 
 /**
  * Called by the /trial page right after signup. Seeds the company profile and
@@ -30,6 +33,11 @@ import { attributionFromMetadata, persistSignupAttribution } from '@/lib/signup-
  *    atomically in Postgres. Full → 409 { full: true }.
  *  - Retired ?promo=3mo is treated as the standard card-required trial.
  * body.trialDays, if sent, must equal the offer's length (no arbitrary trial lengths).
+ *
+ * No free trial (promo spot or card trial) for disposable emails or for an email / phone
+ * that already had one, even on a deleted account (lib/trial-history.ts). Those users keep
+ * their account and can subscribe: 6mo → 403 { code: 'trial_not_available' };
+ * card offers → trialAvailable: false (Checkout then has no trial period).
  */
 export async function POST(request: NextRequest) {
   try {
@@ -111,6 +119,15 @@ export async function POST(request: NextRequest) {
 
     const freeOffer = cardFreeOffer(promo);
     let checkoutRequired = false;
+    // Only looked up when this call could start a free trial.
+    const trialEligibility =
+      snapshot.status !== 'active' && isEligibleForCardTrial(existing)
+        ? await checkTrialEligibility(admin, {
+            userId: user.id,
+            email: user.email,
+            phones: signupPhones(user, phone),
+          })
+        : { eligible: true };
 
     // Active (paid or comped, e.g. the platform owner) accounts are never touched and
     // never consume a capped spot.
@@ -121,6 +138,18 @@ export async function POST(request: NextRequest) {
         if (!isEmailConfirmed(user)) {
           return NextResponse.json(
             { error: EMAIL_NOT_CONFIRMED_MESSAGE, code: 'email_not_confirmed' },
+            { status: 403 }
+          );
+        }
+        if (!trialEligibility.eligible) {
+          return NextResponse.json(
+            {
+              error:
+                trialEligibility.reason === 'disposable_email' ? DISPOSABLE_EMAIL_MESSAGE : PRIOR_TRIAL_MESSAGE,
+              code: 'trial_not_available',
+              reason: trialEligibility.reason,
+              matched: trialEligibility.matched,
+            },
             { status: 403 }
           );
         }
@@ -138,6 +167,19 @@ export async function POST(request: NextRequest) {
             },
             { status: claim.error ? 503 : 409 }
           );
+        }
+        if (!claim.already) {
+          await recordTrialIdentities(admin, {
+            userId: user.id,
+            email: user.email,
+            phones: signupPhones(user, phone),
+            offer: freeOffer,
+          });
+          try {
+            await maybeSendPromoThresholdAlert(admin, { promo: freeOffer, claimed: claim.claimed, limit: claim.limit });
+          } catch (alertErr) {
+            console.warn('start-trial promo threshold alert:', alertErr);
+          }
         }
         if (!snapshot.trialEndsAt) {
           snapshot = ensureTrialEndsAt(
@@ -265,6 +307,9 @@ export async function POST(request: NextRequest) {
       status: snapshot.status,
       cardRequired: !freeOffer,
       checkoutRequired,
+      // false: this email / phone already had a free trial (or is disposable), so Checkout
+      // starts the paid plan with no trial period.
+      trialAvailable: trialEligibility.eligible,
       welcomeOnboarding,
       ownerSignupAlert,
     });

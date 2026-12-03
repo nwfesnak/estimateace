@@ -10,6 +10,7 @@ import {
   STRIPE_CARD_PERCENT,
 } from '@/lib/stripe-fees';
 import { quoteTotalsForItems } from '@/lib/optional-line-items';
+import { lineItemDetailText, type LineItemColumnFlags } from '@/lib/line-item-columns';
 import { openPayPalPaymentPage, openVenmoPaymentPage } from '@/lib/payment-links';
 import { ClientJobMedia, ClientLinePhotoStrip, type ClientJobMediaData } from '@/components/ClientJobMedia';
 
@@ -68,10 +69,14 @@ type DocPayload = {
   estimateApproved?: boolean;
   approvedAt?: string | null;
   approvedBy?: string | null;
+  /** Which line-item columns the contractor chose to show (display only). Missing = total only. */
+  lineItemColumns?: LineItemColumnFlags;
   items?: Array<{
     id?: string;
     description: string;
     qty: number;
+    unit?: string;
+    price?: number;
     total: number;
     optional?: boolean;
     clientSelected?: boolean;
@@ -291,6 +296,14 @@ function ApprovePayInner() {
 
   const isEstimate = (doc?.documentType || 'estimate') !== 'invoice';
   const docItems = Array.isArray(doc?.items) ? doc.items : [];
+  const lineCols: LineItemColumnFlags = doc?.lineItemColumns ?? {
+    qty: false,
+    unit: false,
+    unitPrice: false,
+    total: true,
+  };
+  const lineDetail = (it: { qty: number; unit?: string; price?: number }) =>
+    lineItemDetailText(it, lineCols, money);
   const optionalItems = docItems.filter((it) => it.optional);
   const requiredItems = docItems.filter((it) => !it.optional);
   const hasOptionalLines = optionalItems.length > 0;
@@ -318,7 +331,6 @@ function ApprovePayInner() {
   const depositDue = Number(doc?.depositDue) || 0;
   const balanceDue = Number(doc?.balanceDue) || 0;
   const amountPaid = Number(doc?.amountPaid) || 0;
-  const grandTotal = Number(doc?.grandTotal) || 0;
   // Estimate → deposit; invoice → full remaining (total − deposit already paid)
   const payKind: 'deposit' | 'balance' =
     doc?.payKind === 'deposit' || (!!doc?.showDeposit && depositDue >= 0.5)
@@ -495,6 +507,11 @@ function ApprovePayInner() {
           <p className="text-emerald-50 mt-1">
             {isEstimate ? 'Estimate' : 'Invoice'} {doc?.invoiceNumber || ''}
           </p>
+          <p className="text-emerald-100 text-sm mt-2" data-testid="approve-page-intro">
+            {isEstimate
+              ? 'Look over the details and photos first. When you are ready, approve and pay at the bottom of this page.'
+              : 'Look over the invoice first. When you are ready, pay at the bottom of this page.'}
+          </p>
         </div>
 
         <div className="p-6 space-y-4">
@@ -523,7 +540,7 @@ function ApprovePayInner() {
                 <thead className="bg-slate-50 text-slate-600">
                   <tr>
                     <th className="text-left p-2">Description</th>
-                    <th className="text-right p-2">Total</th>
+                    {lineCols.total && <th className="text-right p-2">Total</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -531,6 +548,11 @@ function ApprovePayInner() {
                     <tr key={it.id || i} className="border-t">
                       <td className="p-2 text-slate-800">
                         {it.description}
+                        {lineDetail(it) ? (
+                          <div className="mt-0.5 text-xs text-slate-500" data-proof="item-detail">
+                            {lineDetail(it)}
+                          </div>
+                        ) : null}
                         {it.breakdownHtml ? (
                           <div
                             className="mt-1 text-xs text-slate-600 leading-snug"
@@ -544,7 +566,9 @@ function ApprovePayInner() {
                           onExpired={refreshMedia}
                         />
                       </td>
-                      <td className="p-2 text-right whitespace-nowrap">{money(it.total)}</td>
+                      {lineCols.total && (
+                        <td className="p-2 text-right whitespace-nowrap">{money(it.total)}</td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -586,6 +610,11 @@ function ApprovePayInner() {
                     />
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm text-slate-900">{it.description}</span>
+                      {lineDetail(it) ? (
+                        <span className="block text-xs text-slate-500" data-proof="item-detail">
+                          {lineDetail(it)}
+                        </span>
+                      ) : null}
                       {it.breakdownHtml ? (
                         <div
                           className="mt-1 text-xs text-slate-600 leading-snug"
@@ -616,6 +645,11 @@ function ApprovePayInner() {
                     <tr key={it.id || i} className="border-t">
                       <td className="p-2 text-slate-800">
                         {it.description}
+                        {lineDetail(it) ? (
+                          <div className="mt-0.5 text-xs text-slate-500" data-proof="item-detail">
+                            {lineDetail(it)}
+                          </div>
+                        ) : null}
                         <ClientLinePhotoStrip
                           photos={doc?.media?.linePhotos?.[String(it.id || '')]}
                           lineLabel={it.description || 'Option'}

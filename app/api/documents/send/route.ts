@@ -6,6 +6,8 @@ import { getUserFromRequest } from '@/lib/supabase/auth-user';
 import { getSupabaseAdmin } from '@/lib/supabase/admin';
 import { sendEmailNotification, sendSmsNotification } from '@/lib/notifications';
 import { guardUserSends } from '@/lib/send-guard';
+import { friendlySmsFailure } from '@/lib/sms-send-error';
+import { loadStoredSendSettings } from '@/lib/email-deposit-source';
 import { createClientActionToken } from '@/lib/client-action-token';
 import { getAppUrl } from '@/lib/stripe-server';
 import { isClientSelectedOption, isOptionalLine } from '@/lib/optional-line-items';
@@ -13,10 +15,12 @@ import { stripItemTranslations } from '@/lib/item-translations';
 import { enforceAppAccess } from '@/lib/billing-access';
 import {
   emailLinePhotoThumbsHtml,
+  emailRenderingsBlockHtml,
   emailSitePhotosBlockHtml,
   sanitizeEmailLinePhotoUrls,
   sanitizeEmailSiteLinePhotos,
 } from '@/lib/email-line-photos';
+import { emailButtonLabel, emailButtonSublineText, emailSmsLinkLabel } from '@/lib/email-action-labels';
 import {
   itemBreakdownForEmailHtml,
   itemBreakdownForEmailText,
@@ -24,6 +28,7 @@ import {
   renderEmailDiscountRowsHtml,
   renderEmailDiscountText,
 } from '@/lib/client-estimate-display';
+import { effectiveLineItemColumns, lineItemDetailText } from '@/lib/line-item-columns';
 
 type LineItem = {
   description?: string;
@@ -31,12 +36,12 @@ type LineItem = {
   unit?: string;
   price?: number;
   total?: number;
-  materialsList?: any[];
-  materialBreakdown?: any;
-  laborBreakdown?: any;
+  materialsList?: unknown[];
+  materialBreakdown?: unknown;
+  laborBreakdown?: unknown;
   breakdownUserEdited?: boolean;
   breakdownLocked?: boolean;
-  [key: string]: any;
+  [key: string]: unknown;
 };
 
 function money(n: number) {
@@ -95,7 +100,6 @@ export async function POST(request: NextRequest) {
     const termsDisplayMode = body.termsDisplayMode === 'printed' ? 'printed' : 'link';
     const grandTotal = Number(body.grandTotal) || 0;
     const amountPaid = Number(body.amountPaid) || 0;
-    const balanceDue = Math.max(0, grandTotal - amountPaid);
     const items: LineItem[] = stripItemTranslations(Array.isArray(body.items) ? body.items : []);
     const subtotalBeforeDiscount = Math.max(
       0,
@@ -107,8 +111,6 @@ export async function POST(request: NextRequest) {
     );
     const discountAmount = Math.max(0, Number(body.discountAmount) || 0);
     const discountDescription = String(body.discountDescription || '').trim() || 'Discount';
-    const discountType = body.discountType === 'percent' ? 'percent' : 'dollar';
-    const discountValue = Number(body.discountValue) || 0;
     const taxAmount = Math.max(0, Number(body.taxAmount) || 0);
     const presentation = presentClientEstimate({
       showClientEstimateDisplay: body.showClientEstimateDisplay !== false,
@@ -117,37 +119,6 @@ export async function POST(request: NextRequest) {
       breakdownSettings: body.breakdownSettings || {},
     });
     const showDiscount = presentation.showDiscountLine;
-    const depositPercent = Math.max(0, Number(body.depositPercent) || 0);
-    const showDepositOnApproval = body.showDepositOnApproval !== false;
-    const depositMinimumAmount = Math.max(0, Number(body.depositMinimumAmount) || 0);
-    // Fee language only when contractor charges CC fees; Zelle / mail never do
-    const chargeCCFee = body.chargeCCFee === true;
-    const ccFeePercentage =
-      chargeCCFee && Number(body.ccFeePercentage) > 0
-        ? Number(body.ccFeePercentage)
-        : chargeCCFee
-          ? 2.9
-          : 0;
-    const { resolveAmountDue, computeProcessingFee } = await import('@/lib/stripe-fees');
-    const due = resolveAmountDue({
-      documentType,
-      grandTotal,
-      amountPaid,
-      depositPercent,
-      showDepositOnApproval,
-      depositMinimumAmount,
-    });
-    const depositDue = due.depositDue;
-    const amountDueNow = due.amountDueNow;
-    const payLabel = due.payLabel;
-    // Example card fee only when company charges fees (Zelle / mail check never have fees)
-    const exampleFee = computeProcessingFee(amountDueNow, {
-      method: 'stripe',
-      chargeFees: chargeCCFee,
-      percentRate: chargeCCFee ? ccFeePercentage : 0,
-      fixedFee: chargeCCFee ? undefined : 0,
-    });
-
     if (emails.length === 0 && phones.length === 0) {
       return NextResponse.json(
         { error: 'Select at least one email or phone number.' },
@@ -167,6 +138,44 @@ export async function POST(request: NextRequest) {
       return crewPermissionDeniedResponse();
     }
     const ownerUserId = ws.ownerUserId;
+
+    // Deposit %, minimum and card-fee settings: use the SAVED estimate (the same source the client
+    // approve page reads) so the email can never show a different deposit than the link. Only a
+    // draft that is not saved yet falls back to the values sent by the editor.
+    const stored = await loadStoredSendSettings(admin, ownerUserId, invoiceNumber);
+    const depositPercent = stored
+      ? stored.depositPercent
+      : Math.max(0, Number(body.depositPercent) || 0);
+    const showDepositOnApproval = stored
+      ? stored.showDepositOnApproval
+      : body.showDepositOnApproval !== false;
+    const depositMinimumAmount = stored
+      ? stored.depositMinimumAmount
+      : Math.max(0, Number(body.depositMinimumAmount) || 0);
+    // Fee language only when contractor charges CC fees; Zelle / mail never do
+    const chargeCCFee = stored ? stored.chargeCCFee : body.chargeCCFee === true;
+    const feePctSource = stored ? stored.ccFeePercentage : Number(body.ccFeePercentage);
+    const ccFeePercentage =
+      chargeCCFee && feePctSource > 0 ? feePctSource : chargeCCFee ? 2.9 : 0;
+    const { resolveAmountDue, computeProcessingFee } = await import('@/lib/stripe-fees');
+    const due = resolveAmountDue({
+      documentType,
+      grandTotal,
+      amountPaid,
+      depositPercent,
+      showDepositOnApproval,
+      depositMinimumAmount,
+    });
+    const depositDue = due.depositDue;
+    const amountDueNow = due.amountDueNow;
+    // Example card fee only when company charges fees (Zelle / mail check never have fees)
+    const exampleFee = computeProcessingFee(amountDueNow, {
+      method: 'stripe',
+      chargeFees: chargeCCFee,
+      percentRate: chargeCCFee ? ccFeePercentage : 0,
+      fixedFee: chargeCCFee ? undefined : 0,
+    });
+
 
     // Abuse guard: confirmed email, sane recipient count, per-account daily quotas.
     if (emails.length > 10 || phones.length > 5) {
@@ -219,14 +228,22 @@ export async function POST(request: NextRequest) {
     const totalDueAmount =
       documentType === 'estimate' && depositDue >= 0.5 ? depositDue : amountDueNow;
 
-    const payButtonLabelPlain =
-      documentType === 'estimate'
-        ? amountDueNow >= 0.5
-          ? `Approve and pay ${money(totalDueAmount)}`
-          : 'Approve estimate'
-        : amountDueNow >= 0.5
-          ? `Pay ${money(totalDueAmount)}`
-          : 'View invoice';
+    const hasEmailPhotos =
+      (Array.isArray(body.sitePhotoUrls) && body.sitePhotoUrls.length > 0) ||
+      Object.keys(sanitizeEmailLinePhotoUrls(body.linePhotoUrls)).length > 0 ||
+      (Array.isArray(body.jobRenderings) && body.jobRenderings.length > 0);
+    // The main button says the client can LOOK first (estimate details + photos, or the invoice);
+    // approving / paying happens on the page it opens, and the amount sits in the line under it.
+    const docKind = documentType === 'invoice' ? 'invoice' : 'estimate';
+    const payButtonLabelPlain = emailButtonLabel(docKind, hasEmailPhotos);
+    const payButtonSubline = emailButtonSublineText({
+      documentType: docKind,
+      amountDueNow,
+      totalDueLabel,
+      totalDueAmount,
+      moneyText: money(totalDueAmount),
+    });
+    const smsLinkLabel = emailSmsLinkLabel(docKind);
     const payButtonLabelHtml = escapeHtml(payButtonLabelPlain);
 
     const location = [address, city, state, zipCode].filter(Boolean).join(', ');
@@ -236,13 +253,19 @@ export async function POST(request: NextRequest) {
     const openOptionalItems = items.filter(
       (it) => isOptionalLine(it) && !isClientSelectedOption(it)
     );
-    const formatLine = (it: LineItem, i: number) => {
+    // Contractor's choice of line-item columns (display only; totals math never reads it).
+    // Optional add-on lines always keep their price so the client can decide.
+    const lineCols = effectiveLineItemColumns(body.lineItemColumns, 'email');
+    const formatLine = (it: LineItem, i: number, keepTotal = false) => {
       const desc = String(it.description || 'Line item').slice(0, 120);
       const total = money(Number(it.total) || Number(it.qty || 0) * Number(it.price || 0));
+      const detail = lineItemDetailText(it, lineCols, money);
+      const tail = [detail, lineCols.total || keepTotal ? total : '']
+        .filter(Boolean)
+        .join(' — ');
+      const head = tail ? `${i + 1}. ${desc} — ${tail}` : `${i + 1}. ${desc}`;
       const breakdown = itemBreakdownForEmailText(it, presentation);
-      return breakdown
-        ? `${i + 1}. ${desc} — ${total}\n${breakdown}`
-        : `${i + 1}. ${desc} — ${total}`;
+      return breakdown ? `${head}\n${breakdown}` : head;
     };
     const lineLines = includedItems
       .slice(0, 20)
@@ -250,13 +273,13 @@ export async function POST(request: NextRequest) {
       .join('\n');
     const optionalLines = openOptionalItems
       .slice(0, 20)
-      .map((it, i) => formatLine(it, i))
+      .map((it, i) => formatLine(it, i, true))
       .join('\n');
 
     const subject = `${docLabel} ${invoiceNumber} from ${company}`;
 
     // Keep plain text short so nothing important is clipped
-    let text = [
+    const text = [
       `${company} sent you a ${docLabel.toLowerCase()}.`,
       `${docLabel} # ${invoiceNumber}${date ? ` · ${date}` : ''}`,
       `Client: ${jobName}`,
@@ -267,7 +290,8 @@ export async function POST(request: NextRequest) {
         ? `Stripe credit card fee: ${money(exampleFee.feeAmount)}\nPay by Stripe credit card: ${money(exampleFee.totalAmount)}\nVenmo, PayPal, Zelle, and mail check stay ${money(totalDueAmount)} with no processing fee.`
         : '',
       '',
-      `Pay now: ${actionUrl}`,
+      `${payButtonLabelPlain}: ${actionUrl}`,
+      payButtonSubline,
       terms && termsDisplayMode === 'link' ? `Terms & Conditions: ${termsUrl}` : '',
       terms && termsDisplayMode === 'printed'
         ? `Terms & Conditions (printed on document):\n${terms.slice(0, 2500)}${terms.length > 2500 ? '\n…' : ''}`
@@ -298,23 +322,31 @@ export async function POST(request: NextRequest) {
     // Line photos: always under their own line; also in the Site photos block when the switch is on.
     const linePhotoUrls = sanitizeEmailLinePhotoUrls(body.linePhotoUrls);
     const siteLinePhotos = sanitizeEmailSiteLinePhotos(body.siteLinePhotos, body.includeSitePhotos !== false);
-    const rowHtmlFor = (list: LineItem[]) =>
+    const rowHtmlFor = (list: LineItem[], keepTotal = false) =>
       list
         .slice(0, 15)
         .map((it) => {
           const desc = escapeHtml(String(it.description || 'Line item').slice(0, 100));
           const total = money(Number(it.total) || Number(it.qty || 0) * Number(it.price || 0));
           const breakdownHtml = itemBreakdownForEmailHtml(it, presentation);
+          const detail = lineItemDetailText(it, lineCols, money);
+          const detailHtml = detail
+            ? `<div style="font-size:12px;color:#64748b;margin-top:2px;">${escapeHtml(detail)}</div>`
+            : '';
+          const totalCell =
+            lineCols.total || keepTotal
+              ? `
+          <td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;text-align:right;font-size:13px;white-space:nowrap;">${total}</td>`
+              : '';
           return `<tr>
-          <td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-size:13px;">${desc}${
-            it.id != null ? emailLinePhotoThumbsHtml(linePhotoUrls[String(it.id)], escapeHtml) : ''
-          }${breakdownHtml}</td>
-          <td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;text-align:right;font-size:13px;white-space:nowrap;">${total}</td>
+          <td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-size:13px;">${desc}${detailHtml}${
+            it.id != null ? emailLinePhotoThumbsHtml(linePhotoUrls[String(it.id)], escapeHtml, actionUrl) : ''
+          }${breakdownHtml}</td>${totalCell}
         </tr>`;
         })
         .join('');
     const rowsHtml = rowHtmlFor(includedItems);
-    const optionalRowsHtml = rowHtmlFor(openOptionalItems);
+    const optionalRowsHtml = rowHtmlFor(openOptionalItems, true);
 
     // Optional media (kept short — below main CTA so primary actions stay visible)
     const sitePhotoUrls: string[] = Array.isArray(body.sitePhotoUrls)
@@ -347,21 +379,8 @@ export async function POST(request: NextRequest) {
       : [];
 
     let mediaHtml = '';
-    mediaHtml += emailSitePhotosBlockHtml(sitePhotoUrls, siteLinePhotos, escapeHtml);
-    if (jobRenderings.length > 0) {
-      const blocks = jobRenderings
-        .map((r) => {
-          const after = r.afterUrl
-            ? `<img src="${escapeHtml(r.afterUrl)}" alt="After" width="140" style="max-width:45%;border-radius:8px;border:1px solid #ddd6fe;" />`
-            : '';
-          const before = r.beforeUrl
-            ? `<img src="${escapeHtml(r.beforeUrl)}" alt="Before" width="140" style="max-width:45%;border-radius:8px;border:1px solid #e2e8f0;" />`
-            : '';
-          return `<div style="margin:8px 0;">${before}${after}</div>`;
-        })
-        .join('');
-      mediaHtml += `<div style="margin-top:16px;"><p style="font-size:13px;font-weight:600;margin:0 0 4px;">Before / after (concept renderings)</p><p style="font-size:11px;color:#92400e;margin:0 0 8px;">Concept rendering: AI illustration of the finished work, not a guarantee. Actual results may vary; the written estimate controls.</p>${blocks}</div>`;
-    }
+    mediaHtml += emailSitePhotosBlockHtml(sitePhotoUrls, siteLinePhotos, escapeHtml, actionUrl);
+    mediaHtml += emailRenderingsBlockHtml(jobRenderings, escapeHtml, actionUrl);
     if (clientVideoUrls.length > 0) {
       mediaHtml += `<div style="margin-top:16px;"><p style="font-size:13px;font-weight:600;margin:0 0 6px;">Videos</p><p style="font-size:12px;color:#475569;margin:0;">${clientVideoUrls.length} video(s) available when you open the payment page.</p></div>`;
     }
@@ -385,7 +404,7 @@ export async function POST(request: NextRequest) {
         <!--[if mso]>
         <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" href="${escapeHtml(actionUrl)}" style="height:48px;v-text-anchor:middle;width:260px;" arcsize="12%" fillcolor="#10b981" stroke="f">
           <w:anchorlock/>
-          <center style="color:#ffffff;font-family:sans-serif;font-size:16px;font-weight:bold;">${payButtonLabelPlain}</center>
+          <center style="color:#ffffff;font-family:sans-serif;font-size:16px;font-weight:bold;">${payButtonLabelHtml}</center>
         </v:roundrect>
         <![endif]-->
         <!--[if !mso]><!-- -->
@@ -394,6 +413,7 @@ export async function POST(request: NextRequest) {
           ${payButtonLabelHtml}
         </a>
         <!--<![endif]-->
+        ${payButtonSubline ? `<p style="margin:10px 0 0;font-size:13px;color:#065f46;line-height:1.4;">${escapeHtml(payButtonSubline)}</p>` : ''}
         ${
           terms && termsDisplayMode === 'link'
             ? `<p style="margin:14px 0 0;font-size:13px;"><a href="${escapeHtml(termsUrl)}" style="color:#0f766e;">Read terms</a></p>`
@@ -549,11 +569,31 @@ export async function POST(request: NextRequest) {
       else errors.push(`${email}: ${result.error}`);
     }
 
-    const smsBody = `${company}: ${docLabel} ${invoiceNumber} for ${jobName}. ${totalDueLabel} ${money(totalDueAmount)}. ${payButtonLabelPlain}: ${actionUrl}${companyPhone ? ` Call ${companyPhone}.` : ''}`;
-    for (const phone of phones) {
-      const result = await sendSmsNotification(phone, smsBody);
-      if (result.ok) smsSent.push(phone);
-      else errors.push(`${phone}: ${result.error}`);
+    const smsBody = `${company}: ${docLabel} ${invoiceNumber} for ${jobName}. ${totalDueLabel} ${money(totalDueAmount)}. ${smsLinkLabel}: ${actionUrl}${companyPhone ? ` Call ${companyPhone}.` : ''}`;
+    // Twilio answers 201 "queued" for texts that the carrier or Twilio then fails a moment later
+    // (recipient replied STOP -> 21610, unregistered sender -> 30034, ...). Without waiting for the
+    // delivery status those were reported as "SMS sent" and nothing arrived. Wait briefly, in
+    // parallel so several numbers do not add up, and report what really happened per number.
+    const smsFailures: { phone: string; error: string; optedOut?: boolean; code?: number }[] = [];
+    const smsResults = await Promise.all(
+      phones.map(async (phone) => ({
+        phone,
+        result: await sendSmsNotification(phone, smsBody, { waitForStatus: true }),
+      }))
+    );
+    for (const { phone, result } of smsResults) {
+      if (result.ok) {
+        smsSent.push(phone);
+        continue;
+      }
+      const error = friendlySmsFailure(result);
+      errors.push(`Text to ${phone} not sent: ${error}`);
+      smsFailures.push({
+        phone,
+        error,
+        ...(result.optedOut ? { optedOut: true } : {}),
+        ...(result.errorCode ? { code: result.errorCode } : {}),
+      });
     }
 
     const anyOk = emailsSent.length > 0 || smsSent.length > 0;
@@ -566,6 +606,7 @@ export async function POST(request: NextRequest) {
           errors,
           emailsSent,
           smsSent,
+          smsFailures,
         },
         { status: 502 }
       );
@@ -575,11 +616,12 @@ export async function POST(request: NextRequest) {
       ok: true,
       emailsSent,
       smsSent,
+      smsFailures,
       errors,
       partial: errors.length > 0,
       actionUrl,
     });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('documents/send:', e);
     return NextResponse.json({ error: 'Send failed' }, { status: 500 });
   }

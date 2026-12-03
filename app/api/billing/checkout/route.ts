@@ -10,6 +10,7 @@ import {
 } from '@/lib/stripe-server';
 import type Stripe from 'stripe';
 import { cardTrialDaysForPromo, isEligibleForCardTrial, isStripeConfigured } from '@/lib/billing';
+import { checkTrialEligibility, signupPhones } from '@/lib/trial-history';
 import { ensureStripeCustomerForOwner } from '@/lib/crew-billing';
 import { crewPermissionDeniedResponse, crewSeatInactiveResponse, resolveWorkspace } from '@/lib/workspace';
 
@@ -89,6 +90,16 @@ export async function POST(request: NextRequest) {
       storedStatus = data?.status || 'none';
       storedTrial = data?.trial_ends_at || null;
       cardTrialEligible = isEligibleForCardTrial(data);
+      // No second free trial for an email / phone that already had one (even on a deleted
+      // account), and none for disposable emails: they subscribe without a trial.
+      if (cardTrialEligible) {
+        const eligibility = await checkTrialEligibility(admin, {
+          userId: user.id,
+          email: user.email,
+          phones: signupPhones(user),
+        });
+        cardTrialEligible = eligibility.eligible;
+      }
     }
 
     const customerId = await ensureStripeCustomer(
@@ -206,7 +217,7 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json({ url: session.url });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('billing/checkout:', e);
     return NextResponse.json(
       { error: 'Checkout failed' },

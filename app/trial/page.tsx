@@ -17,6 +17,16 @@ import { WHATS_INCLUDED_URL } from '@/lib/whats-included';
 import { captureAttribution, type SignupAttribution } from '@/lib/signup-attribution';
 import { trackSignupConversion } from '@/lib/meta-pixel';
 import { trackXPromoClaim } from '@/lib/x-pixel';
+import {
+  SIGNUP_SECTION_ID,
+  TrialFaq,
+  TrialFeatures,
+  TrialFooter,
+  TrialHeader,
+  TrialHero,
+  TrialShowcase,
+  TrialSteps,
+} from '@/components/trial/TrialLanding';
 
 const APP_HOME = '/';
 const DEFAULT_TRIAL_DAYS = 14;
@@ -123,6 +133,13 @@ function TrialForm() {
     };
   }, [cappedOffer, offer]);
 
+  // The sign-up form is far down the landing page: once the account is created, bring
+  // the confirmation back into view so it is never off-screen.
+  useEffect(() => {
+    if (!signupComplete) return;
+    document.getElementById(SIGNUP_SECTION_ID)?.scrollIntoView({ block: 'start' });
+  }, [signupComplete]);
+
   const planLabel = plan === 'yearly' ? 'Yearly' : 'Monthly';
   const planPrice = plan === 'yearly' ? '$249/year' : '$29.99/month';
 
@@ -136,7 +153,7 @@ function TrialForm() {
   );
 
   /** Send a just-signed-up user to Stripe Checkout to add a card and start the trial. */
-  const goToCardCheckout = async (token: string) => {
+  const goToCardCheckout = async (token: string, trialAvailable = true) => {
     try {
       const res = await fetch('/api/billing/checkout', {
         method: 'POST',
@@ -148,7 +165,11 @@ function TrialForm() {
       });
       const json = await res.json().catch(() => ({}));
       if (res.ok && json.url) {
-        setInfo('Account created — taking you to secure checkout to start your free trial…');
+        setInfo(
+          trialAvailable
+            ? 'Account created — taking you to secure checkout to start your free trial…'
+            : 'Account created. A free trial was already used with this email or phone number, so this account starts on the paid plan — taking you to secure checkout…'
+        );
         window.location.href = json.url;
         return;
       }
@@ -235,6 +256,24 @@ function TrialForm() {
     setBusy(true);
     let releaseBusy = true;
     try {
+      // Server check first: disposable email domains and too many signups from one
+      // network get a friendly message here (also enforced server-side).
+      try {
+        const checkRes = await fetch('/api/auth/signup-check', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: trimmedEmail }),
+          cache: 'no-store',
+        });
+        if (!checkRes.ok && (checkRes.status === 400 || checkRes.status === 429)) {
+          const check = await checkRes.json().catch(() => ({}));
+          setError(check.error || 'Signup is not available right now. Please try again later.');
+          return;
+        }
+      } catch {
+        /* network hiccup: Supabase + the server still enforce the rules */
+      }
+
       const { data, error: signErr } = await supabase.auth.signUp({
         email: trimmedEmail,
         password,
@@ -262,7 +301,7 @@ function TrialForm() {
       // Session present = logged in immediately; otherwise email confirmation required
       if (data.session?.user) {
         const token = data.session.access_token;
-        let trialJson: { error?: string; full?: boolean; limit?: number } = {};
+        let trialJson: { error?: string; full?: boolean; limit?: number; code?: string; trialAvailable?: boolean } = {};
         let trialStarted = false;
         try {
           const trialRes = await fetch('/api/billing/start-trial', {
@@ -283,6 +322,11 @@ function TrialForm() {
           });
           trialJson = await trialRes.json().catch(() => ({}));
           trialStarted = trialRes.ok;
+          if (cappedOffer && !trialRes.ok && trialJson.code === 'trial_not_available') {
+            // Already had a free trial (or disposable email): account exists, no new trial.
+            setError(trialJson.error || 'A free trial is not available for this account.');
+            return;
+          }
           if (cappedOffer && !trialRes.ok) {
             if (trialJson.full) {
               setSpots({ open: false });
@@ -304,7 +348,7 @@ function TrialForm() {
           clearSignupForm();
           setSignupComplete(true);
           releaseBusy = false;
-          await goToCardCheckout(token);
+          await goToCardCheckout(token, trialJson.trialAvailable !== false);
           return;
         }
 
@@ -332,7 +376,7 @@ function TrialForm() {
         setInfo(
           cardRequired
             ? `Account created! Check your email to confirm, then log in to start your ${trialLabel} free trial (${trialDays} days). You won't be charged until the trial ends. You chose: ${planLabel} (${planPrice} after trial).`
-            : `Account created! Check your email to confirm, then log in. Your ${trialLabel} free trial (${trialDays} days) starts on first login, with no credit card needed. You chose: ${planLabel} (${planPrice} after trial).`
+            : `Account created! Check your email to confirm, then log in. Your ${trialLabel} free trial (${trialDays} days) starts when you confirm your email, with no credit card needed, unless this email or phone number has already used an EstimateAce free trial (then you'll see a message explaining it). You chose: ${planLabel} (${planPrice} after trial).`
         );
         return;
       }
@@ -357,21 +401,29 @@ function TrialForm() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="border-b bg-white">
-        <div className="max-w-lg mx-auto px-4 py-4 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-2 font-bold text-xl tracking-tight">
-            <span className="w-9 h-9 bg-slate-900 text-white rounded-xl flex items-center justify-center text-sm">
-              EA
-            </span>
-            EstimateAce
-          </Link>
-          <Link href="/" className="text-sm font-semibold text-slate-600 hover:text-slate-900">
-            Log in
-          </Link>
-        </div>
-      </header>
+      <TrialHeader />
 
-      <main className="max-w-lg mx-auto px-4 py-10">
+      <main>
+        {!signupComplete && (
+          <>
+            <TrialHero
+              offer={offer}
+              trialLabel={trialLabel}
+              offerFull={offerFull}
+              standardTrialHref={standardTrialHref}
+            />
+            <TrialFeatures />
+            <TrialShowcase />
+            <TrialSteps offer={offer} />
+            <TrialFaq offer={offer} trialLabel={trialLabel} trialDays={trialDays} />
+          </>
+        )}
+
+        <section
+          id={SIGNUP_SECTION_ID}
+          aria-label="Create your account"
+          className="mx-auto max-w-lg scroll-mt-16 px-4 py-6 sm:py-8"
+        >
         <div className="bg-white border border-slate-200 rounded-3xl shadow-sm p-6 sm:p-8 space-y-6">
           {signupComplete ? (
             <div className="space-y-5 text-center">
@@ -399,18 +451,15 @@ function TrialForm() {
               {offer !== 'standard' ? ' · Limited offer' : ''}
               {cardRequired ? '' : ' · No card needed'}
             </p>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight mt-1">
+            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight mt-1">
               Start free trial &amp; choose your plan
-            </h1>
+            </h2>
             <p className="text-sm text-slate-600 mt-2">
-              This is the only place to create a new EstimateAce account (from the website or Sign
-              Up). Enter your details for a {trialLabel} free trial ({trialDays} days).
+              Enter your details for a {trialLabel} free trial ({trialDays} days).
               {cardRequired
                 ? ' You will not be charged until the trial ends. Cancel anytime before then and you pay nothing. '
                 : ' No credit card is required to start. After the trial you will need to subscribe to the plan you choose below to keep access. '}
               Then use the same email and password to log in at app.estimateace.com.
-              {cappedOffer ? ' Limited free trials remain.' : ''}{' '}
-              {PROMO_COVERS_MEMBERSHIP_ONLY}
             </p>
           </div>
 
@@ -495,8 +544,9 @@ function TrialForm() {
           {/* Account fields */}
           <div className="space-y-3">
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Company name *</label>
+              <label htmlFor="trial-company" className="block text-xs font-medium text-slate-600 mb-1">Company name *</label>
               <input
+                id="trial-company"
                 className="w-full h-11 rounded-xl border border-slate-300 px-3 text-sm disabled:opacity-60"
                 disabled={busy}
                 value={company}
@@ -506,8 +556,9 @@ function TrialForm() {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Your name</label>
+              <label htmlFor="trial-name" className="block text-xs font-medium text-slate-600 mb-1">Your name</label>
               <input
+                id="trial-name"
                 className="w-full h-11 rounded-xl border border-slate-300 px-3 text-sm disabled:opacity-60"
                 disabled={busy}
                 value={name}
@@ -517,8 +568,9 @@ function TrialForm() {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Work email *</label>
+              <label htmlFor="trial-email" className="block text-xs font-medium text-slate-600 mb-1">Work email *</label>
               <input
+                id="trial-email"
                 type="email"
                 className="w-full h-11 rounded-xl border border-slate-300 px-3 text-sm disabled:opacity-60"
                 disabled={busy}
@@ -529,8 +581,9 @@ function TrialForm() {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Phone</label>
+              <label htmlFor="trial-phone" className="block text-xs font-medium text-slate-600 mb-1">Phone</label>
               <input
+                id="trial-phone"
                 type="tel"
                 className="w-full h-11 rounded-xl border border-slate-300 px-3 text-sm disabled:opacity-60"
                 disabled={busy}
@@ -541,8 +594,9 @@ function TrialForm() {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Password *</label>
+              <label htmlFor="trial-password" className="block text-xs font-medium text-slate-600 mb-1">Password *</label>
               <input
+                id="trial-password"
                 type="password"
                 className="w-full h-11 rounded-xl border border-slate-300 px-3 text-sm disabled:opacity-60"
                 disabled={busy}
@@ -553,8 +607,9 @@ function TrialForm() {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Confirm password *</label>
+              <label htmlFor="trial-password2" className="block text-xs font-medium text-slate-600 mb-1">Confirm password *</label>
               <input
+                id="trial-password2"
                 type="password"
                 className="w-full h-11 rounded-xl border border-slate-300 px-3 text-sm disabled:opacity-60"
                 disabled={busy}
@@ -645,7 +700,10 @@ function TrialForm() {
           </>
           )}
         </div>
+        </section>
       </main>
+
+      <TrialFooter />
     </div>
   );
 }

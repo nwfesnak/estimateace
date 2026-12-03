@@ -160,7 +160,7 @@ export async function POST(request: NextRequest) {
       config: toPublicReceptionistConfig(config),
       message: `Your AI line is ready: ${provisioned.twilio.phoneNumber}`,
     });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('receptionist/enable:', e);
     return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }

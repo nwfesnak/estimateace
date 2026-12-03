@@ -35,7 +35,7 @@ export function readEstimateApproval(row: any): EstimateApproval {
   return { approvedAt, approvedBy };
 }
 
-export function isEstimateApproved(row: any): boolean {
+export function isEstimateApproved(row: unknown): boolean {
   return Boolean(readEstimateApproval(row).approvedAt);
 }
 
@@ -56,7 +56,7 @@ export function withEstimateApproval(
   return next;
 }
 
-export function approvalBadgeLabel(row: any): string | null {
+export function approvalBadgeLabel(row: unknown): string | null {
   const a = readEstimateApproval(row);
   if (!a.approvedAt) return null;
   if (a.approvedBy === 'owner') return 'Approved (owner)';

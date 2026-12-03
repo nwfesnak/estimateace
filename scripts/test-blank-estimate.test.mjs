@@ -16,7 +16,7 @@ function loadTs(relPath, mocks = {}) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
     fileName: relPath,
   });
-  const module = { exports: {} };
+  const mod = { exports: {} };
   const localRequire = (spec) => {
     if (spec in mocks) return mocks[spec];
     if (spec.startsWith('@/')) {
@@ -29,8 +29,8 @@ function loadTs(relPath, mocks = {}) {
     return require(spec);
   };
   const fn = new Function('require', 'module', 'exports', outputText);
-  fn(localRequire, module, module.exports);
-  return module.exports;
+  fn(localRequire, mod, mod.exports);
+  return mod.exports;
 }
 
 const {

@@ -254,7 +254,7 @@ export async function POST(request: NextRequest) {
         id: row?.id,
       },
     });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('crew invite:', e);
     return NextResponse.json({ error: 'Invite failed' }, { status: 500 });
   }

@@ -81,7 +81,7 @@ export async function POST(request: NextRequest) {
       message:
         'Crew seat canceled. They keep access until the end of the paid period, then the seat ends.',
     });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('crew/seat-cancel:', e);
     return NextResponse.json({ error: 'Cancel failed' }, { status: 500 });
   }

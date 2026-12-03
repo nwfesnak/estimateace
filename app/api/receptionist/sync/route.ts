@@ -48,7 +48,7 @@ export async function POST(request: NextRequest) {
         ? 'AI Receptionist add-on is active (Subscribed).'
         : 'No active AI Receptionist subscription found yet. If you just paid, wait a moment and tap Refresh.',
     });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('receptionist/sync:', e);
     return NextResponse.json({ error: 'Sync failed' }, { status: 500 });
   }

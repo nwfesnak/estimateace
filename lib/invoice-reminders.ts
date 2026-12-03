@@ -93,7 +93,7 @@ export function isInvoiceSettledForReminders(row: any): boolean {
 
 /** True when a reminder email and text should go out now. */
 export function invoiceReminderDue(
-  row: any,
+  row: unknown,
   now = Date.now(),
   intervalDays?: unknown
 ): boolean {

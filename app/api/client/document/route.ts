@@ -25,6 +25,7 @@ import {
   resolveShowClientEstimateDisplay,
   resolveShowDiscountOnEstimate,
 } from '@/lib/client-estimate-display';
+import { effectiveLineItemColumns, resolveLineItemColumns } from '@/lib/line-item-columns';
 
 /**
  * Public (token-gated) document summary for client approve / pay page.
@@ -189,8 +190,11 @@ export async function GET(request: NextRequest) {
           ? Math.round(Math.min(itemsTotal, itemsTotal * (discountValue / 100)) * 100) / 100
           : Math.round(Math.min(itemsTotal, discountValue) * 100) / 100;
     }
+    const lineCols = effectiveLineItemColumns(
+      resolveLineItemColumns(profile, settingsProfile),
+      'client'
+    );
     const subtotalBeforeDiscount = itemsTotal;
-    const subtotalAfterDiscount = Math.max(0, itemsTotal - discountAmount);
     const presentation = presentClientEstimate({
       showClientEstimateDisplay: resolveShowClientEstimateDisplay(profile, settingsProfile),
       showDiscountOnEstimate: resolveShowDiscountOnEstimate(profile, settingsProfile),
@@ -377,12 +381,17 @@ export async function GET(request: NextRequest) {
       taxRate: Number(row.taxRate ?? row.taxrate) || 0,
       isTaxExempt: !!(row.isTaxExempt ?? row.istaxexempt),
       taxesEnabled: profile.taxesEnabled !== false,
+      // Which line-item columns this client may see (display only; totals math is unchanged).
+      lineItemColumns: lineCols,
       // Whitelist only — never forward internal translation fields to the client page.
       items: stripItemTranslations(items).slice(0, 40).map((it: any, index: number) => {
         const mapped = {
           id: lineOptionId(it, index),
           description: String(it.description || 'Line item').slice(0, 200),
           qty: Number(it.qty) || 0,
+          // Unit and unit price are only sent when the contractor chose to show them.
+          ...(lineCols.unit ? { unit: String(it.unit || '').slice(0, 40) } : {}),
+          ...(lineCols.unitPrice ? { price: Number(it.price) || 0 } : {}),
           total: Number(it.total) || Number(it.qty || 0) * Number(it.price || 0),
           optional: isOptionalLine(it),
           clientSelected: isClientSelectedOption(it),
@@ -392,7 +401,7 @@ export async function GET(request: NextRequest) {
         return mapped;
       }),
     }, { headers: { 'Cache-Control': 'private, no-store' } });
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('client/document:', e);
     return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
   }
