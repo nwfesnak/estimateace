@@ -156,6 +156,8 @@ import {
   type LineItemColumns,
 } from '@/lib/line-item-columns';
 import { LineItemColumnsSetting } from '@/components/LineItemColumnsSetting';
+import { LineItemOrderControls, LineOrderAnnouncer } from '@/components/LineItemOrderControls';
+import { reorderLineItems, remapRenderingLineRefs } from '@/lib/line-item-order';
 import {
   buildAppointmentNotifyMessages,
   collectEstimateEmails,
@@ -7593,6 +7595,30 @@ export default function Home() {
   };
 
   const removeRow = (id: number) => setItems(prev => prev.filter(item => item.id !== id));
+
+  const [lineOrderAnnouncement, setLineOrderAnnouncement] = useState('');
+
+  /**
+   * Reorder line items (drag handle or move up / down). Reorders the `items` array, which is the
+   * saved order used by the client approval page, invoice preview / print, emails and
+   * estimate → invoice conversion. Each line object moves as a whole, so its photos, AI
+   * renderings (keyed by line id), optional / selected state and translations stay attached.
+   * Autosave persists the new order (items is an autosave dependency).
+   */
+  const moveLineItemTo = (from: number, to: number) => {
+    const current = itemsRef.current || items || [];
+    const result = reorderLineItems(current, from, to);
+    if (!result.moved && result.assigned.length === 0) return;
+    itemsRef.current = result.items;
+    setItems(result.items);
+    if (result.assigned.length > 0) {
+      const nextRenderings = remapRenderingLineRefs(jobRenderingsRef.current || [], result.assigned);
+      if (nextRenderings !== jobRenderingsRef.current) {
+        jobRenderingsRef.current = nextRenderings as JobRendering[];
+        setJobRenderings(nextRenderings as JobRendering[]);
+      }
+    }
+  };
 
   const addPhone = () => setPhones([...phones, '']);
   const removePhone = (i: number) => setPhones(phones.filter((_, idx) => idx !== i));
@@ -15146,20 +15172,28 @@ export default function Home() {
               <Card className="mb-8 overflow-hidden w-full max-w-full min-w-0">
                 {/* Responsive line items: description block + pricing block (stacks under on narrow screens) */}
                 <div className="space-y-4 p-3 sm:p-4 w-full max-w-full min-w-0 box-border">
+                  <LineOrderAnnouncer message={lineOrderAnnouncement} />
                   {items.map((item, idx) => (
                     <div
                       key={item.id}
+                      data-line-order-index={idx}
                       className="line-item-card rounded-xl border border-gray-200 bg-white shadow-sm overflow-hidden"
                     >
                       <div className="flex items-center justify-between gap-2 bg-[#1e293b] text-white px-3 py-2.5">
-                        <span className="text-sm font-semibold flex items-center gap-2 min-w-0">
+                        <div className="text-sm font-semibold flex items-center gap-2 min-w-0">
+                          <LineItemOrderControls
+                            index={idx}
+                            count={items.length}
+                            onMove={moveLineItemTo}
+                            onAnnounce={setLineOrderAnnouncement}
+                          />
                           Line {idx + 1}
                           {item.optional ? (
                             <span className="text-[10px] font-bold uppercase tracking-wide bg-amber-400 text-slate-900 px-1.5 py-0.5 rounded">
                               Optional
                             </span>
                           ) : null}
-                        </span>
+                        </div>
                         <div className="flex gap-1 shrink-0">
                           <Button
                             size="sm"
