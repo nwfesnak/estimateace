@@ -218,15 +218,28 @@ export async function POST(request: NextRequest) {
     const termsUrl = `${appUrl}/client/terms?token=${encodeURIComponent(actionToken)}`;
     const certificateUrl = `${appUrl}/client/certificate?token=${encodeURIComponent(actionToken)}`;
 
-    const totalDueLabel =
-      documentType === 'estimate' && depositDue >= 0.5
-        ? 'Deposit due'
-        : amountPaid > 0
-          ? 'Balance due'
-          : 'Total due';
+    // Estimate whose deposit is already (partly) paid: the email/text must match the client
+    // link — "Deposit received" with what was paid, or "Remaining deposit" with the difference.
+    const estimateDepositCovered = documentType === 'estimate' && due.depositCovered;
+    const estimateDepositPartlyPaid = documentType === 'estimate' && due.depositPartlyPaid;
 
-    const totalDueAmount =
-      documentType === 'estimate' && depositDue >= 0.5 ? depositDue : amountDueNow;
+    const totalDueLabel = estimateDepositCovered
+      ? 'Deposit received'
+      : estimateDepositPartlyPaid
+        ? 'Remaining deposit'
+        : documentType === 'estimate' && depositDue >= 0.5
+          ? 'Deposit due'
+          : amountPaid > 0
+            ? 'Balance due'
+            : 'Total due';
+
+    const totalDueAmount = estimateDepositCovered
+      ? amountPaid
+      : estimateDepositPartlyPaid
+        ? amountDueNow
+        : documentType === 'estimate' && depositDue >= 0.5
+          ? depositDue
+          : amountDueNow;
 
     const hasEmailPhotos =
       (Array.isArray(body.sitePhotoUrls) && body.sitePhotoUrls.length > 0) ||

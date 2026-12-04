@@ -199,10 +199,19 @@ export function shouldPassProcessingFeeToPayee(): boolean {
   return v !== 'false' && v !== '0' && v !== 'no';
 }
 
+/** Stripe's minimum card charge. Anything below this cannot be collected online. */
+export const MIN_ONLINE_PAYMENT_USD = 0.5;
+
 /**
  * Amount the client should pay on this document:
- * - estimate → deposit (if enabled)
+ * - estimate → deposit (if enabled) MINUS any deposit already paid
  * - invoice → full balance (grandTotal − amountPaid)
+ *
+ * Estimates: a deposit already recorded (amountPaid) is never asked for again. If the
+ * contractor raises prices after the deposit, only the difference between the new deposit
+ * and what was paid is due. If prices drop (or the deposit is fully paid), nothing more is
+ * due on the estimate (never negative). A remaining amount under $0.50 cannot be charged
+ * online and counts as covered (depositCovered).
  */
 export function resolveAmountDue(input: {
   documentType: string;
@@ -223,6 +232,15 @@ export function resolveAmountDue(input: {
   amountDueNow: number;
   payKind: 'deposit' | 'balance';
   payLabel: string;
+  /**
+   * Estimate with deposits on: deposit for the current total minus amountPaid (≥ 0).
+   * 0 when deposits are off for this estimate or for invoices.
+   */
+  depositRemaining: number;
+  /** Estimate with deposits on, and some deposit already paid, and remaining < $0.50. */
+  depositCovered: boolean;
+  /** Estimate with deposits on, and some (but not all) of the deposit already paid. */
+  depositPartlyPaid: boolean;
 } {
   const documentType =
     String(input.documentType || '').toLowerCase() === 'invoice' ? 'invoice' : 'estimate';
@@ -243,7 +261,31 @@ export function resolveAmountDue(input: {
   const balanceDue = roundMoney(Math.max(0, grandTotal - amountPaid));
 
   if (documentType === 'estimate') {
-    const amountDueNow = depositDue >= 0.5 ? depositDue : balanceDue;
+    // Deposits on and (a deposit of at least $0.50, or a deposit already paid even if prices
+    // dropped the deposit under $0.50): ask only for the deposit still owed.
+    const depositConfigured =
+      documentType === 'estimate' && input.showDepositOnApproval !== false && depositPercent > 0;
+    const depositStage =
+      showDeposit && depositDue >= MIN_ONLINE_PAYMENT_USD
+      ? true
+      : // A deposit was already paid, but the estimate no longer asks for one (prices fell under
+        // the deposit minimum, or the deposit is under $0.50): nothing more is due now.
+        depositConfigured && amountPaid > 0.009;
+    const depositRemaining = depositStage
+      ? roundMoney(Math.max(0, depositDue - amountPaid))
+      : 0;
+    const depositCovered =
+      depositStage && amountPaid > 0.009 && depositRemaining < MIN_ONLINE_PAYMENT_USD;
+    const depositPartlyPaid =
+      depositStage && amountPaid > 0.009 && depositRemaining >= MIN_ONLINE_PAYMENT_USD;
+    const amountDueNow = depositStage ? depositRemaining : balanceDue;
+    const payLabel = depositCovered
+      ? 'Deposit received'
+      : depositPartlyPaid
+        ? 'Remaining deposit'
+        : depositStage
+          ? 'Deposit due'
+          : 'Amount due';
     return {
       documentType,
       grandTotal,
@@ -252,8 +294,11 @@ export function resolveAmountDue(input: {
       depositDue,
       balanceDue,
       amountDueNow,
-      payKind: depositDue >= 0.5 ? 'deposit' : 'balance',
-      payLabel: depositDue >= 0.5 ? 'Deposit due' : 'Amount due',
+      payKind: depositStage ? 'deposit' : 'balance',
+      payLabel,
+      depositRemaining,
+      depositCovered,
+      depositPartlyPaid,
     };
   }
 
@@ -267,6 +312,9 @@ export function resolveAmountDue(input: {
     amountDueNow: balanceDue,
     payKind: 'balance',
     payLabel: amountPaid > 0 ? 'Balance due (after deposit)' : 'Total due',
+    depositRemaining: 0,
+    depositCovered: false,
+    depositPartlyPaid: false,
   };
 }
 

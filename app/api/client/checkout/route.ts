@@ -106,8 +106,24 @@ export async function POST(request: NextRequest) {
       depositMinimumAmount: Math.max(0, Number(profile.depositMinimumAmount) || 0),
     });
 
-    // Force correct amount: estimate → deposit; invoice → remaining balance
+    // Force correct amount: estimate → deposit still owed (deposit − already paid);
+    // invoice → remaining balance. Never trust the amount the browser posts.
     const amount = due.amountDueNow;
+
+    // The estimate's deposit is already covered: refuse before any Stripe session exists,
+    // so reopening the link and paying again cannot charge the deposit twice.
+    if (due.documentType === 'estimate' && due.depositCovered) {
+      return NextResponse.json(
+        {
+          error: 'Deposit already paid',
+          code: 'deposit_already_paid',
+          amountPaid: due.amountPaid,
+          depositDue: due.depositDue,
+          depositRemaining: due.depositRemaining,
+        },
+        { status: 409 }
+      );
+    }
 
     if (!Number.isFinite(amount) || amount < 0.5) {
       return NextResponse.json(

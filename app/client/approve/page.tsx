@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import {
   computeStripeCardFee,
   methodHasProcessingFee,
+  MIN_ONLINE_PAYMENT_USD,
   STRIPE_CARD_FIXED_USD,
   STRIPE_CARD_PERCENT,
 } from '@/lib/stripe-fees';
@@ -66,6 +67,9 @@ type DocPayload = {
   amountDueNow?: number;
   payKind?: 'deposit' | 'balance';
   payLabel?: string;
+  depositRemaining?: number;
+  depositCovered?: boolean;
+  depositPartlyPaid?: boolean;
   paymentStatus?: string;
   terms?: string;
   termsDisplayMode?: 'link' | 'printed';
@@ -354,19 +358,37 @@ function ApprovePayInner() {
     doc?.payKind === 'deposit' || (!!doc?.showDeposit && depositDue >= 0.5)
       ? 'deposit'
       : 'balance';
-  const basePay =
-    Number(doc?.amountDueNow) > 0
-      ? Number(doc?.amountDueNow)
-      : payKind === 'deposit'
-        ? depositDue
-        : balanceDue;
+  // The server's amountDueNow is authoritative, including 0 (estimate deposit already paid).
+  // Only fall back to the old client math when the field is missing (document not found).
+  const hasServerDue =
+    doc?.amountDueNow !== undefined && doc?.amountDueNow !== null && Number.isFinite(Number(doc.amountDueNow));
+  const basePay = hasServerDue
+    ? Math.max(0, Number(doc?.amountDueNow) || 0)
+    : payKind === 'deposit'
+      ? Math.max(0, Math.round((depositDue - amountPaid) * 100) / 100)
+      : balanceDue;
+  /** Estimate whose deposit is already covered by what the client paid (remaining < $0.50). */
+  const depositCovered =
+    isEstimate &&
+    (doc?.depositCovered === true ||
+      (payKind === 'deposit' && amountPaid > 0.009 && basePay < MIN_ONLINE_PAYMENT_USD));
+  /** Some of the estimate deposit is paid, but more is still owed (e.g. prices went up). */
+  const depositPartlyPaid =
+    isEstimate &&
+    !depositCovered &&
+    (doc?.depositPartlyPaid === true ||
+      (payKind === 'deposit' && amountPaid > 0.009 && basePay >= MIN_ONLINE_PAYMENT_USD));
   const payLabel =
     doc?.payLabel ||
-    (payKind === 'deposit'
-      ? 'Deposit due'
-      : amountPaid > 0
-        ? 'Balance due (after deposit)'
-        : 'Total due');
+    (depositCovered
+      ? 'Deposit received'
+      : depositPartlyPaid
+        ? 'Remaining deposit'
+        : payKind === 'deposit'
+          ? 'Deposit due'
+          : amountPaid > 0
+            ? 'Balance due (after deposit)'
+            : 'Total due');
   const chargeFees = doc?.chargeCCFee === true;
   const feePercent = chargeFees
     ? Number(doc?.ccFeePercentage) > 0
@@ -752,16 +774,26 @@ function ApprovePayInner() {
                 Unchecked options ({money(choicePreview.optionalOpenTotal)}) are not in this total.
               </p>
             )}
-            {(Number(doc?.amountPaid) || 0) > 0 && (
-              <div className="flex justify-between text-sm text-slate-600">
-                <span>Amount paid</span>
-                <span>{money(Number(doc?.amountPaid) || 0)}</span>
+            {amountPaid > 0 && !depositCovered && (
+              <div className="flex justify-between text-sm text-slate-600" data-testid="approve-amount-paid">
+                <span>{depositPartlyPaid ? 'Deposit paid' : 'Amount paid'}</span>
+                <span>{money(amountPaid)}</span>
               </div>
             )}
-            <div className="flex justify-between text-sm">
-              <span>{payLabel}</span>
-              <span className="font-semibold">{money(basePay)}</span>
-            </div>
+            {depositCovered ? (
+              <div
+                className="flex justify-between text-sm font-semibold text-emerald-800"
+                data-testid="approve-deposit-received"
+              >
+                <span>Deposit received</span>
+                <span>{money(amountPaid)}</span>
+              </div>
+            ) : (
+              <div className="flex justify-between text-sm" data-testid="approve-amount-due-now">
+                <span>{payLabel}</span>
+                <span className="font-semibold">{money(basePay)}</span>
+              </div>
+            )}
             {chargeFees && feePercent > 0 && basePay >= 0.5 && (
               <>
                 <div className="flex justify-between text-sm text-slate-600">
@@ -792,11 +824,21 @@ function ApprovePayInner() {
                 </div>
               </>
             )}
-            {payKind === 'deposit' && depositDue >= 0.5 && (!hasOptionalLines || !isEstimate || approved) && (
+            {payKind === 'deposit' &&
+              depositDue >= 0.5 &&
+              !depositCovered &&
+              !depositPartlyPaid &&
+              (!hasOptionalLines || !isEstimate || approved) && (
               <div className="flex justify-between text-sm text-emerald-800 pt-2 border-t mt-2">
                 <span>Deposit ({doc?.depositPercent || 0}%)</span>
                 <span className="font-semibold">{money(depositDue)}</span>
               </div>
+            )}
+            {depositPartlyPaid && (
+              <p className="text-xs text-slate-600 pt-1" data-testid="approve-deposit-topup-note">
+                Deposit for this estimate: {money(depositDue)} ({doc?.depositPercent || 0}%). You already paid{' '}
+                {money(amountPaid)}, so only the remaining deposit of {money(basePay)} is due now.
+              </p>
             )}
           </div>
 
@@ -859,12 +901,32 @@ function ApprovePayInner() {
               <p className="text-emerald-800 font-semibold">Estimate approved</p>
               <p className="text-sm text-emerald-700">
                 Your contractor can schedule this job. It is not an invoice yet.
-                {doc?.showDeposit ? ' Choose how you want to pay the deposit below.' : ''}
+                {depositCovered
+                  ? ' Your deposit has been received.'
+                  : doc?.showDeposit
+                    ? ' Choose how you want to pay the deposit below.'
+                    : ''}
               </p>
             </div>
           )}
 
-          {canPay && (!hasOptionalLines || !isEstimate || approved) && (!isEstimate || approved || payKind === 'deposit') && (
+          {depositCovered && (
+            <div
+              className="rounded-xl border-2 border-emerald-500 bg-emerald-50 p-4 text-center"
+              data-testid="approve-deposit-covered"
+            >
+              <p className="text-emerald-800 font-semibold">Deposit received — {money(amountPaid)}</p>
+              <p className="text-sm text-emerald-700">
+                Thank you! No further deposit is due on this estimate. Your contractor will send the invoice for
+                any remaining balance.
+              </p>
+            </div>
+          )}
+
+          {canPay &&
+            !depositCovered &&
+            (!hasOptionalLines || !isEstimate || approved) &&
+            (!isEstimate || approved || payKind === 'deposit') && (
             <div className="space-y-3 pt-1">
               {primaryPay ? (
                 <button
