@@ -91,7 +91,7 @@ export function LineItemColumnsQuickControl({
           role="dialog"
           aria-label="Line item columns for this estimate"
           data-testid="line-item-columns-quick-panel"
-          className="absolute left-0 z-40 mt-2 w-[min(20rem,calc(100vw-2rem))] rounded-xl border border-slate-200 bg-white p-3 shadow-lg"
+          className="absolute right-0 z-40 mt-2 w-[min(20rem,calc(100vw-2rem))] max-sm:fixed max-sm:left-4 max-sm:right-4 max-sm:top-24 max-sm:mt-0 max-sm:w-auto rounded-xl border border-slate-200 bg-white p-3 shadow-lg"
         >
           <p className="text-sm font-semibold text-slate-900">Line item columns (this estimate)</p>
           <p className="mt-0.5 text-xs text-gray-500">

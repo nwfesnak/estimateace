@@ -75,7 +75,7 @@ export function LineItemColumnsSetting({
         </p>
         <p className="text-sm text-gray-500">
           Choose what shows next to each description on the client estimate page, the PDF / print view, and the
-          estimate email. Totals, tax and deposit are never affected — and your own editor always shows everything.
+          estimate email. Totals, tax and deposit are never affected — and the line-item editor follows the same columns for this estimate.
         </p>
       </div>
 
