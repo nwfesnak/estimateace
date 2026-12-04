@@ -733,3 +733,16 @@ html.native-app [data-web-only] {
     padding-right: max(1rem, env(safe-area-inset-right, 0px));
   }
 }
+
+/* ========== Line item reorder (editor drag handle) ========== */
+.line-item-card.line-order-dragging {
+  opacity: 0.6;
+  outline: 2px dashed #10b981;
+  outline-offset: 2px;
+}
+.line-item-card.line-order-drop-before {
+  box-shadow: 0 -4px 0 0 #10b981;
+}
+.line-item-card.line-order-drop-after {
+  box-shadow: 0 4px 0 0 #10b981;
+}

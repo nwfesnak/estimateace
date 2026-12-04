@@ -586,7 +586,7 @@ function ApprovePayInner() {
                 <tbody>
                   {requiredItems.map((it, i) => (
                     <tr key={it.id || i} className="border-t">
-                      <td className="p-2 text-slate-800">
+                      <td className="p-2 text-slate-800 whitespace-pre-wrap break-words">
                         {it.description}
                         {lineDetail(it) ? (
                           <div className="mt-0.5 text-xs text-slate-500" data-proof="item-detail">
@@ -655,7 +655,7 @@ function ApprovePayInner() {
                       }}
                     />
                     <span className="min-w-0 flex-1">
-                      <span className="block text-sm text-slate-900">{it.description}</span>
+                      <span className="block text-sm text-slate-900 whitespace-pre-wrap break-words">{it.description}</span>
                       {lineDetail(it) ? (
                         <span className="block text-xs text-slate-500" data-proof="item-detail">
                           {lineDetail(it)}
@@ -695,7 +695,7 @@ function ApprovePayInner() {
                 <tbody>
                   {optionalItems.map((it, i) => (
                     <tr key={it.id || i} className="border-t">
-                      <td className="p-2 text-slate-800">
+                      <td className="p-2 text-slate-800 whitespace-pre-wrap break-words">
                         {it.description}
                         {lineDetail(it) ? (
                           <div className="mt-0.5 text-xs text-slate-500" data-proof="item-detail">

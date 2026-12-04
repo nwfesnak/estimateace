@@ -4,6 +4,8 @@
  * They must never be sent to clients (approval page, PDFs, emails, public views).
  */
 
+import { clipLineItemDescription } from '@/lib/line-item-limits';
+
 export const ITEM_TRANSLATION_KEYS = [
   'translation',
   'translationLang',
@@ -98,7 +100,7 @@ export function clientSafeLineItem(item: any, index = 0): Record<string, unknown
   const src = withoutItemTranslation(item || {});
   return {
     id: src.id ?? `idx-${index}`,
-    description: String(src.description || 'Line item').slice(0, 200),
+    description: clipLineItemDescription(src.description),
     qty: Number(src.qty) || 0,
     unit: src.unit != null ? String(src.unit).slice(0, 40) : undefined,
     price: Number(src.price) || 0,

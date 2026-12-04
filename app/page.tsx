@@ -159,6 +159,8 @@ import {
 } from '@/lib/line-item-columns';
 import { LineItemColumnsQuickControl } from '@/components/LineItemColumnsQuickControl';
 import { LineItemColumnsSetting } from '@/components/LineItemColumnsSetting';
+import { LineItemOrderControls, LineOrderAnnouncer } from '@/components/LineItemOrderControls';
+import { reorderLineItems, remapRenderingLineRefs } from '@/lib/line-item-order';
 import {
   buildAppointmentNotifyMessages,
   collectEstimateEmails,
@@ -230,6 +232,7 @@ import {
   withItemTranslation,
   withoutItemTranslation,
 } from '@/lib/item-translations';
+import { clipLineItemDescription, clipLineItemList } from '@/lib/line-item-limits';
 import {
   isNativeApp,
   NATIVE_MANAGE_PLAN_TEXT,
@@ -7623,6 +7626,30 @@ export default function Home() {
   };
 
   const removeRow = (id: number) => setItems(prev => prev.filter(item => item.id !== id));
+
+  const [lineOrderAnnouncement, setLineOrderAnnouncement] = useState('');
+
+  /**
+   * Reorder line items (drag handle or move up / down). Reorders the `items` array, which is the
+   * saved order used by the client approval page, invoice preview / print, emails and
+   * estimate → invoice conversion. Each line object moves as a whole, so its photos, AI
+   * renderings (keyed by line id), optional / selected state and translations stay attached.
+   * Autosave persists the new order (items is an autosave dependency).
+   */
+  const moveLineItemTo = (from: number, to: number) => {
+    const current = itemsRef.current || items || [];
+    const result = reorderLineItems(current, from, to);
+    if (!result.moved && result.assigned.length === 0) return;
+    itemsRef.current = result.items;
+    setItems(result.items);
+    if (result.assigned.length > 0) {
+      const nextRenderings = remapRenderingLineRefs(jobRenderingsRef.current || [], result.assigned);
+      if (nextRenderings !== jobRenderingsRef.current) {
+        jobRenderingsRef.current = nextRenderings as JobRendering[];
+        setJobRenderings(nextRenderings as JobRendering[]);
+      }
+    }
+  };
 
   const addPhone = () => setPhones([...phones, '']);
   const removePhone = (i: number) => setPhones(phones.filter((_, idx) => idx !== i));
@@ -15203,20 +15230,28 @@ export default function Home() {
               <Card className="mb-8 overflow-hidden w-full max-w-full min-w-0">
                 {/* Responsive line items: description block + pricing block (stacks under on narrow screens) */}
                 <div className="space-y-4 p-3 sm:p-4 w-full max-w-full min-w-0 box-border">
+                  <LineOrderAnnouncer message={lineOrderAnnouncement} />
                   {items.map((item, idx) => (
                     <div
                       key={item.id}
+                      data-line-order-index={idx}
                       className="line-item-card rounded-xl border border-gray-200 bg-white shadow-sm overflow-hidden"
                     >
                       <div className="flex items-center justify-between gap-2 bg-[#1e293b] text-white px-3 py-2.5">
-                        <span className="text-sm font-semibold flex items-center gap-2 min-w-0">
+                        <div className="text-sm font-semibold flex items-center gap-2 min-w-0">
+                          <LineItemOrderControls
+                            index={idx}
+                            count={items.length}
+                            onMove={moveLineItemTo}
+                            onAnnounce={setLineOrderAnnouncement}
+                          />
                           Line {idx + 1}
                           {item.optional ? (
                             <span className="text-[10px] font-bold uppercase tracking-wide bg-amber-400 text-slate-900 px-1.5 py-0.5 rounded">
                               Optional
                             </span>
                           ) : null}
-                        </span>
+                        </div>
                         <div className="flex gap-1 shrink-0">
                           <Button
                             size="sm"
@@ -16890,7 +16925,7 @@ export default function Home() {
                     {items.map((item, i) => (
                       <tr key={i} className="border-b">
                         <td className="py-3">
-                          <span className="text-xs text-gray-500">Line {i + 1}: </span>{item.description}
+                          <span className="text-xs text-gray-500">Line {i + 1}: </span><span className="whitespace-pre-wrap break-words">{item.description}</span>
                           {optionalLineNote(item)}
                           {renderClientItemBreakdown(item, 'mt-1 text-xs text-gray-600 leading-snug pl-2')}
                           <LineItemPhotoThumbs
@@ -20743,7 +20778,7 @@ export default function Home() {
                     {items.map((item, i) => (
                       <tr key={i} className="border-b">
                         <td className="py-3">
-                          <span className="text-xs text-gray-500">Line {i + 1}: </span>{item.description}
+                          <span className="text-xs text-gray-500">Line {i + 1}: </span><span className="whitespace-pre-wrap break-words">{item.description}</span>
                           {optionalLineNote(item)}
                           {renderClientItemBreakdown(item, 'mt-1 text-xs text-gray-600 leading-snug pl-2')}
                           <LineItemPhotoThumbs
@@ -21313,17 +21348,17 @@ export default function Home() {
                   // Line photos: signed like site photos; always under their lines, and in the
                   // Site photos block only when the switch is on.
                   const linePhotoUrlByRef: Record<string, string> = {};
-                  for (const ref of allLinePhotoRefs((items || []).slice(0, 40))) {
+                  for (const ref of allLinePhotoRefs(clipLineItemList(items || []))) {
                     const [signed] = await createEmailMediaUrls([ref]);
                     if (signed) linePhotoUrlByRef[ref] = signed;
                   }
                   const emailLinePhotoUrls: Record<string, string[]> = {};
-                  for (const it of (items || []).slice(0, 40)) {
+                  for (const it of clipLineItemList(items || [])) {
                     const urls = getLinePhotos(it).map((r) => linePhotoUrlByRef[r]).filter(Boolean);
                     if (urls.length && it?.id != null) emailLinePhotoUrls[String(it.id)] = urls;
                   }
                   const emailSiteLinePhotos = includePhotos
-                    ? siteSectionLinePhotoGroups((items || []).slice(0, 40), photoUrls, true)
+                    ? siteSectionLinePhotoGroups(clipLineItemList(items || []), photoUrls, true)
                         .map((g) => ({
                           caption: g.caption,
                           urls: g.refs.map((r) => linePhotoUrlByRef[r]).filter(Boolean),
@@ -21343,7 +21378,7 @@ export default function Home() {
                             ? await createEmailMediaUrls([r.resultPath])
                             : [];
                           return {
-                            lineDescription: String(r.lineDescription || '').slice(0, 300),
+                            lineDescription: clipLineItemDescription(r.lineDescription, ''),
                             notes: String(r.notes || '').slice(0, 200),
                             beforeUrl: beforeUrls[0] || '',
                             afterUrl: afterUrls[0] || '',
@@ -21370,9 +21405,9 @@ export default function Home() {
                   const sendSettings = pendingSendSettings ?? jobSettingsRef.current;
 
                   // Slim payload only — avoid non-serializable / huge fields that break send
-                  const emailItems = stripItemTranslations((items || []).slice(0, 40)).map((it: any) => ({
+                  const emailItems = stripItemTranslations(clipLineItemList(items || [])).map((it: any) => ({
                     id: it?.id,
-                    description: String(it?.description || '').slice(0, 500),
+                    description: clipLineItemDescription(it?.description, ''),
                     optional: isOptionalLine(it),
                     clientSelected: it?.clientSelected === true,
                     qty: Number(it?.qty) || 0,
@@ -21381,7 +21416,7 @@ export default function Home() {
                     total: Number(it?.total) || 0,
                     materialsList: Array.isArray(it?.materialsList)
                       ? it.materialsList.slice(0, 40).map((m: any) => ({
-                          description: String(m?.description || '').slice(0, 200),
+                          description: clipLineItemDescription(m?.description, ''),
                           qty: Number(m?.qty) || 0,
                           unit: String(m?.unit || '').slice(0, 40),
                           unitPrice: Number(m?.unitPrice) || 0,
@@ -21390,7 +21425,7 @@ export default function Home() {
                       : undefined,
                     materialBreakdown: it?.materialBreakdown?.description
                       ? {
-                          description: String(it.materialBreakdown.description || '').slice(0, 200),
+                          description: clipLineItemDescription(it.materialBreakdown.description, ''),
                           qty: Number(it.materialBreakdown.qty) || 0,
                           unit: String(it.materialBreakdown.unit || '').slice(0, 40),
                           unitPrice: Number(it.materialBreakdown.unitPrice) || 0,
@@ -21399,7 +21434,7 @@ export default function Home() {
                       : undefined,
                     laborBreakdown: it?.laborBreakdown
                       ? {
-                          description: String(it.laborBreakdown.description || 'Labor').slice(0, 200),
+                          description: clipLineItemDescription(it.laborBreakdown.description, 'Labor'),
                           hours: Number(it.laborBreakdown.hours) || 0,
                           rate: Number(it.laborBreakdown.rate) || 0,
                           total: Number(it.laborBreakdown.total) || 0,

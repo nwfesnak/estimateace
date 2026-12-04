@@ -19,6 +19,7 @@ import {
   lineOptionId,
 } from '@/lib/optional-line-items';
 import { ITEM_TRANSLATION_KEYS, stripItemTranslations } from '@/lib/item-translations';
+import { clipLineItemDescription, clipLineItemList } from '@/lib/line-item-limits';
 import {
   itemBreakdownForCustomerHtml,
   presentClientEstimate,
@@ -401,10 +402,10 @@ export async function GET(request: NextRequest) {
       // Which line-item columns this client may see (display only; totals math is unchanged).
       lineItemColumns: lineCols,
       // Whitelist only — never forward internal translation fields to the client page.
-      items: stripItemTranslations(items).slice(0, 40).map((it: any, index: number) => {
+      items: clipLineItemList(stripItemTranslations(items)).map((it: any, index: number) => {
         const mapped = {
           id: lineOptionId(it, index),
-          description: String(it.description || 'Line item').slice(0, 200),
+          description: clipLineItemDescription(it.description),
           qty: Number(it.qty) || 0,
           // Unit and unit price are only sent when the contractor chose to show them.
           ...(lineCols.unit ? { unit: String(it.unit || '').slice(0, 40) } : {}),
