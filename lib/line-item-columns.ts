@@ -46,6 +46,47 @@ export const DEFAULT_LINE_ITEM_COLUMNS: LineItemColumns = {
   ...PRESET_FLAGS.standard,
 };
 
+/**
+ * New accounts (created on/after NEW_ACCOUNT_TOTAL_ONLY_SINCE) start with "Total only":
+ * description + line total. Qty, unit (SF, LF, ...) and unit price are off until the
+ * contractor turns them on (Company Profile → Line item columns, or the Columns button
+ * above the line items in the editor).
+ *
+ * The account's creation time comes from Supabase Auth (user.created_at), so nothing is
+ * written to the database and no migration is needed. Accounts created before the cutoff,
+ * and any account/document with an explicit saved `lineItemColumns`, are unchanged.
+ */
+export const NEW_ACCOUNT_TOTAL_ONLY_SINCE = '2026-12-04T20:30:00.000Z'; // Dec 4 2026, 3:30 PM ET
+
+export const TOTAL_ONLY_LINE_ITEM_COLUMNS: LineItemColumns = {
+  preset: 'price_only',
+  ...PRESET_FLAGS.price_only,
+};
+
+/** Account-age context used to pick the default when nothing is saved. */
+export type LineItemColumnsAccount = {
+  /** Supabase Auth user.created_at of the account OWNER (not a crew member). */
+  createdAt?: string | null;
+  /** True when the signed-in user is a crew member (owner's created_at unknown → no change). */
+  isCrew?: boolean;
+};
+
+export function isNewTotalOnlyAccount(account?: LineItemColumnsAccount | null): boolean {
+  if (!account || account.isCrew) return false;
+  const created = Date.parse(String(account.createdAt || ''));
+  if (!Number.isFinite(created)) return false;
+  return created >= Date.parse(NEW_ACCOUNT_TOTAL_ONLY_SINCE);
+}
+
+/** Default when neither the document nor the company profile saved a column setting. */
+export function defaultLineItemColumnsForAccount(
+  account?: LineItemColumnsAccount | null
+): LineItemColumns {
+  return isNewTotalOnlyAccount(account)
+    ? { ...TOTAL_ONLY_LINE_ITEM_COLUMNS }
+    : { ...DEFAULT_LINE_ITEM_COLUMNS };
+}
+
 type Obj = Record<string, unknown>;
 
 function asObj(v: unknown): Obj | null {
@@ -90,13 +131,15 @@ export function hasLineItemColumns(raw: unknown): boolean {
  */
 export function resolveLineItemColumns(
   docProfileRaw?: unknown,
-  globalProfileRaw?: unknown
+  globalProfileRaw?: unknown,
+  account?: LineItemColumnsAccount | null
 ): LineItemColumns {
   const doc = asObj(docProfileRaw)?.lineItemColumns;
   if (hasLineItemColumns(doc)) return normalizeLineItemColumns(doc);
   const glob = asObj(globalProfileRaw)?.lineItemColumns;
   if (hasLineItemColumns(glob)) return normalizeLineItemColumns(glob);
-  return { ...DEFAULT_LINE_ITEM_COLUMNS };
+  // Nothing saved: existing accounts keep "standard"; new accounts get "Total only".
+  return defaultLineItemColumnsForAccount(account);
 }
 
 /** Columns a given client-facing surface actually renders. */
@@ -231,4 +274,35 @@ export function lineItemDetailText(
   if (qtyText && !unit) return `Qty ${qtyText}`;
   if (qtyText) return qtyPart;
   return pricePart || unit;
+}
+
+/**
+ * Server helper: owner account age from Supabase Auth, used only when neither the document
+ * nor the company SETTINGS saved a column setting. Read-only; any error → no change
+ * (existing "standard" behavior).
+ */
+export async function loadOwnerLineItemColumnsAccount(
+  admin: {
+    auth: {
+      admin: {
+        getUserById: (
+          id: string
+        ) => PromiseLike<{ data?: { user?: { created_at?: string | null } | null } | null }>;
+      };
+    };
+  } | null,
+  ownerUserId: string | null | undefined,
+  docProfileRaw?: unknown,
+  globalProfileRaw?: unknown
+): Promise<LineItemColumnsAccount | null> {
+  if (!admin || !ownerUserId) return null;
+  if (hasLineItemColumns(asObj(docProfileRaw)?.lineItemColumns)) return null;
+  if (hasLineItemColumns(asObj(globalProfileRaw)?.lineItemColumns)) return null;
+  try {
+    const { data } = await admin.auth.admin.getUserById(ownerUserId);
+    const createdAt = data?.user?.created_at || null;
+    return createdAt ? { createdAt, isCrew: false } : null;
+  } catch {
+    return null;
+  }
 }

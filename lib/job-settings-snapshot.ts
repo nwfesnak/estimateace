@@ -17,6 +17,7 @@ import {
   DEFAULT_LINE_ITEM_COLUMNS,
   resolveLineItemColumns,
   type LineItemColumns,
+  type LineItemColumnsAccount,
 } from '@/lib/line-item-columns';
 
 export type JobSettingsSnapshot = {
@@ -135,7 +136,9 @@ export function resolveDocTaxesEnabled(
  */
 export function resolveJobSettingsFromDoc(
   docProfileRaw: unknown,
-  globalProfileRaw?: unknown
+  globalProfileRaw?: unknown,
+  /** Owner account age: new accounts with nothing saved default to "Total only". */
+  account?: LineItemColumnsAccount | null
 ): JobSettingsSnapshot {
   const docProfile = asObj(docProfileRaw);
   const globalProfile = asObj(globalProfileRaw);
@@ -189,7 +192,7 @@ export function resolveJobSettingsFromDoc(
     thirdPartyEscrowEnabled: resolveBoolean(docProfile, globalProfile, 'thirdPartyEscrowEnabled', false),
     escrowMinimumAmount: resolveNonNegNumber(docProfile, globalProfile, 'escrowMinimumAmount', 0),
     paymentSettings,
-    lineItemColumns: resolveLineItemColumns(docProfile, globalProfile),
+    lineItemColumns: resolveLineItemColumns(docProfile, globalProfile, account),
     tradeId,
   };
 }
@@ -197,8 +200,11 @@ export function resolveJobSettingsFromDoc(
 /**
  * Snapshot current global settings for a newly created job.
  */
-export function buildNewJobSettingsSnapshot(globalProfileRaw: unknown): JobSettingsSnapshot {
-  return resolveJobSettingsFromDoc({}, globalProfileRaw);
+export function buildNewJobSettingsSnapshot(
+  globalProfileRaw: unknown,
+  account?: LineItemColumnsAccount | null
+): JobSettingsSnapshot {
+  return resolveJobSettingsFromDoc({}, globalProfileRaw, account);
 }
 
 /**

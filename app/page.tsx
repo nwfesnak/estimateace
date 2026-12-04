@@ -148,13 +148,16 @@ import {
   type JobSettingsSnapshot,
 } from '@/lib/job-settings-snapshot';
 import {
-  DEFAULT_LINE_ITEM_COLUMNS,
   effectiveLineItemColumns,
   hasLineItemColumns,
   normalizeLineItemColumns,
   omitLumpSumUnitBreakdown,
+  defaultLineItemColumnsForAccount,
   type LineItemColumns,
+  type LineItemColumnFlags,
+  type LineItemColumnsAccount,
 } from '@/lib/line-item-columns';
+import { LineItemColumnsQuickControl } from '@/components/LineItemColumnsQuickControl';
 import { LineItemColumnsSetting } from '@/components/LineItemColumnsSetting';
 import {
   buildAppointmentNotifyMessages,
@@ -1208,6 +1211,16 @@ export default function Home() {
   const [discountNames, setDiscountNames] = useState<string[]>(DEFAULT_DISCOUNT_NAMES);
   const [newDiscountNameInput, setNewDiscountNameInput] = useState('');
 
+  /**
+   * Owner account age for the "Total only" default on new accounts. Crew logins don't know
+   * the owner's signup date, so they keep today's behavior unless a setting is saved.
+   */
+  const lineItemColumnsAccountRef = useRef<LineItemColumnsAccount>({});
+  lineItemColumnsAccountRef.current = {
+    createdAt: currentCrew ? null : user?.created_at || null,
+    isCrew: !!currentCrew,
+  };
+
   // Profile (with payment settings) — blank defaults per account (never share across logins)
   const blankProfile = () => ({
     name: '', company: '', address: '', phone: '', email: '', slogan: '',
@@ -1219,8 +1232,8 @@ export default function Home() {
      * - printed: full terms text shown below the estimate/invoice
      */
     termsDisplayMode: 'link' as 'link' | 'printed',
-    /** Which line-item columns clients see (display only). Standard = today's look. */
-    lineItemColumns: { ...DEFAULT_LINE_ITEM_COLUMNS } as LineItemColumns,
+    /** Which line-item columns clients see (display only). Existing accounts: standard. New accounts: total only. */
+    lineItemColumns: defaultLineItemColumnsForAccount(lineItemColumnsAccountRef.current) as LineItemColumns,
     certificateUrl: '',
     logoUrl: '',
     logoSize: 'medium',
@@ -5604,7 +5617,9 @@ export default function Home() {
     setEstimateBreakdownSettings(getBreakdownSettingsFromDoc(loadedProfile));
     {
       const globalMerged = { ...profile, ...(serverProfile || {}), ...cached };
-      setJobSettings(resolveJobSettingsFromDoc(loadedProfile, globalMerged));
+      setJobSettings(
+        resolveJobSettingsFromDoc(loadedProfile, globalMerged, lineItemColumnsAccountRef.current)
+      );
       jobSettingsSnapshottedAtRef.current =
         typeof loadedProfile._jobSettingsSnapshottedAt === 'string'
           ? loadedProfile._jobSettingsSnapshottedAt
@@ -5687,7 +5702,9 @@ export default function Home() {
         ? normalizeLineItemColumns(cached.lineItemColumns)
         : hasLineItemColumns((serverProfile as any)?.lineItemColumns)
           ? normalizeLineItemColumns((serverProfile as any).lineItemColumns)
-          : normalizeLineItemColumns(profile.lineItemColumns),
+          : hasLineItemColumns(profile.lineItemColumns)
+            ? normalizeLineItemColumns(profile.lineItemColumns)
+            : defaultLineItemColumnsForAccount(lineItemColumnsAccountRef.current),
       ...displaySettings,
       appointmentReminderEnabled: 'appointmentReminderEnabled' in loadedProfile
         ? !!loadedProfile.appointmentReminderEnabled
@@ -5893,12 +5910,15 @@ export default function Home() {
         const displaySettings = getGlobalDisplaySettings(base, serverProfile);
         if (!loadedDocNumberRef.current || freshDocumentRef.current) {
           setJobSettings(
-            buildNewJobSettingsSnapshot({
-              ...base,
-              ...(serverProfile || {}),
-              ...cached,
-              ...displaySettings,
-            })
+            buildNewJobSettingsSnapshot(
+              {
+                ...base,
+                ...(serverProfile || {}),
+                ...cached,
+                ...displaySettings,
+              },
+              lineItemColumnsAccountRef.current
+            )
           );
           if (!jobSettingsSnapshottedAtRef.current) {
             jobSettingsSnapshottedAtRef.current = new Date().toISOString();
@@ -6017,7 +6037,7 @@ export default function Home() {
             ? normalizeLineItemColumns(cached.lineItemColumns)
             : hasLineItemColumns((serverProfile as any)?.lineItemColumns)
               ? normalizeLineItemColumns((serverProfile as any).lineItemColumns)
-              : { ...DEFAULT_LINE_ITEM_COLUMNS },
+              : defaultLineItemColumnsForAccount(lineItemColumnsAccountRef.current),
           ...displaySettings,
           appointmentReminderEnabled: 'appointmentReminderEnabled' in (s as any)
             ? !!(s as any).appointmentReminderEnabled
@@ -6235,11 +6255,18 @@ export default function Home() {
     const loadedProfile = await loadLatestProfile();
     {
       const cachedForNew = getProfileSettingsCache();
+      // Company default only: loadLatestProfile() falls back to the latest ESTIMATE's profile when
+      // there is no SETTINGS row, and that estimate's own column copy must not become the default.
+      const serverForNew = await fetchServerProfileSettings();
       setJobSettings(
-        buildNewJobSettingsSnapshot({
-          ...(loadedProfile || profile),
-          ...cachedForNew,
-        })
+        buildNewJobSettingsSnapshot(
+          {
+            ...profile,
+            ...(serverForNew || {}),
+            ...cachedForNew,
+          },
+          lineItemColumnsAccountRef.current
+        )
       );
     }
     // Force payment reset again after async profile load (guards against stale state races)
@@ -6517,6 +6544,9 @@ export default function Home() {
           const qty = oldQty || 1;
           updatedItem.total = roundMoney(total);
           updatedItem.price = qty > 0 ? roundMoney(total / qty) : roundMoney(total);
+          // Total-only lines (Qty hidden) with qty 0/blank: store qty 1 so the line stays
+          // consistent (qty × unit price = total) when Qty is turned on later.
+          if (!(oldQty > 0)) updatedItem.qty = 1;
         } else if (field === 'qty' || field === 'price') {
           const qty = field === 'qty' ? parseFloat(value) || 0 : oldQty;
           const price =
@@ -9887,6 +9917,9 @@ export default function Home() {
             delete snap.paymentSettings;
             delete snap.chargeCCFee;
             delete snap.ccFeePercentage;
+            // Calendar sync must not save the company "Line item columns" setting: the in-memory
+            // profile can hold a default, which would become a saved choice on SETTINGS.
+            delete snap.lineItemColumns;
             return {
               ...snap,
               email: nextProfile.email || '',
@@ -10108,7 +10141,7 @@ export default function Home() {
     await upsertUserSettingsProfile(nextProfile);
     // Changing global defaults in Profile must never mutate previously saved jobs.
     if (freshDocumentRef.current && !loadedDocNumberRef.current) {
-      setJobSettings(buildNewJobSettingsSnapshot(nextProfile));
+      setJobSettings(buildNewJobSettingsSnapshot(nextProfile, lineItemColumnsAccountRef.current));
     }
     await syncAppointmentsToServer(appointments, nextProfile);
     if (!options?.quiet) {
@@ -11713,7 +11746,10 @@ export default function Home() {
     if (hasLineItemColumns(cached.lineItemColumns)) {
       return normalizeLineItemColumns(cached.lineItemColumns);
     }
-    return normalizeLineItemColumns(profile.lineItemColumns);
+    if (hasLineItemColumns(profile.lineItemColumns)) {
+      return normalizeLineItemColumns(profile.lineItemColumns);
+    }
+    return defaultLineItemColumnsForAccount(lineItemColumnsAccountRef.current);
   };
 
   /** This estimate's own copy (client page, email and PDF all read it). */
@@ -11722,6 +11758,16 @@ export default function Home() {
 
   /** Columns the PDF / print view renders for this estimate. */
   const getPdfLineItemColumns = () => effectiveLineItemColumns(getJobLineItemColumns(), 'pdf');
+
+  /**
+   * Which Qty / Unit / Unit price inputs the editor shows for this estimate. "Standard" and
+   * "Price per unit" show all; "Total only" (price_only) shows just the Total input.
+   * Hidden values stay stored on the line, so turning a column back on shows them unchanged.
+   */
+  const editorLineCols: LineItemColumnFlags = (() => {
+    const cols = getJobLineItemColumns();
+    return { qty: cols.qty, unit: cols.unit, unitPrice: cols.unitPrice, total: true };
+  })();
 
   /** Terms on client-facing docs: hyperlink OR full text printed below the estimate */
   const renderPaySectionDisclosures = (options?: { className?: string }) => {
@@ -15106,6 +15152,17 @@ export default function Home() {
                 <Button onClick={addRow} variant="outline">{t('addLineItem')}</Button>
                 <Button onClick={openQuickLinesModal} variant="outline">{t('quickLines')}</Button>
                 {!currentCrew && (
+                  <LineItemColumnsQuickControl
+                    value={getJobLineItemColumns()}
+                    onChange={(next) => {
+                      const updated = { ...jobSettingsRef.current, lineItemColumns: next };
+                      jobSettingsRef.current = updated;
+                      setJobSettings(updated);
+                    }}
+                    onOpenSettings={() => openCompanyProfileSection('line-item-columns')}
+                  />
+                )}
+                {!currentCrew && (
                   <button
                     type="button"
                     data-testid="open-line-item-columns-setting"
@@ -15426,10 +15483,18 @@ export default function Home() {
                         {/* Pricing block — under description on phones/tablets; beside on desktop */}
                         <div className="line-item-pricing-block">
                           <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 sm:p-4 w-full max-w-full min-w-0 box-border">
-                            <div className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-3">
-                              Qty · SF/Unit · Price · Total
-                            </div>
-                            <div className="grid grid-cols-2 gap-3">
+                            {editorLineCols.qty || editorLineCols.unit || editorLineCols.unitPrice ? (
+                              <div className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-3">
+                                {[
+                                  editorLineCols.qty ? 'Qty' : '',
+                                  editorLineCols.unit ? 'SF/Unit' : '',
+                                  editorLineCols.unitPrice ? 'Price' : '',
+                                  'Total',
+                                ].filter(Boolean).join(' · ')}
+                              </div>
+                            ) : null}
+                            <div className={`grid gap-3 ${editorLineCols.qty || editorLineCols.unit || editorLineCols.unitPrice ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                              {editorLineCols.qty && (
                               <div className="space-y-1">
                                 <label className="block text-[11px] font-medium text-gray-600">Qty</label>
                                 <Input
@@ -15439,6 +15504,8 @@ export default function Home() {
                                   className="text-right bg-white"
                                 />
                               </div>
+                              )}
+                              {editorLineCols.unit && (
                               <div className="space-y-1">
                                 <label className="block text-[11px] font-medium text-gray-600">SF/Unit</label>
                                 <Input
@@ -15449,6 +15516,8 @@ export default function Home() {
                                   placeholder="SF or Unit"
                                 />
                               </div>
+                              )}
+                              {editorLineCols.unitPrice && (
                               <div className="space-y-1">
                                 <label className="block text-[11px] font-medium text-gray-600">SF/Unit Price</label>
                                 {canSeePricing ? (
@@ -15462,6 +15531,7 @@ export default function Home() {
                                   <div className="h-10 flex items-center justify-end text-gray-400 px-3">—</div>
                                 )}
                               </div>
+                              )}
                               <div className="space-y-1">
                                 <label className="block text-[11px] font-medium text-gray-600">Total</label>
                                 {canSeePricing ? (
