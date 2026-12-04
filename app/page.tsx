@@ -227,6 +227,7 @@ import {
   withItemTranslation,
   withoutItemTranslation,
 } from '@/lib/item-translations';
+import { clipLineItemDescription, clipLineItemList } from '@/lib/line-item-limits';
 import {
   isNativeApp,
   NATIVE_MANAGE_PLAN_TEXT,
@@ -16820,7 +16821,7 @@ export default function Home() {
                     {items.map((item, i) => (
                       <tr key={i} className="border-b">
                         <td className="py-3">
-                          <span className="text-xs text-gray-500">Line {i + 1}: </span>{item.description}
+                          <span className="text-xs text-gray-500">Line {i + 1}: </span><span className="whitespace-pre-wrap break-words">{item.description}</span>
                           {optionalLineNote(item)}
                           {renderClientItemBreakdown(item, 'mt-1 text-xs text-gray-600 leading-snug pl-2')}
                           <LineItemPhotoThumbs
@@ -20673,7 +20674,7 @@ export default function Home() {
                     {items.map((item, i) => (
                       <tr key={i} className="border-b">
                         <td className="py-3">
-                          <span className="text-xs text-gray-500">Line {i + 1}: </span>{item.description}
+                          <span className="text-xs text-gray-500">Line {i + 1}: </span><span className="whitespace-pre-wrap break-words">{item.description}</span>
                           {optionalLineNote(item)}
                           {renderClientItemBreakdown(item, 'mt-1 text-xs text-gray-600 leading-snug pl-2')}
                           <LineItemPhotoThumbs
@@ -21243,17 +21244,17 @@ export default function Home() {
                   // Line photos: signed like site photos; always under their lines, and in the
                   // Site photos block only when the switch is on.
                   const linePhotoUrlByRef: Record<string, string> = {};
-                  for (const ref of allLinePhotoRefs((items || []).slice(0, 40))) {
+                  for (const ref of allLinePhotoRefs(clipLineItemList(items || []))) {
                     const [signed] = await createEmailMediaUrls([ref]);
                     if (signed) linePhotoUrlByRef[ref] = signed;
                   }
                   const emailLinePhotoUrls: Record<string, string[]> = {};
-                  for (const it of (items || []).slice(0, 40)) {
+                  for (const it of clipLineItemList(items || [])) {
                     const urls = getLinePhotos(it).map((r) => linePhotoUrlByRef[r]).filter(Boolean);
                     if (urls.length && it?.id != null) emailLinePhotoUrls[String(it.id)] = urls;
                   }
                   const emailSiteLinePhotos = includePhotos
-                    ? siteSectionLinePhotoGroups((items || []).slice(0, 40), photoUrls, true)
+                    ? siteSectionLinePhotoGroups(clipLineItemList(items || []), photoUrls, true)
                         .map((g) => ({
                           caption: g.caption,
                           urls: g.refs.map((r) => linePhotoUrlByRef[r]).filter(Boolean),
@@ -21273,7 +21274,7 @@ export default function Home() {
                             ? await createEmailMediaUrls([r.resultPath])
                             : [];
                           return {
-                            lineDescription: String(r.lineDescription || '').slice(0, 300),
+                            lineDescription: clipLineItemDescription(r.lineDescription, ''),
                             notes: String(r.notes || '').slice(0, 200),
                             beforeUrl: beforeUrls[0] || '',
                             afterUrl: afterUrls[0] || '',
@@ -21300,9 +21301,9 @@ export default function Home() {
                   const sendSettings = pendingSendSettings ?? jobSettingsRef.current;
 
                   // Slim payload only — avoid non-serializable / huge fields that break send
-                  const emailItems = stripItemTranslations((items || []).slice(0, 40)).map((it: any) => ({
+                  const emailItems = stripItemTranslations(clipLineItemList(items || [])).map((it: any) => ({
                     id: it?.id,
-                    description: String(it?.description || '').slice(0, 500),
+                    description: clipLineItemDescription(it?.description, ''),
                     optional: isOptionalLine(it),
                     clientSelected: it?.clientSelected === true,
                     qty: Number(it?.qty) || 0,
@@ -21311,7 +21312,7 @@ export default function Home() {
                     total: Number(it?.total) || 0,
                     materialsList: Array.isArray(it?.materialsList)
                       ? it.materialsList.slice(0, 40).map((m: any) => ({
-                          description: String(m?.description || '').slice(0, 200),
+                          description: clipLineItemDescription(m?.description, ''),
                           qty: Number(m?.qty) || 0,
                           unit: String(m?.unit || '').slice(0, 40),
                           unitPrice: Number(m?.unitPrice) || 0,
@@ -21320,7 +21321,7 @@ export default function Home() {
                       : undefined,
                     materialBreakdown: it?.materialBreakdown?.description
                       ? {
-                          description: String(it.materialBreakdown.description || '').slice(0, 200),
+                          description: clipLineItemDescription(it.materialBreakdown.description, ''),
                           qty: Number(it.materialBreakdown.qty) || 0,
                           unit: String(it.materialBreakdown.unit || '').slice(0, 40),
                           unitPrice: Number(it.materialBreakdown.unitPrice) || 0,
@@ -21329,7 +21330,7 @@ export default function Home() {
                       : undefined,
                     laborBreakdown: it?.laborBreakdown
                       ? {
-                          description: String(it.laborBreakdown.description || 'Labor').slice(0, 200),
+                          description: clipLineItemDescription(it.laborBreakdown.description, 'Labor'),
                           hours: Number(it.laborBreakdown.hours) || 0,
                           rate: Number(it.laborBreakdown.rate) || 0,
                           total: Number(it.laborBreakdown.total) || 0,

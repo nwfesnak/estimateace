@@ -12,6 +12,11 @@ import { createClientActionToken } from '@/lib/client-action-token';
 import { getAppUrl } from '@/lib/stripe-server';
 import { isClientSelectedOption, isOptionalLine } from '@/lib/optional-line-items';
 import { stripItemTranslations } from '@/lib/item-translations';
+import {
+  clipLineItemDescription,
+  clipLineItemList,
+  LINE_ITEM_DESCRIPTION_EMAIL_STYLE,
+} from '@/lib/line-item-limits';
 import { enforceAppAccess } from '@/lib/billing-access';
 import {
   emailLinePhotoThumbsHtml,
@@ -270,7 +275,7 @@ export async function POST(request: NextRequest) {
     // Optional add-on lines always keep their price so the client can decide.
     const lineCols = effectiveLineItemColumns(body.lineItemColumns, 'email');
     const formatLine = (it: LineItem, i: number, keepTotal = false) => {
-      const desc = String(it.description || 'Line item').slice(0, 120);
+      const desc = clipLineItemDescription(it.description);
       const total = money(Number(it.total) || Number(it.qty || 0) * Number(it.price || 0));
       const detail = lineItemDetailText(it, lineCols, money);
       const tail = [detail, lineCols.total || keepTotal ? total : '']
@@ -280,12 +285,10 @@ export async function POST(request: NextRequest) {
       const breakdown = itemBreakdownForEmailText(it, presentation);
       return breakdown ? `${head}\n${breakdown}` : head;
     };
-    const lineLines = includedItems
-      .slice(0, 20)
+    const lineLines = clipLineItemList(includedItems)
       .map((it, i) => formatLine(it, i))
       .join('\n');
-    const optionalLines = openOptionalItems
-      .slice(0, 20)
+    const optionalLines = clipLineItemList(openOptionalItems)
       .map((it, i) => formatLine(it, i, true))
       .join('\n');
 
@@ -336,10 +339,9 @@ export async function POST(request: NextRequest) {
     const linePhotoUrls = sanitizeEmailLinePhotoUrls(body.linePhotoUrls);
     const siteLinePhotos = sanitizeEmailSiteLinePhotos(body.siteLinePhotos, body.includeSitePhotos !== false);
     const rowHtmlFor = (list: LineItem[], keepTotal = false) =>
-      list
-        .slice(0, 15)
+      clipLineItemList(list)
         .map((it) => {
-          const desc = escapeHtml(String(it.description || 'Line item').slice(0, 100));
+          const desc = escapeHtml(clipLineItemDescription(it.description));
           const total = money(Number(it.total) || Number(it.qty || 0) * Number(it.price || 0));
           const breakdownHtml = itemBreakdownForEmailHtml(it, presentation);
           const detail = lineItemDetailText(it, lineCols, money);
@@ -352,7 +354,7 @@ export async function POST(request: NextRequest) {
           <td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;text-align:right;font-size:13px;white-space:nowrap;">${total}</td>`
               : '';
           return `<tr>
-          <td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-size:13px;">${desc}${detailHtml}${
+          <td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-size:13px;${LINE_ITEM_DESCRIPTION_EMAIL_STYLE}">${desc}${detailHtml}${
             it.id != null ? emailLinePhotoThumbsHtml(linePhotoUrls[String(it.id)], escapeHtml, actionUrl) : ''
           }${breakdownHtml}</td>${totalCell}
         </tr>`;
@@ -383,7 +385,7 @@ export async function POST(request: NextRequest) {
       ? body.jobRenderings
           .slice(0, 6)
           .map((r: any) => ({
-            lineDescription: String(r?.lineDescription || '').slice(0, 200),
+            lineDescription: clipLineItemDescription(r?.lineDescription, ''),
             notes: String(r?.notes || '').slice(0, 120),
             beforeUrl: String(r?.beforeUrl || '').trim(),
             afterUrl: String(r?.afterUrl || '').trim(),
