@@ -99,13 +99,13 @@ test('page persists translations on items, loads them, and shows a stale note', 
   assert.match(page, /data-testid="clear-item-translation"/);
   assert.match(page, /Internal team use only — not sent to client/);
   assert.doesNotMatch(page, /itemTranslations/);
-  assert.match(page, /stripItemTranslations\(\(items \|\| \[\]\)\.slice\(0, 40\)\)/);
+  assert.match(page, /stripItemTranslations\(clipLineItemList\(items \|\| \[\]\)\)/);
 });
 
 test('print / PDF preview and client preview render description only, never translation', () => {
   const page = src('app/page.tsx');
   // There is one print/PDF preview; a second table may use the same item.description pattern.
-  const tables = [...page.matchAll(/<span className="text-xs text-gray-500">Line \{i \+ 1\}: <\/span>\{item\.description\}/g)];
+  const tables = [...page.matchAll(/Line \{i \+ 1\}: <\/span><span className="whitespace-pre-wrap break-words">\{item\.description\}/g)];
   assert.ok(tables.length >= 2, 'expected both editor preview and print preview to show description');
   assert.doesNotMatch(page, /item\.translation/);
   assert.match(page, /id="preview-document"/);
@@ -121,7 +121,7 @@ test('client document API and send-email API strip translation fields', () => {
   const sendApi = src('app/api/documents/send/route.ts');
   assert.match(sendApi, /stripItemTranslations\(Array\.isArray\(body\.items\) \? body\.items : \[\]\)/);
   // Email HTML/plain text uses description, not translation.
-  assert.match(sendApi, /it\.description \|\| 'Line item'/);
+  assert.match(sendApi, /clipLineItemDescription\(it\.description\)/);
   assert.doesNotMatch(sendApi, /it\.translation/);
 });
 
