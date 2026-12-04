@@ -26,7 +26,11 @@ import {
   resolveShowClientEstimateDisplay,
   resolveShowDiscountOnEstimate,
 } from '@/lib/client-estimate-display';
-import { effectiveLineItemColumns, resolveLineItemColumns } from '@/lib/line-item-columns';
+import {
+  effectiveLineItemColumns,
+  loadOwnerLineItemColumnsAccount,
+  resolveLineItemColumns,
+} from '@/lib/line-item-columns';
 
 /**
  * Public (token-gated) document summary for client approve / pay page.
@@ -191,8 +195,15 @@ export async function GET(request: NextRequest) {
           ? Math.round(Math.min(itemsTotal, itemsTotal * (discountValue / 100)) * 100) / 100
           : Math.round(Math.min(itemsTotal, discountValue) * 100) / 100;
     }
+    // New accounts (owner signed up after the cutoff) with nothing saved → Total only.
+    const lineColsAccount = await loadOwnerLineItemColumnsAccount(
+      admin,
+      uid,
+      profile,
+      settingsProfile
+    );
     const lineCols = effectiveLineItemColumns(
-      resolveLineItemColumns(profile, settingsProfile),
+      resolveLineItemColumns(profile, settingsProfile, lineColsAccount),
       'client'
     );
     const subtotalBeforeDiscount = itemsTotal;

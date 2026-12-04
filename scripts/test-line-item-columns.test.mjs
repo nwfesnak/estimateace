@@ -262,7 +262,7 @@ test('email: payload carries the estimate\'s setting; route applies it to text +
 
 test('client page API only sends unit / unit price when they are shown; totals untouched', () => {
   const route = src('app/api/client/document/route.ts');
-  assert.ok(route.includes("resolveLineItemColumns(profile, settingsProfile)"));
+  assert.ok(route.includes("resolveLineItemColumns(profile, settingsProfile, lineColsAccount)"));
   assert.ok(route.includes("'client'"));
   assert.ok(route.includes('...(lineCols.unit ?'));
   assert.ok(route.includes('...(lineCols.unitPrice ?'));

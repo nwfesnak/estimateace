@@ -14,13 +14,13 @@ import {
 const PRESET_OPTIONS: Array<{ id: LineItemColumnPreset; title: string; help: string }> = [
   {
     id: 'standard',
-    title: 'Standard (default)',
-    help: 'Same as before: the PDF shows every column; the client page and email show each line’s total.',
+    title: 'Standard',
+    help: 'The PDF shows every column; the client page and email show each line’s total. Default for accounts created before Dec 4, 2026.',
   },
   {
     id: 'price_only',
-    title: 'Price only',
-    help: 'Clients see each line’s description and total. No quantity or unit price.',
+    title: 'Total only',
+    help: 'Each line shows its description and total. No quantity, unit (SF, LF…) or unit price. Default for new accounts.',
   },
   {
     id: 'price_per_unit',
@@ -68,10 +68,14 @@ export function LineItemColumnsSetting({
   return (
     <div className="border rounded-xl p-4 space-y-3 bg-gray-50" data-testid="line-item-columns-card">
       <div>
-        <p className="font-semibold">Line item columns clients see</p>
+        <p className="font-semibold">Line item columns</p>
+        <p className="text-xs text-gray-500" data-testid="line-item-columns-default-note">
+          New accounts start with <strong>Total only</strong>. Turn on Qty, Unit (SF, LF…) or Unit price here to
+          use them on new estimates.
+        </p>
         <p className="text-sm text-gray-500">
           Choose what shows next to each description on the client estimate page, the PDF / print view, and the
-          estimate email. Totals, tax and deposit are never affected — and your own editor always shows everything.
+          estimate email. Totals, tax and deposit are never affected — and the line-item editor follows the same columns for this estimate.
         </p>
       </div>
 
