@@ -363,6 +363,12 @@ export async function GET(request: NextRequest) {
       amountDueNow: due.amountDueNow,
       payKind: due.payKind,
       payLabel: due.payLabel,
+      /** Estimate deposit still owed (deposit for current total − amountPaid, ≥ 0). */
+      depositRemaining: due.depositRemaining,
+      /** Estimate deposit already covered by payments (remaining < $0.50). */
+      depositCovered: due.depositCovered,
+      /** Part of the estimate deposit already paid, more still owed. */
+      depositPartlyPaid: due.depositPartlyPaid,
       paymentStatus: row.paymentStatus || row.payment_status || 'unpaid',
       terms: String(row.terms || profile.disclosure || '').slice(0, 8000),
       termsDisplayMode: profile.termsDisplayMode === 'printed' ? 'printed' : 'link',
