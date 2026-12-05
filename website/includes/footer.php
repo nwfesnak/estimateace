@@ -32,6 +32,7 @@
       <h4>Support</h4>
       <ul>
         <li><a href="mailto:admin@estimateace.com">admin@estimateace.com</a></li>
+        <li>EstimateAce<br>631 Brawley School Rd, Ste 300 #1178, Mooresville, NC 28117</li>
         <li><a href="<?= $app_url ?>/privacy">Privacy</a></li>
         <li><a href="<?= $app_url ?>/terms">Terms</a></li>
         <li><a href="<?= $app_url ?>/terms#cancellation">Cancellation &amp; refunds</a></li>

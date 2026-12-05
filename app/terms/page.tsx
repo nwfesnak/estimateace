@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { PROMO_COVERS_MEMBERSHIP_ONLY } from '@/lib/billing';
+import { CompanyMailingAddress } from '@/components/CompanyMailingAddress';
 
 export const metadata = {
   title: 'Terms of Service | EstimateAce',
@@ -18,7 +19,7 @@ export default function TermsPage() {
           </Link>
         </p>
         <h1>Terms of Service</h1>
-        <p className="text-sm text-slate-500">Last updated: November 20, 2026</p>
+        <p className="text-sm text-slate-500">Last updated: December 5, 2026</p>
 
         <p>
           These Terms govern your use of EstimateAce (&quot;Service&quot;), a software platform for
@@ -197,9 +198,11 @@ export default function TermsPage() {
         <p>
           Questions about these Terms:{' '}
           <a href={`mailto:${SUPPORT}`}>{SUPPORT}</a>
-          <br />
-          EstimateAce (operated by Nathan Fesnak, sole proprietor), Charlotte, NC
         </p>
+        <p>
+          EstimateAce is operated by Nathan Fesnak, a sole proprietor.
+        </p>
+        <CompanyMailingAddress />
       </div>
     </main>
   );

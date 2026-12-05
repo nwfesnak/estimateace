@@ -41,6 +41,15 @@ Already required and already set in production: `CRON_SECRET`, `RESEND_API_KEY`,
   effort, after a successful send). Before this change a send was not recorded anywhere.
 * Never deletes or edits user data.
 
+
+## Postal address (CAN-SPAM)
+
+Every day-1 and day-3 email footer (HTML and plain text) includes the public EstimateAce
+mailing address:
+
+`EstimateAce, 631 Brawley School Rd, Ste 300 #1178, Mooresville, NC 28117`
+
+The address is the shared `COMPANY_POSTAL_ADDRESS` constant in `lib/company-address.ts`.
 ## 30-day inactivity alert to Nathan
 
 Already in the repo and not changed here: `/api/cron/inactivity-digest` (daily, 15:00 UTC) emails

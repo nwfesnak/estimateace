@@ -214,7 +214,7 @@ test('privacy policy discloses the X Pixel: no PII, off in apps, opt-out', () =>
   assert.match(p, /the X Pixel is turned off inside the EstimateAce\s+iPhone and Android apps/);
   assert.match(p, /https:\/\/x\.com\/privacy/);
   assert.match(p, /static\.ads-twitter\.com/);
-  assert.match(p, /Last updated: November 29, 2026/);
+  assert.match(p, /Last updated: December 5, 2026/);
 });
 
 test('native shell keeps the X pixel off (same ATT reason as Meta)', () => {

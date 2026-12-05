@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { CompanyMailingAddress } from '@/components/CompanyMailingAddress';
 
 export const metadata = {
   title: 'Privacy Policy | EstimateAce',
@@ -17,7 +18,7 @@ export default function PrivacyPage() {
           </Link>
         </p>
         <h1>Privacy Policy</h1>
-        <p className="text-sm text-slate-500">Last updated: November 29, 2026</p>
+        <p className="text-sm text-slate-500">Last updated: December 5, 2026</p>
 
         <p>
           This Privacy Policy explains how EstimateAce (&quot;we&quot;, &quot;us&quot;) collects and
@@ -304,6 +305,7 @@ export default function PrivacyPage() {
           Privacy questions or data requests:{' '}
           <a href={`mailto:${SUPPORT}`}>{SUPPORT}</a>
         </p>
+        <CompanyMailingAddress />
       </div>
     </main>
   );
