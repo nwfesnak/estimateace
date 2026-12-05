@@ -21,6 +21,7 @@ import {
 } from '@/lib/document-sync';
 import {
   computeStripeCardFee,
+  contractorDepositPreview,
   estimateDepositPending,
   STRIPE_CARD_FIXED_USD,
   STRIPE_CARD_PERCENT,
@@ -11641,9 +11642,21 @@ export default function Home() {
   }, [view]);
 
   // Payment functions
+  const getContractorDepositPreview = () =>
+    contractorDepositPreview({
+      documentType,
+      grandTotal,
+      amountPaid: Number(amountPaid) || 0,
+      depositPercent: Number(jobSettings.depositPercentage) || 0,
+      showDepositOnApproval: jobSettings.showDepositOnApproval !== false,
+      depositMinimumAmount: Math.max(0, Number(jobSettings.depositMinimumAmount) || 0),
+      estimateApproved: Boolean(estimateApprovedAt),
+    });
+
+  /** Remaining deposit (plus optional CC fee), same math as the client approve page. */
   const getDepositDueAmount = () => {
-    let deposit = grandTotal * (jobSettings.depositPercentage || 0) / 100;
-    if (jobSettings.chargeCCFee) {
+    let deposit = getContractorDepositPreview().payDepositBase;
+    if (deposit > 0 && jobSettings.chargeCCFee) {
       deposit = deposit * (1 + (jobSettings.ccFeePercentage || 3) / 100);
     }
     return deposit;
@@ -12037,29 +12050,50 @@ export default function Home() {
 
   const renderApprovedPaymentSection = (options?: { interactive?: boolean }) => {
     if (documentType === 'invoice') return null;
-    if (!shouldShowDepositOnEstimate() && !shouldShowEscrowOnEstimate()) return null;
+    const preview = getContractorDepositPreview();
+    if (!preview.showSection && !shouldShowEscrowOnEstimate()) return null;
 
     const interactive = options?.interactive ?? true;
     const isApproved = Boolean(estimateApprovedAt);
-    const depositBase = grandTotal * (jobSettings.depositPercentage || 0) / 100;
-    const depositDue = getDepositDueAmount();
+    const depositDueWithFee = getDepositDueAmount();
+    const depositLine = preview.showSection ? (
+      preview.depositCovered ? (
+        <div className="text-xl text-emerald-800 font-semibold" data-testid="send-preview-deposit">
+          <span data-testid="send-preview-deposit-label">Deposit received</span>
+          {' — '}
+          <span data-testid="send-preview-deposit-amount">${preview.displayAmount.toFixed(2)}</span>
+        </div>
+      ) : (
+        <div className="text-xl text-gray-800" data-testid="send-preview-deposit">
+          {preview.uponApproval ? 'Upon approval, ' : ''}
+          <span data-testid="send-preview-deposit-label">{preview.payLabel}</span>
+          {': '}
+          <span className="font-semibold" data-testid="send-preview-deposit-amount">
+            ${preview.displayAmount.toFixed(2)}
+          </span>
+          {!preview.depositPartlyPaid && (
+            <span className="text-sm text-gray-500 ml-2">({preview.depositPercent || 0}% of total)</span>
+          )}
+        </div>
+      )
+    ) : null;
 
     if (!isApproved) {
       return (
         <div className="mt-12 text-center border border-gray-300 rounded-3xl p-8">
-          {shouldShowDepositOnEstimate() && (
-            <div className="text-xl text-gray-800">
-              Upon approval, deposit due: <span className="font-semibold">${depositBase.toFixed(2)}</span>
-              <span className="text-sm text-gray-500 ml-2">({jobSettings.depositPercentage || 0}% of total)</span>
-            </div>
+          {depositLine}
+          {preview.topUpNote && (
+            <p className="mt-2 text-sm text-gray-600" data-testid="send-preview-deposit-note">
+              {preview.topUpNote}
+            </p>
           )}
-          {shouldShowDepositOnEstimate() && jobSettings.chargeCCFee && (
+          {preview.showSection && !preview.depositCovered && jobSettings.chargeCCFee && (
             <div className="mt-2 text-sm text-gray-600">
               Credit card payments include an additional {ccFeePercent}% processing fee
             </div>
           )}
           {shouldShowEscrowOnEstimate() && (
-            <p className={`${shouldShowDepositOnEstimate() ? 'mt-4' : ''} text-lg text-gray-700`}>
+            <p className={`${preview.showSection ? 'mt-4' : ''} text-lg text-gray-700`}>
               Funds can be held in a third-party escrow account until work is complete.
             </p>
           )}
@@ -12070,30 +12104,31 @@ export default function Home() {
     return (
       <div className="mt-12 text-center border-2 border-dashed border-[#10b981] rounded-3xl p-8">
         <div className="text-4xl font-bold text-[#10b981]">✅ Approved</div>
-        {shouldShowDepositOnEstimate() && (
-          <div className="mt-4 text-xl">
-            Deposit due: <span className="font-semibold">${depositBase.toFixed(2)}</span>
-            <span className="text-sm text-gray-500 ml-2">({jobSettings.depositPercentage || 0}% of total)</span>
-          </div>
+        <div className="mt-4">{depositLine}</div>
+        {preview.topUpNote && (
+          <p className="mt-2 text-sm text-gray-600" data-testid="send-preview-deposit-note">
+            {preview.topUpNote}
+          </p>
         )}
-        {shouldShowDepositOnEstimate() && jobSettings.chargeCCFee && (
+        {preview.showSection && !preview.depositCovered && jobSettings.chargeCCFee && (
           <div className="mt-2 text-sm text-gray-600">
             Credit card payments include an additional {ccFeePercent}% processing fee
           </div>
         )}
-        {shouldShowEscrowOnEstimate() && !shouldShowDepositOnEstimate() && (
+        {shouldShowEscrowOnEstimate() && !preview.showSection && (
           <p className="mt-4 text-lg text-gray-700">
             Funds can be held in a third-party escrow account until work is complete.
           </p>
         )}
         {interactive ? (
           <div className="mt-6 flex flex-col gap-4 justify-center max-w-lg mx-auto">
-            {shouldShowDepositOnEstimate() && (
+            {preview.showPayDeposit && (
               <Button
                 onClick={openDepositPayment}
                 className="w-full text-xl py-7 bg-[#10b981] hover:bg-[#0ea16b] text-white font-semibold rounded-2xl shadow-lg"
+                data-testid="send-preview-pay-deposit"
               >
-                Pay Deposit Now (${depositDue.toFixed(2)})
+                Pay Deposit Now (${depositDueWithFee.toFixed(2)})
                 {jobSettings.chargeCCFee && (
                   <span className="text-sm block mt-1 font-normal opacity-90">
                     (includes {jobSettings.ccFeePercentage || 3}% CC fee if paying by card)
