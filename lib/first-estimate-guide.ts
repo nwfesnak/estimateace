@@ -15,9 +15,9 @@ import { isSentOrNonDraftDocument, isWorkspaceDocumentId } from '@/lib/blank-est
 /**
  * When the guide started recording sends. Documents saved before this may already
  * have been sent with no record of it, so they count as "already sending".
- * Dec 5 2026, 7:30 AM ET.
+ * Dec 5 2026, 8:07 AM ET (set at merge time).
  */
-export const FIRST_ESTIMATE_GUIDE_TRACKING_SINCE = '2026-12-05T12:30:00.000Z';
+export const FIRST_ESTIMATE_GUIDE_TRACKING_SINCE = '2026-12-05T13:07:00.000Z';
 
 export const FIRST_ESTIMATE_GUIDE_PROFILE_KEY = 'firstEstimateGuide';
 
