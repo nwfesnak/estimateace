@@ -123,7 +123,10 @@ test('page wiring: Save Estimate applies + saves pending settings; Settings save
 
 test('estimate preview deposit amount uses the estimate\'s own %, matching the "(N% of total)" label', () => {
   assert.doesNotMatch(page, /grandTotal \* \(profile\.depositPercentage/);
-  assert.match(page, /const depositBase = grandTotal \* \(jobSettings\.depositPercentage \|\| 0\) \/ 100;/);
+  // Send preview / editor deposit line uses contractorDepositPreview with the job snapshot %.
+  assert.match(page, /contractorDepositPreview\(\{/);
+  assert.match(page, /depositPercent: Number\(jobSettings\.depositPercentage\) \|\| 0,/);
+  assert.match(page, /\(\{preview\.depositPercent \|\| 0\}% of total\)/);
 });
 
 test('editor has a per-estimate deposit % field', () => {

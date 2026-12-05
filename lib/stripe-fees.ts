@@ -343,3 +343,181 @@ export function estimateDepositPending(input: {
   const pending = due.payKind === 'deposit' && due.amountPaid < 0.01;
   return { pending, depositDue: due.depositDue, depositPercent: due.depositPercent };
 }
+
+/**
+ * Contractor editor / Send preview copy for an estimate deposit. Uses resolveAmountDue
+ * (same math as the client approve page): after a deposit is paid, show
+ * "Deposit received" or "Remaining deposit $X", never the original full deposit.
+ */
+export type ContractorDepositPreview = {
+  /** Show the deposit block (deposits are on, or a deposit was already recorded). */
+  showSection: boolean;
+  depositCovered: boolean;
+  depositPartlyPaid: boolean;
+  /** "Deposit received" | "Remaining deposit" | "Deposit due" */
+  payLabel: string;
+  /**
+   * Amount next to the label: amount paid when covered, remaining when partly paid,
+   * full deposit when nothing has been paid yet.
+   */
+  displayAmount: number;
+  amountPaid: number;
+  depositDue: number;
+  depositPercent: number;
+  amountDueNow: number;
+  /** True when the estimate is not approved and a deposit is still owed (nothing paid). */
+  uponApproval: boolean;
+  /** Show "Pay Deposit Now" — remaining deposit is at least $0.50. */
+  showPayDeposit: boolean;
+  /** Remaining deposit still owed (no processing fee). 0 when covered. */
+  payDepositBase: number;
+  /** Note under a partial deposit (prices rose, or a partial payment). */
+  topUpNote: string | null;
+};
+
+export function contractorDepositPreview(input: {
+  documentType?: string;
+  grandTotal: number;
+  amountPaid?: number;
+  depositPercent?: number;
+  showDepositOnApproval?: boolean;
+  depositMinimumAmount?: number;
+  estimateApproved?: boolean;
+}): ContractorDepositPreview {
+  const due = resolveAmountDue({
+    documentType: input.documentType || 'estimate',
+    grandTotal: input.grandTotal,
+    amountPaid: input.amountPaid,
+    depositPercent: input.depositPercent,
+    showDepositOnApproval: input.showDepositOnApproval,
+    depositMinimumAmount: input.depositMinimumAmount,
+  });
+  const hidden: ContractorDepositPreview = {
+    showSection: false,
+    depositCovered: false,
+    depositPartlyPaid: false,
+    payLabel: due.payLabel,
+    displayAmount: 0,
+    amountPaid: due.amountPaid,
+    depositDue: due.depositDue,
+    depositPercent: due.depositPercent,
+    amountDueNow: due.amountDueNow,
+    uponApproval: false,
+    showPayDeposit: false,
+    payDepositBase: 0,
+    topUpNote: null,
+  };
+  if (due.documentType !== 'estimate') return hidden;
+  // Same stage as the client approve page: deposits on, or a deposit already recorded.
+  if (due.payKind !== 'deposit' && !due.depositCovered && !(due.depositPercent > 0 && due.amountPaid > 0.009)) {
+    return hidden;
+  }
+  const displayAmount = due.depositCovered
+    ? due.amountPaid
+    : due.depositPartlyPaid
+      ? due.amountDueNow
+      : due.depositDue;
+  const payDepositBase =
+    due.depositCovered || due.amountDueNow < MIN_ONLINE_PAYMENT_USD ? 0 : due.amountDueNow;
+  const topUpNote = due.depositPartlyPaid
+    ? `Deposit for this estimate: $${due.depositDue.toFixed(2)} (${due.depositPercent}%). Already paid $${due.amountPaid.toFixed(2)}, so only the remaining deposit of $${due.amountDueNow.toFixed(2)} is due now.`
+    : null;
+  return {
+    showSection: true,
+    depositCovered: due.depositCovered,
+    depositPartlyPaid: due.depositPartlyPaid,
+    payLabel: due.payLabel,
+    displayAmount,
+    amountPaid: due.amountPaid,
+    depositDue: due.depositDue,
+    depositPercent: due.depositPercent,
+    amountDueNow: due.amountDueNow,
+    uponApproval: !input.estimateApproved && due.amountPaid < 0.01 && !due.depositCovered,
+    showPayDeposit: payDepositBase >= MIN_ONLINE_PAYMENT_USD,
+    payDepositBase,
+    topUpNote,
+  };
+}
+
+/**
+ * A second deposit Checkout completed after the deposit was already covered (or the
+ * payment is larger than the remaining deposit). The charge has already happened —
+ * callers must record it and flag it, and must not auto-refund.
+ */
+export type DepositOverpayment = {
+  overpayment: boolean;
+  reason: 'deposit_already_covered' | 'deposit_exceeds_remaining' | null;
+  amountPaidBefore: number;
+  depositDue: number;
+  depositRemainingBefore: number;
+  paymentAmount: number;
+  excess: number;
+};
+
+export function detectDepositOverpayment(input: {
+  documentType: string;
+  grandTotal: number;
+  amountPaidBefore: number;
+  paymentKind: string;
+  paymentAmount: number;
+  depositPercent?: number;
+  showDepositOnApproval?: boolean;
+  depositMinimumAmount?: number;
+}): DepositOverpayment {
+  const amountPaidBefore = roundMoney(Number(input.amountPaidBefore) || 0);
+  const paymentAmount = roundMoney(Number(input.paymentAmount) || 0);
+  const empty: DepositOverpayment = {
+    overpayment: false,
+    reason: null,
+    amountPaidBefore,
+    depositDue: 0,
+    depositRemainingBefore: 0,
+    paymentAmount,
+    excess: 0,
+  };
+  if (String(input.documentType || '').toLowerCase() !== 'estimate') return empty;
+  if (String(input.paymentKind || '').toLowerCase() !== 'deposit') return empty;
+  const due = resolveAmountDue({
+    documentType: 'estimate',
+    grandTotal: input.grandTotal,
+    amountPaid: amountPaidBefore,
+    depositPercent: input.depositPercent,
+    showDepositOnApproval: input.showDepositOnApproval,
+    depositMinimumAmount: input.depositMinimumAmount,
+  });
+  if (due.payKind !== 'deposit' && !due.depositCovered) {
+    return { ...empty, depositDue: due.depositDue, depositRemainingBefore: due.depositRemaining };
+  }
+  if (due.depositCovered) {
+    return {
+      overpayment: true,
+      reason: 'deposit_already_covered',
+      amountPaidBefore,
+      depositDue: due.depositDue,
+      depositRemainingBefore: due.depositRemaining,
+      paymentAmount,
+      excess: paymentAmount,
+    };
+  }
+  const excess = roundMoney(paymentAmount - due.amountDueNow);
+  if (paymentAmount > due.amountDueNow + 0.009) {
+    return {
+      overpayment: true,
+      reason: 'deposit_exceeds_remaining',
+      amountPaidBefore,
+      depositDue: due.depositDue,
+      depositRemainingBefore: due.depositRemaining,
+      paymentAmount,
+      excess,
+    };
+  }
+  return {
+    overpayment: false,
+    reason: null,
+    amountPaidBefore,
+    depositDue: due.depositDue,
+    depositRemainingBefore: due.depositRemaining,
+    paymentAmount,
+    excess: 0,
+  };
+}
