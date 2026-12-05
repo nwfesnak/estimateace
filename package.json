@@ -31,6 +31,7 @@
     "test:line-photos": "node --test scripts/test-line-item-photos.test.mjs",
     "test:photo-sync": "node --test scripts/test-photo-sync.test.mjs",
     "test:trial-inactivity": "node --test scripts/test-trial-inactivity.test.mjs",
+    "test:lifecycle-emails": "node --test scripts/test-lifecycle-emails.test.mjs",
     "test:inactivity-digest": "node --test scripts/test-inactivity-digest.test.mjs",
     "test:promo-membership": "node --test scripts/test-promo-membership-only.test.mjs",
     "test:signup-attribution": "node --test scripts/test-signup-attribution.test.mjs",

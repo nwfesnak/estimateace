@@ -4,9 +4,13 @@
  * user-writable SETTINGS row (welcomeOnboardingSentAt / ownerSignupAlertSentAt),
  * which let a user delete the flag and replay the welcome SMS / owner alert.
  *
- * Columns are added by supabase/security-hardening-2026-11b.sql.
+ * Columns are added by supabase/security-hardening-2026-11b.sql (welcome, owner alert) and
+ * supabase/lifecycle-emails-2026-12.sql (first_document_sent_at).
  */
-export type SubscriptionMarker = 'welcome_onboarding_sent_at' | 'owner_signup_alert_sent_at';
+export type SubscriptionMarker =
+  | 'welcome_onboarding_sent_at'
+  | 'owner_signup_alert_sent_at'
+  | 'first_document_sent_at';
 
 export type MarkerClaim = 'claimed' | 'already' | 'unavailable';
 

@@ -8,6 +8,7 @@ import { sendEmailNotification, sendSmsNotification } from '@/lib/notifications'
 import { guardUserSends } from '@/lib/send-guard';
 import { friendlySmsFailure } from '@/lib/sms-send-error';
 import { loadStoredSendSettings } from '@/lib/email-deposit-source';
+import { claimSubscriptionMarker } from '@/lib/server-markers';
 import { createClientActionToken } from '@/lib/client-action-token';
 import { getAppUrl } from '@/lib/stripe-server';
 import { isClientSelectedOption, isOptionalLine } from '@/lib/optional-line-items';
@@ -625,6 +626,15 @@ export async function POST(request: NextRequest) {
         },
         { status: 502 }
       );
+    }
+
+    // Remember (server-side, once) that this workspace has sent a document. The lifecycle
+    // emails use it to stop nudging "send your first estimate". Best-effort: never affects
+    // the send result, and a missing column only logs a warning.
+    try {
+      await claimSubscriptionMarker(admin, ownerUserId, 'first_document_sent_at');
+    } catch (markerErr) {
+      console.warn('documents/send first-send marker:', markerErr);
     }
 
     return NextResponse.json({

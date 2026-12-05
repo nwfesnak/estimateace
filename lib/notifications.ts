@@ -74,6 +74,8 @@ export async function sendEmailNotification(
     attachments?: Array<{ filename: string; content: string; contentType?: string }>;
     /** Resend Idempotency-Key: the same key within 24h never sends a second email. */
     idempotencyKey?: string;
+    /** Extra email headers (for example List-Unsubscribe). */
+    headers?: Record<string, string>;
   }
 ): Promise<{ ok: boolean; error?: string; id?: string }> {
   const resendKey = process.env.RESEND_API_KEY;
@@ -113,6 +115,7 @@ export async function sendEmailNotification(
       text,
     };
     if (options?.html) payload.html = options.html;
+    if (options?.headers && Object.keys(options.headers).length) payload.headers = options.headers;
     if (options?.attachments?.length) {
       payload.attachments = options.attachments.map((a) => ({
         filename: a.filename,
