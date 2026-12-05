@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
+import { CompanyMailingAddress } from '@/components/CompanyMailingAddress';
 
 const SUPPORT = process.env.NEXT_PUBLIC_SUPPORT_EMAIL || 'admin@estimateace.com';
 
@@ -113,6 +114,7 @@ export default function SmsOptInPage() {
               Message flow (Twilio)
             </Link>
           </p>
+          <CompanyMailingAddress className="not-italic text-slate-700" />
         </div>
 
         <form onSubmit={submit} className="mt-8 rounded-xl border bg-white p-6 space-y-4 shadow-sm">

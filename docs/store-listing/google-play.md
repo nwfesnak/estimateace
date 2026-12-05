@@ -14,6 +14,7 @@ Keep the rest of the App Store description (invoices, organization, AI reception
 **App category**: Business
 **Tags** (pick up to 5 in Play Console): Business tools, Productivity, Invoicing, Construction, Small business
 **Contact email**: admin@estimateace.com
+**Physical address**: EstimateAce, 631 Brawley School Rd, Ste 300 #1178, Mooresville, NC 28117
 **Website**: https://estimateace.com
 **Privacy policy**: https://app.estimateace.com/privacy
 **Delete account URL** (Data safety form): https://app.estimateace.com/delete-account

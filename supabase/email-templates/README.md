@@ -60,3 +60,7 @@ Relevant fields (do not send these against production without an explicit go-ahe
 - `mailer_subjects_recovery` / `mailer_templates_recovery_content`
 
 Leave production Auth config unchanged until these values are reviewed and applied in the dashboard (or via the Management API with approval).
+
+The confirmation and recovery templates include the public EstimateAce mailing address in the footer:
+`EstimateAce, 631 Brawley School Rd, Ste 300 #1178, Mooresville, NC 28117`.
+Re-upload the templates in the Supabase Auth email settings for this change to go out (the repo copy is not applied automatically).

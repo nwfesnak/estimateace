@@ -10,6 +10,8 @@
  * trial_inactivity_candidates() in supabase/trial-inactivity-2026-11.sql).
  */
 
+import { COMPANY_POSTAL_BLOCK, companyPostalAddressHtml } from '@/lib/company-address';
+
 export const TRIAL_INACTIVITY_POLICY = {
   warnAfterDays: 20,
   deleteAfterDays: 30,
@@ -163,6 +165,7 @@ function shell(inner: string): string {
   <div style="padding:24px">${inner}</div>
   <div style="padding:14px 24px;background:#f8fafc;color:#64748b;font-size:12px;border-top:1px solid #e2e8f0">
     EstimateAce · Questions? Reply to this email or write to <a href="mailto:${SUPPORT}" style="color:#047857">${SUPPORT}</a>.
+    ${companyPostalAddressHtml('font-size:12px;color:#94a3b8;margin:8px 0 0;line-height:1.5')}
   </div>
 </div></body></html>`;
 }
@@ -197,6 +200,8 @@ export function buildWarningEmail(input: {
     `Questions? Reply to this email or contact ${SUPPORT}.`,
     '',
     `— EstimateAce`,
+    '',
+    COMPANY_POSTAL_BLOCK,
   ].join('\n');
   const html = shell(`
     <p>Hi ${esc(who)},</p>
@@ -252,6 +257,8 @@ export function buildExportEmail(input: {
     `Questions? Reply to this email or contact ${SUPPORT}.`,
     '',
     `— EstimateAce`,
+    '',
+    COMPANY_POSTAL_BLOCK,
   ].join('\n');
   const html = shell(`
     <p>Hi ${esc(who)},</p>

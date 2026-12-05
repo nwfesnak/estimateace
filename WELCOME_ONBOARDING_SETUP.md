@@ -49,3 +49,6 @@ gate the SMS on it.
 ## Test
 
 Unit tests: `npm run test:welcome` (providers are mocked; nothing is sent).
+
+The welcome email (HTML and plain text, including the 6-month variant) ends with the public EstimateAce mailing address from `lib/company-address.ts`:
+`EstimateAce, 631 Brawley School Rd, Ste 300 #1178, Mooresville, NC 28117`.

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase/admin';
 import { verifyLifecycleUnsubscribeToken } from '@/lib/lifecycle-unsubscribe-token';
 import { recordLifecycleOptOut } from '@/lib/lifecycle-optout';
+import { COMPANY_NAME, COMPANY_POSTAL_ADDRESS } from '@/lib/company-address';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,6 +28,7 @@ ${
     ? `<form method="post" action="/api/lifecycle/unsubscribe?t=${encodeURIComponent(form.token)}"><button type="submit" style="background:#059669;color:#fff;border:0;padding:12px 18px;border-radius:10px;font-weight:700;font-size:16px;cursor:pointer">Yes, unsubscribe me</button></form>`
     : ''
 }
+<p style="margin:20px 0 0;font-size:12px;color:#94a3b8;line-height:1.5">${esc(COMPANY_NAME)}<br>${esc(COMPANY_POSTAL_ADDRESS)}</p>
 </div></div></body></html>`;
   return new NextResponse(html, {
     status,
