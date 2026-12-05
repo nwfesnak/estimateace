@@ -2,7 +2,7 @@ import { guardStripeAccountIdPatch, type ConnectIdChangeReason } from '@/lib/con
 import type Stripe from 'stripe';
 import { getSupabaseAdmin } from '@/lib/supabase/admin';
 import { getStripe, getAppUrl, getStripeMode } from '@/lib/stripe-server';
-import { computeStripeCardFee, shouldPassProcessingFeeToPayee } from '@/lib/stripe-fees';
+import { computeStripeCardFee, detectDepositOverpayment, shouldPassProcessingFeeToPayee } from '@/lib/stripe-fees';
 import {
   CONNECT_ACCOUNT_CONTROLLER,
   CONNECT_ACCOUNT_CREATE_API_VERSION,
@@ -77,6 +77,69 @@ export async function upsertPaymentAccount(
 export const CARD_PAYMENTS_NOT_SET_UP =
   'Card payments are not set up for this contractor yet. Please use another payment method or contact your contractor.';
 export const CARD_PAYMENTS_NOT_SET_UP_CODE = 'card_payments_not_set_up';
+
+/** Stripe Checkout: expires_at must be at least 30 minutes and at most 24 hours from now. */
+export const JOB_CHECKOUT_EXPIRES_MIN_SECONDS = 30 * 60;
+export const JOB_CHECKOUT_EXPIRES_MAX_SECONDS = 24 * 60 * 60;
+/** New job Checkout sessions expire after 24 hours (Stripe's maximum). */
+export const JOB_CHECKOUT_EXPIRES_IN_SECONDS = JOB_CHECKOUT_EXPIRES_MAX_SECONDS;
+
+export function jobCheckoutExpiresAt(nowMs: number = Date.now()): number {
+  const nowSec = Math.floor(nowMs / 1000);
+  const windowSec = Math.min(
+    JOB_CHECKOUT_EXPIRES_MAX_SECONDS,
+    Math.max(JOB_CHECKOUT_EXPIRES_MIN_SECONDS, JOB_CHECKOUT_EXPIRES_IN_SECONDS)
+  );
+  return nowSec + windowSec;
+}
+
+export const JOB_PAYMENT_OVERPAY_ADMIN_EMAIL = 'admin@estimateace.com';
+
+/**
+ * Expire other open Checkout sessions for this document on the contractor's connected
+ * account so a link opened before the deposit was covered cannot still be paid.
+ * Never refunds — expire only. Failures are logged and ignored.
+ */
+export async function expireOpenJobCheckoutSessions(input: {
+  invoiceId: string;
+  stripeAccount: string;
+  exceptSessionId?: string;
+}): Promise<{ expired: string[]; errors: string[] }> {
+  const expired: string[] = [];
+  const errors: string[] = [];
+  const stripe = getStripe();
+  if (!stripe || !input.stripeAccount || !input.invoiceId) return { expired, errors };
+  try {
+    const listed = await stripe.checkout.sessions.list(
+      { status: 'open', limit: 100 },
+      { stripeAccount: input.stripeAccount }
+    );
+    for (const session of listed?.data || []) {
+      if (!session?.id || session.id === input.exceptSessionId) continue;
+      if (String(session.metadata?.purpose || '') !== 'job_payment') continue;
+      if (String(session.metadata?.invoice_id || '') !== input.invoiceId) continue;
+      try {
+        await stripe.checkout.sessions.expire(session.id, undefined, {
+          stripeAccount: input.stripeAccount,
+        });
+        expired.push(session.id);
+      } catch (e: unknown) {
+        errors.push(`${session.id}: ${(e as Error)?.message || String(e)}`);
+      }
+    }
+  } catch (e: unknown) {
+    errors.push((e as Error)?.message || String(e));
+  }
+  if (expired.length || errors.length) {
+    console.info('job checkout expire open sessions', {
+      invoiceId: input.invoiceId,
+      expired: expired.length,
+      errors: errors.length,
+    });
+  }
+  return { expired, errors };
+}
+
 
 /** True when Stripe says the connected account id does not exist (deleted, or test vs live key mismatch). */
 export function isNoSuchAccountError(e: unknown): boolean {
@@ -327,6 +390,17 @@ export async function createConnectOnboardingLink(
   }
 }
 
+/**
+ * payment_method_types for a client Checkout Session on the contractor's connected account.
+ * `card` is always included except for bank-only sessions: Apple Pay and Google Pay ride on it.
+ * Never add `automatic_payment_methods` here; Checkout rejects it as an unknown parameter.
+ */
+export function checkoutPaymentMethodTypes(method: 'card' | 'bank' | 'auto'): string[] {
+  if (method === 'bank') return ['us_bank_account'];
+  if (method === 'card') return ['card'];
+  return ['card', 'us_bank_account'];
+}
+
 export type JobCheckoutInput = {
   ownerUserId: string;
   amount: number;
@@ -367,6 +441,7 @@ export async function createJobCheckoutSession(
 ): Promise<{
   ok: boolean;
   url?: string;
+  sessionId?: string;
   mode?: string;
   error?: string;
   /** card_payments_not_set_up when the owner has not finished Stripe Connect */
@@ -497,27 +572,26 @@ export async function createJobCheckoutSession(
         ? { ...metadata, fee_amount: '0', total_charged: baseAmount.toFixed(2) }
         : metadata,
     },
-    ...(cardOnly
-      ? { payment_method_types: ['card'] }
-      : bankOnly
-        ? { payment_method_types: ['us_bank_account'] }
-        : {
-            automatic_payment_methods: {
-              enabled: true,
-              allow_redirects: 'always',
-            },
-          }),
+    // Apple Pay and Google Pay are card-family wallets: they appear on hosted Checkout whenever
+    // `card` is allowed and the wallet is on in the connected account's payment method settings.
+    // (Checkout has no `automatic_payment_methods` parameter; that is a PaymentIntent-only field.)
+    payment_method_types: checkoutPaymentMethodTypes(checkoutMethod),
     // Guest checkout. Hide Stripe Link so the client is not asked to create an account.
     wallet_options: {
       link: { display: 'never' },
     },
+    // Auto-expire so a Checkout tab left open after the deposit is paid cannot be completed later.
+    expires_at: jobCheckoutExpiresAt(),
   };
 
   if (input.clientEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.clientEmail)) {
     sessionParams.customer_email = input.clientEmail;
   }
 
-  const createSession = async (params: Record<string, unknown>, opts?: Stripe.RequestOptions) => {
+  const createSession = async (
+    params: Record<string, unknown>,
+    opts?: Stripe.RequestOptions
+  ): Promise<Stripe.Checkout.Session> => {
     try {
       return await stripe.checkout.sessions.create(
         params as Stripe.Checkout.SessionCreateParams,
@@ -525,66 +599,18 @@ export async function createJobCheckoutSession(
       );
     } catch (e: any) {
       const msg = String(e?.message || '');
-      if (/wallet_options/i.test(msg)) {
+      if (/wallet_options/i.test(msg) && params.wallet_options !== undefined) {
         const { wallet_options: _ignored, ...withoutLink } = params;
-        return await stripe.checkout.sessions.create(
-          withoutLink as Stripe.Checkout.SessionCreateParams,
-          opts
-        );
-      }
-      // A card-only list can be rejected. Retry normal Checkout so the client can still pay.
-      if (cardOnly && /payment_method|payment method/i.test(msg)) {
-        const autoCard = {
-          ...params,
-          payment_method_types: undefined,
-          automatic_payment_methods: {
-            enabled: true,
-            allow_redirects: 'always',
-          },
-        };
-        return await stripe.checkout.sessions.create(
-          autoCard as Stripe.Checkout.SessionCreateParams,
-          opts
-        );
+        return await createSession(withoutLink, opts);
       }
       // Bank-only failure should stay bank-only. The caller shows a clear message.
       if (bankOnly) throw e;
-      // Fallback chain: card + ACH → card only
-      if (/automatic_payment_methods|payment_method/i.test(msg)) {
-        try {
-          const withTypes = {
-            ...params,
-            automatic_payment_methods: undefined,
-            payment_method_types: ['card', 'us_bank_account'],
-          };
-          return await stripe.checkout.sessions.create(
-            withTypes as Stripe.Checkout.SessionCreateParams,
-            opts
-          );
-        } catch (e2: any) {
-          const msg2 = String(e2?.message || '');
-          if (/us_bank_account|bank.account|payment_method_types/i.test(msg2)) {
-            const cardOnly = {
-              ...params,
-              automatic_payment_methods: undefined,
-              payment_method_types: ['card'],
-            };
-            return await stripe.checkout.sessions.create(
-              cardOnly as Stripe.Checkout.SessionCreateParams,
-              opts
-            );
-          }
-          throw e2;
-        }
-      }
-      if (/us_bank_account|bank.account|payment_method_types/i.test(msg)) {
-        const cardOnly = {
-          ...params,
-          automatic_payment_methods: undefined,
-          payment_method_types: ['card'],
-        };
-        return await stripe.checkout.sessions.create(
-          cardOnly as Stripe.Checkout.SessionCreateParams,
+      if (/us_bank_account|bank.account|payment_method/i.test(msg) && params.payment_method_types) {
+        // Card + bank rejected (e.g. the account has no ACH capability): card alone still carries
+        // Apple Pay and Google Pay. A card-only list rejected: let Checkout choose (dynamic methods).
+        const { payment_method_types: _types, ...rest } = params;
+        return await createSession(
+          cardOnly ? rest : { ...rest, payment_method_types: ['card'] },
           opts
         );
       }
@@ -599,9 +625,19 @@ export async function createJobCheckoutSession(
       stripeAccount: connectedId,
     });
     if (!session.url) return { ok: false, error: 'Stripe did not return a checkout URL.' };
+    try {
+      await expireOpenJobCheckoutSessions({
+        invoiceId: input.invoiceId,
+        stripeAccount: connectedId,
+        exceptSessionId: session.id,
+      });
+    } catch (e: unknown) {
+      console.warn('expire prior job checkouts:', (e as Error)?.message || e);
+    }
     return {
       ok: true,
       url: session.url,
+      sessionId: session.id,
       mode: 'connect',
       stripeMode,
       baseAmount,
@@ -757,7 +793,14 @@ export async function notifyContractorJobPayment(input: {
   paidTotal: number;
   balanceDue: number;
   fullyPaid: boolean;
-}): Promise<{ ok: boolean; error?: string; to?: string }> {
+  /** Set when this charge arrived after the estimate deposit was already covered. Do not auto-refund. */
+  overpayment?: {
+    reason: string;
+    amountPaidBefore: number;
+    depositDue: number;
+    excess: number;
+  } | null;
+}): Promise<{ ok: boolean; error?: string; to?: string; adminTo?: string }> {
   try {
     const admin = getSupabaseAdmin();
     if (!admin) return { ok: false, error: 'No admin client' };
@@ -783,12 +826,33 @@ export async function notifyContractorJobPayment(input: {
     const what =
       input.kind === 'deposit' ? 'Deposit' : input.kind === 'balance' ? 'Balance payment' : 'Payment';
     const job = input.jobName.trim();
-    const subject = `${what} received: ${money2(input.amount)} — ${docLabel} ${input.invoiceNumber}${
-      job ? ` (${job})` : ''
-    }`.slice(0, 200);
+    const overpay = input.overpayment;
+    const subject = (
+      overpay
+        ? `Extra payment received (deposit already paid): ${money2(input.amount)} — ${docLabel} ${input.invoiceNumber}${
+            job ? ` (${job})` : ''
+          }`
+        : `${what} received: ${money2(input.amount)} — ${docLabel} ${input.invoiceNumber}${
+            job ? ` (${job})` : ''
+          }`
+    ).slice(0, 200);
+    const overpayLines = overpay
+      ? [
+          `This card payment was collected after the estimate deposit was already covered (or it is more than the remaining deposit).`,
+          `It has been recorded on the document. EstimateAce did not automatically refund it.`,
+          `Review the payment in your Stripe account if you need to refund the client.`,
+          ``,
+          `Amount already paid before this charge: ${money2(overpay.amountPaidBefore)}`,
+          `Deposit for this estimate: ${money2(overpay.depositDue)}`,
+          `This charge: ${money2(input.amount)}`,
+          `Amount above the remaining deposit: ${money2(overpay.excess)}`,
+          ``,
+        ]
+      : [];
     const text = [
       `Your client paid ${money2(input.amount)} by card / bank through Stripe.`,
       ``,
+      ...overpayLines,
       `${docLabel}: ${input.invoiceNumber}`,
       job ? `Job: ${job}` : '',
       `Payment: ${what}`,
@@ -800,13 +864,35 @@ export async function notifyContractorJobPayment(input: {
       .filter((l, i, a) => l !== '' || (i > 0 && a[i - 1] !== ''))
       .join('\n');
     const { sendEmailNotification } = await import('@/lib/notifications');
+    const from = (process.env.NOTIFICATION_FROM_EMAIL || '').trim() || 'EstimateAce <notifications@estimateace.com>';
     const sent = await sendEmailNotification(to, subject, text, {
-      from: (process.env.NOTIFICATION_FROM_EMAIL || '').trim() || 'EstimateAce <notifications@estimateace.com>',
+      from,
       // Webhook + return page can both record the same payment: one email per session.
       idempotencyKey: `job-paid:${input.sessionId}`.slice(0, 200),
     });
     if (!sent.ok) console.warn('job pay notify email:', sent.error);
-    return { ok: sent.ok, error: sent.error, to };
+    let adminTo: string | undefined;
+    if (overpay) {
+      const adminSubject = `FYI: ${subject}`.slice(0, 200);
+      const adminText = [
+        `An extra deposit payment was recorded on a contractor's estimate.`,
+        `EstimateAce recorded it and did not automatically refund it.`,
+        ``,
+        text,
+        ``,
+        `Contractor user: ${input.ownerUserId}`,
+        `Document id: ${input.documentId}`,
+        `Checkout session: ${input.sessionId}`,
+        `Reason: ${overpay.reason}`,
+      ].join('\n');
+      const adminSent = await sendEmailNotification(JOB_PAYMENT_OVERPAY_ADMIN_EMAIL, adminSubject, adminText, {
+        from,
+        idempotencyKey: `job-paid-overpay-admin:${input.sessionId}`.slice(0, 200),
+      });
+      if (!adminSent.ok) console.warn('job pay overpay admin email:', adminSent.error);
+      else adminTo = JOB_PAYMENT_OVERPAY_ADMIN_EMAIL;
+    }
+    return { ok: sent.ok, error: sent.error, to, adminTo };
   } catch (e: unknown) {
     console.warn('job pay notify:', (e as Error)?.message || e);
     return { ok: false, error: (e as Error)?.message || 'notify failed' };
@@ -890,11 +976,40 @@ export async function markDocumentPaidFromJobCheckout(
     const r = row as Record<string, unknown>;
     // Same grand total as approve page / checkout (discount; no labor double-count).
     const grandTotal = computeDocumentGrandTotal(r);
+    const profile = (r.profile && typeof r.profile === 'object' ? r.profile : {}) as Record<string, unknown>;
+    const overpay = detectDepositOverpayment({
+      documentType: String(r.documentType ?? r.documenttype ?? session.metadata?.document_type ?? 'estimate'),
+      grandTotal,
+      amountPaidBefore: Number(r.amountPaid ?? r.amountpaid ?? 0) || 0,
+      paymentKind,
+      paymentAmount: jobPaidAmount ?? 0,
+      depositPercent: Number(profile.depositPercentage) || 0,
+      showDepositOnApproval: profile.showDepositOnApproval !== false,
+      depositMinimumAmount: Math.max(0, Number(profile.depositMinimumAmount) || 0),
+    });
     const plan = planJobPaymentRecord(
       r,
       { sessionId: session.id, paymentIntentId: paymentIntent?.id || null, kind: paymentKind, amount: jobPaidAmount },
       grandTotal
     );
+    if (!plan.duplicate && overpay.overpayment) {
+      // Record the charge (already collected). Flag it. Do not auto-refund.
+      const payments = (plan.patch.profile as Record<string, unknown>)[JOB_PAYMENTS_PROFILE_KEY];
+      if (Array.isArray(payments) && payments.length) {
+        const last = payments[payments.length - 1] as Record<string, unknown>;
+        if (last && last.id === session.id) {
+          last.overpayment = true;
+          last.overpaymentReason = overpay.reason;
+          last.excess = overpay.excess;
+        }
+      }
+      console.warn('job pay: deposit overpayment recorded (no auto-refund)', {
+        invoiceId,
+        session: session.id,
+        reason: overpay.reason,
+        excess: overpay.excess,
+      });
+    }
     if (plan.duplicate) {
       return {
         ok: true,
@@ -950,7 +1065,26 @@ export async function markDocumentPaidFromJobCheckout(
       paidTotal: plan.paidTotal,
       balanceDue: plan.balanceDue,
       fullyPaid: plan.fullyPaid,
+      overpayment: overpay.overpayment
+        ? {
+            reason: overpay.reason || 'deposit_already_covered',
+            amountPaidBefore: overpay.amountPaidBefore,
+            depositDue: overpay.depositDue,
+            excess: overpay.excess,
+          }
+        : null,
     });
+    if (options?.stripeAccount) {
+      try {
+        await expireOpenJobCheckoutSessions({
+          invoiceId,
+          stripeAccount: options.stripeAccount,
+          exceptSessionId: session.id,
+        });
+      } catch (e: unknown) {
+        console.warn('expire leftover job checkouts after payment:', (e as Error)?.message || e);
+      }
+    }
 
     return {
       ok: true,
