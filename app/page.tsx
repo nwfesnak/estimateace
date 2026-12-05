@@ -160,6 +160,25 @@ import {
 import { LineItemColumnsQuickControl } from '@/components/LineItemColumnsQuickControl';
 import { LineItemColumnsSetting } from '@/components/LineItemColumnsSetting';
 import { LineItemOrderControls, LineOrderAnnouncer } from '@/components/LineItemOrderControls';
+import {
+  FirstEstimateGuideCard,
+  FirstEstimateGuideSendTip,
+  FirstEstimateGuideSteps,
+} from '@/components/FirstEstimateGuide';
+import {
+  FIRST_ESTIMATE_GUIDE_PROFILE_KEY,
+  firstEstimateGuideCacheKey,
+  guideProgress,
+  mergeFirstEstimateGuideState,
+  readFirstEstimateGuideState,
+  sampleJobLineItems,
+  sendResponseDelivered,
+  shouldShowFirstEstimateGuide,
+  summarizeDocsForGuide,
+  type FirstEstimateGuideState,
+  type GuideDocSummary,
+  type GuideStepId,
+} from '@/lib/first-estimate-guide';
 import { reorderLineItems, remapRenderingLineRefs } from '@/lib/line-item-order';
 import {
   buildAppointmentNotifyMessages,
@@ -1855,6 +1874,18 @@ export default function Home() {
   // Other states
   const [isLoadModalOpen, setIsLoadModalOpen] = useState(false);
   const [savedEstimatesList, setSavedEstimatesList] = useState<any[]>([]);
+  /** "Send your first estimate" guide (new accounts, until the first send or Hide). */
+  // Keyed by workspace so a different login never sees another account's guide marks.
+  const [firstGuideStore, setFirstGuideStore] = useState<{
+    ws: string;
+    state: FirstEstimateGuideState;
+  } | null>(null);
+  const [firstGuideDocsStore, setFirstGuideDocsStore] = useState<{
+    ws: string;
+    docs: GuideDocSummary;
+  } | null>(null);
+  const [firstGuideIsSample, setFirstGuideIsSample] = useState(false);
+  const [firstGuideBusy, setFirstGuideBusy] = useState(false);
   const [archivesList, setArchivesList] = useState<any[]>([]);
   const [isSendModalOpen, setIsSendModalOpen] = useState(false);
   const [sendDocBusy, setSendDocBusy] = useState(false);
@@ -5459,11 +5490,15 @@ export default function Home() {
     let rows = data || [];
 
     // Load archives first so we know which work is closed out
-    const { data: archivedRows } = await supabase
+    const { data: archivedRows, error: archivedError } = await supabase
       .from('archive-est')
       .select('*')
       .eq('user_id', workspaceUserId);
     const archives = archivedRows || [];
+    // First-estimate guide: only decide once both lists actually loaded.
+    if (!archivedError) {
+      setFirstGuideDocsStore({ ws: workspaceUserId, docs: summarizeDocsForGuide(rows, archives) });
+    }
 
     // Move any paid invoices/docs still sitting in active estimates → paid folder (archive-est)
     const paidActive = rows.filter(shouldMoveToPaidFolder);
@@ -6375,7 +6410,117 @@ export default function Home() {
   };
 
 
+  // ---- First-estimate guide ------------------------------------------------------------------
+  // Load the guide marks (company SETTINGS JSON + local cache) for the owner. Crew never sees it.
+  const firstGuideOwnerSession = !!workspaceUserId && crewResolved && !currentCrew;
+  useEffect(() => {
+    if (!firstGuideOwnerSession || !workspaceUserId || !supabase) return;
+    let cancelled = false;
+    let cached: FirstEstimateGuideState = {};
+    try {
+      cached = readFirstEstimateGuideState(
+        JSON.parse(localStorage.getItem(firstEstimateGuideCacheKey(workspaceUserId)) || '{}')
+      );
+    } catch {
+      cached = {};
+    }
+    void (async () => {
+      const { data, error } = await supabase
+        .from('estimates')
+        .select('profile')
+        .eq('id', `SETTINGS-${workspaceUserId}`)
+        .maybeSingle();
+      // A failed read keeps the guide hidden (never nag on a flaky connection).
+      if (cancelled || error) return;
+      const serverProfile = (data?.profile || {}) as Record<string, unknown>;
+      setFirstGuideStore({
+        ws: workspaceUserId,
+        state: mergeFirstEstimateGuideState(
+          cached,
+          serverProfile[FIRST_ESTIMATE_GUIDE_PROFILE_KEY] as FirstEstimateGuideState | undefined
+        ),
+      });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [firstGuideOwnerSession, workspaceUserId, supabase]);
+
+  const firstGuideState =
+    firstGuideStore && firstGuideStore.ws === workspaceUserId ? firstGuideStore.state : null;
+  const firstGuideDocs =
+    firstGuideDocsStore && firstGuideDocsStore.ws === workspaceUserId ? firstGuideDocsStore.docs : null;
+  const showFirstGuide = shouldShowFirstEstimateGuide({
+    isCrew: !!currentCrew || !crewResolved,
+    loaded: firstGuideState !== null && firstGuideDocs !== null,
+    state: firstGuideState,
+    docs: firstGuideDocs,
+  });
+
+  /** Record "first send" or "hidden" once. Local first (instant), then the SETTINGS row. */
+  const recordFirstGuideMark = async (mark: 'firstSentAt' | 'dismissedAt') => {
+    if (!workspaceUserId || currentCrew) return;
+    const stamp = new Date().toISOString();
+    const local = mergeFirstEstimateGuideState(firstGuideState, { [mark]: stamp });
+    setFirstGuideStore({ ws: workspaceUserId, state: local });
+    try {
+      localStorage.setItem(firstEstimateGuideCacheKey(workspaceUserId), JSON.stringify(local));
+    } catch {
+      // storage full / private mode: the server copy below still applies
+    }
+    if (!supabase) return;
+    try {
+      const existing = (await fetchServerProfileSettings()) as Record<string, unknown> | null;
+      // Update only: never create a SETTINGS row just for this (new accounts get one at first login).
+      if (!existing || typeof existing !== 'object') return;
+      const merged = mergeFirstEstimateGuideState(
+        existing[FIRST_ESTIMATE_GUIDE_PROFILE_KEY] as FirstEstimateGuideState | undefined,
+        local
+      );
+      const { error } = await supabase
+        .from('estimates')
+        .update({ profile: { ...existing, [FIRST_ESTIMATE_GUIDE_PROFILE_KEY]: merged } })
+        .eq('id', `SETTINGS-${workspaceUserId}`)
+        .eq('user_id', workspaceUserId);
+      if (error) console.warn('first estimate guide save failed:', error.message);
+    } catch (e) {
+      console.warn('first estimate guide save failed:', e);
+    }
+  };
+
+  const dismissFirstGuide = () => {
+    void recordFirstGuideMark('dismissedAt');
+  };
+
+  const startFirstGuideEstimate = async (sample: boolean) => {
+    if (firstGuideBusy) return;
+    setFirstGuideBusy(true);
+    try {
+      await openNewDocument('estimate');
+      if (sample) setItems(sampleJobLineItems());
+      setFirstGuideIsSample(sample);
+      requestAnimationFrame(() => {
+        if (mainScrollRef.current) mainScrollRef.current.scrollTop = 0;
+        window.scrollTo(0, 0);
+      });
+    } finally {
+      setFirstGuideBusy(false);
+    }
+  };
+
+  const goToFirstGuideStep = (step: GuideStepId) => {
+    const id = step === 'client' ? 'first-guide-client' : 'first-guide-items';
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (step === 'client') {
+      const input = el.querySelector<HTMLInputElement>('input');
+      window.setTimeout(() => input?.focus({ preventScroll: true }), 350);
+    }
+  };
+
   const goToDashboard = () => {
+    setFirstGuideIsSample(false);
     if (currentCrew && !hasCrewTab('dashboard')) {
       navigateToAllowedCrewLanding();
       return;
@@ -10028,6 +10173,16 @@ export default function Home() {
         (existing as any)?.ownerSignupAlertSentAt ||
         (mergedProfile as any).ownerSignupAlertSentAt ||
         undefined,
+      // Never clear first-estimate guide marks (first send / hidden) with a stale profile copy
+      [FIRST_ESTIMATE_GUIDE_PROFILE_KEY]: mergeFirstEstimateGuideState(
+        (existing as Record<string, unknown> | null)?.[FIRST_ESTIMATE_GUIDE_PROFILE_KEY] as
+          | FirstEstimateGuideState
+          | undefined,
+        (mergedProfile as Record<string, unknown>)[FIRST_ESTIMATE_GUIDE_PROFILE_KEY] as
+          | FirstEstimateGuideState
+          | undefined,
+        firstGuideState
+      ),
       emailLeadSummaries:
         (mergedProfile as any).emailLeadSummaries ??
         (existing as any)?.emailLeadSummaries ??
@@ -14044,6 +14199,15 @@ export default function Home() {
                 </div>
               </div>
 
+              {showFirstGuide && (
+                <FirstEstimateGuideCard
+                  busy={firstGuideBusy}
+                  onStartSample={() => void startFirstGuideEstimate(true)}
+                  onStartBlank={() => void startFirstGuideEstimate(false)}
+                  onDismiss={dismissFirstGuide}
+                />
+              )}
+
               {/* Leads: AI Receptionist (paid+on) and/or Email summaries (company toggle) */}
               {((showReceptionistLeadsOnDashboard() && hasCrewTab('receptionist')) || showEmailLeadsOnDashboard()) && (
               <Card className="mb-8 border-emerald-200 shadow-sm">
@@ -14934,6 +15098,16 @@ export default function Home() {
                 )}
               </div>
 
+              {showFirstGuide && documentType === 'estimate' && (
+                <FirstEstimateGuideSteps
+                  progress={guideProgress({ clientName: jobName, emails, phones, items })}
+                  isSample={firstGuideIsSample}
+                  onGoToStep={goToFirstGuideStep}
+                  onSend={openSendPreview}
+                  onDismiss={dismissFirstGuide}
+                />
+              )}
+
               <div className="flex justify-between items-start mb-8">
                 <div className="flex items-start gap-4">
                   {logoDisplayUrl && (
@@ -14997,7 +15171,7 @@ export default function Home() {
                 </div>
               </div>
 
-              <Card className="mb-8">
+              <Card className="mb-8 scroll-mt-4" id="first-guide-client">
                 <CardContent className="p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div>
                     <label className="block text-sm font-semibold mb-1">{t('jobNameLabel')}</label>
@@ -15227,7 +15401,7 @@ export default function Home() {
                 />
               </div>
 
-              <Card className="mb-8 overflow-hidden w-full max-w-full min-w-0">
+              <Card className="mb-8 overflow-hidden w-full max-w-full min-w-0 scroll-mt-4" id="first-guide-items">
                 {/* Responsive line items: description block + pricing block (stacks under on narrow screens) */}
                 <div className="space-y-4 p-3 sm:p-4 w-full max-w-full min-w-0 box-border">
                   <LineOrderAnnouncer message={lineOrderAnnouncement} />
@@ -20429,6 +20603,9 @@ export default function Home() {
               <h2 className="text-3xl font-semibold mb-6">
                 {documentType === 'invoice' ? '📄 Invoice Preview & Final Payment' : t('sendEstimate') + ' Preview'}
               </h2>
+              {showFirstGuide && documentType === 'estimate' && (
+                <FirstEstimateGuideSendTip onDismiss={dismissFirstGuide} />
+              )}
 
               {/* Reverse mistaken deposit before sending invoice */}
               {documentType === 'invoice' && amountPaid > 0.009 && paymentStatus !== 'paid' && (
@@ -21549,6 +21726,7 @@ export default function Home() {
                         : `✅ ${docWord} sent!`
                     }\n${parts.join('\n')}`
                   );
+                  if (sendResponseDelivered(json)) void recordFirstGuideMark('firstSentAt');
                   if (documentType === 'invoice') {
                     const sentStamp = new Date().toISOString();
                     invoiceSentAtRef.current = sentStamp;
