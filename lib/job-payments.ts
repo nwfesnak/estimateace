@@ -327,6 +327,17 @@ export async function createConnectOnboardingLink(
   }
 }
 
+/**
+ * payment_method_types for a client Checkout Session on the contractor's connected account.
+ * `card` is always included except for bank-only sessions: Apple Pay and Google Pay ride on it.
+ * Never add `automatic_payment_methods` here; Checkout rejects it as an unknown parameter.
+ */
+export function checkoutPaymentMethodTypes(method: 'card' | 'bank' | 'auto'): string[] {
+  if (method === 'bank') return ['us_bank_account'];
+  if (method === 'card') return ['card'];
+  return ['card', 'us_bank_account'];
+}
+
 export type JobCheckoutInput = {
   ownerUserId: string;
   amount: number;
@@ -497,16 +508,10 @@ export async function createJobCheckoutSession(
         ? { ...metadata, fee_amount: '0', total_charged: baseAmount.toFixed(2) }
         : metadata,
     },
-    ...(cardOnly
-      ? { payment_method_types: ['card'] }
-      : bankOnly
-        ? { payment_method_types: ['us_bank_account'] }
-        : {
-            automatic_payment_methods: {
-              enabled: true,
-              allow_redirects: 'always',
-            },
-          }),
+    // Apple Pay and Google Pay are card-family wallets: they appear on hosted Checkout whenever
+    // `card` is allowed and the wallet is on in the connected account's payment method settings.
+    // (Checkout has no `automatic_payment_methods` parameter; that is a PaymentIntent-only field.)
+    payment_method_types: checkoutPaymentMethodTypes(checkoutMethod),
     // Guest checkout. Hide Stripe Link so the client is not asked to create an account.
     wallet_options: {
       link: { display: 'never' },
@@ -517,7 +522,10 @@ export async function createJobCheckoutSession(
     sessionParams.customer_email = input.clientEmail;
   }
 
-  const createSession = async (params: Record<string, unknown>, opts?: Stripe.RequestOptions) => {
+  const createSession = async (
+    params: Record<string, unknown>,
+    opts?: Stripe.RequestOptions
+  ): Promise<Stripe.Checkout.Session> => {
     try {
       return await stripe.checkout.sessions.create(
         params as Stripe.Checkout.SessionCreateParams,
@@ -525,66 +533,18 @@ export async function createJobCheckoutSession(
       );
     } catch (e: any) {
       const msg = String(e?.message || '');
-      if (/wallet_options/i.test(msg)) {
+      if (/wallet_options/i.test(msg) && params.wallet_options !== undefined) {
         const { wallet_options: _ignored, ...withoutLink } = params;
-        return await stripe.checkout.sessions.create(
-          withoutLink as Stripe.Checkout.SessionCreateParams,
-          opts
-        );
-      }
-      // A card-only list can be rejected. Retry normal Checkout so the client can still pay.
-      if (cardOnly && /payment_method|payment method/i.test(msg)) {
-        const autoCard = {
-          ...params,
-          payment_method_types: undefined,
-          automatic_payment_methods: {
-            enabled: true,
-            allow_redirects: 'always',
-          },
-        };
-        return await stripe.checkout.sessions.create(
-          autoCard as Stripe.Checkout.SessionCreateParams,
-          opts
-        );
+        return await createSession(withoutLink, opts);
       }
       // Bank-only failure should stay bank-only. The caller shows a clear message.
       if (bankOnly) throw e;
-      // Fallback chain: card + ACH → card only
-      if (/automatic_payment_methods|payment_method/i.test(msg)) {
-        try {
-          const withTypes = {
-            ...params,
-            automatic_payment_methods: undefined,
-            payment_method_types: ['card', 'us_bank_account'],
-          };
-          return await stripe.checkout.sessions.create(
-            withTypes as Stripe.Checkout.SessionCreateParams,
-            opts
-          );
-        } catch (e2: any) {
-          const msg2 = String(e2?.message || '');
-          if (/us_bank_account|bank.account|payment_method_types/i.test(msg2)) {
-            const cardOnly = {
-              ...params,
-              automatic_payment_methods: undefined,
-              payment_method_types: ['card'],
-            };
-            return await stripe.checkout.sessions.create(
-              cardOnly as Stripe.Checkout.SessionCreateParams,
-              opts
-            );
-          }
-          throw e2;
-        }
-      }
-      if (/us_bank_account|bank.account|payment_method_types/i.test(msg)) {
-        const cardOnly = {
-          ...params,
-          automatic_payment_methods: undefined,
-          payment_method_types: ['card'],
-        };
-        return await stripe.checkout.sessions.create(
-          cardOnly as Stripe.Checkout.SessionCreateParams,
+      if (/us_bank_account|bank.account|payment_method/i.test(msg) && params.payment_method_types) {
+        // Card + bank rejected (e.g. the account has no ACH capability): card alone still carries
+        // Apple Pay and Google Pay. A card-only list rejected: let Checkout choose (dynamic methods).
+        const { payment_method_types: _types, ...rest } = params;
+        return await createSession(
+          cardOnly ? rest : { ...rest, payment_method_types: ['card'] },
           opts
         );
       }
