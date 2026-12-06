@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { CompanyMailingAddress } from '@/components/CompanyMailingAddress';
 
 export const metadata = {
   title: 'Delete your account | EstimateAce',
@@ -61,6 +62,7 @@ export default function DeleteAccountPage() {
           address on your account with the subject &quot;Delete my account&quot;. We confirm by email and
           complete the deletion within 30 days.
         </p>
+        <CompanyMailingAddress />
       </div>
     </main>
   );

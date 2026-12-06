@@ -130,7 +130,7 @@ test('SMS copy: link, description, STOP, ASCII, <= 160 chars, no street address'
   assert.match(sms, /^[\x20-\x7e]+$/, 'GSM-7 / ASCII only so it stays one segment');
 });
 
-test('email copy: subject, plain text, html, link, from/reply-to, no address', () => {
+test('email copy: subject, plain text, html, link, from/reply-to, postal address', () => {
   const m = W0.buildWelcomeEmail({ name: 'Pat Smith', company: 'Pat <b>Roofing</b>' });
   assert.equal(m.subject, 'Welcome to EstimateAce: your quick tutorial videos');
   assert.match(m.text, /^Hi Pat,/);
@@ -142,7 +142,9 @@ test('email copy: subject, plain text, html, link, from/reply-to, no address', (
   assert.ok(m.html.includes('Pat &lt;b&gt;Roofing&lt;/b&gt;'));
   assert.equal(W0.WELCOME_FROM, 'EstimateAce <admin@estimateace.com>');
   assert.equal(W0.WELCOME_REPLY_TO, 'admin@estimateace.com');
-  assert.doesNotMatch(m.text + m.html, /\b\d{1,5}\s+\w+\s+(St|Street|Ave|Avenue|Rd|Road|Blvd|Dr|Lane|Ln)\b/i);
+  assert.match(m.text, /EstimateAce\n631 Brawley School Rd, Ste 300 #1178, Mooresville, NC 28117/);
+  assert.match(m.html, /EstimateAce<br>631 Brawley School Rd, Ste 300 #1178, Mooresville, NC 28117/);
+  assert.doesNotMatch(m.text + m.html, new RegExp(['Law', 'ton'].join(''), 'i'));
   // no name falls back to "there", never the email local part
   assert.match(W0.buildWelcomeEmail({}).text, /^Hi there,/);
   assertHomeScreenCopy(m.text, m.html);
@@ -345,7 +347,9 @@ test('promo=6mo path sends the 6-month welcome (not the tutorial-only one)', asy
   assert.ok(m.html.includes('href="https://www.youtube.com/@EstimateAce"'));
   assert.match(m.html, /Watch the tutorial videos/);
   assertHomeScreenCopy(m.text, m.html);
-  assert.doesNotMatch(m.text + m.html, /\b\d{1,5}\s+\w+\s+(St|Street|Ave|Avenue|Rd|Road|Blvd|Dr|Lane|Ln)\b/i);
+  assert.match(m.text, /EstimateAce\n631 Brawley School Rd, Ste 300 #1178, Mooresville, NC 28117/);
+  assert.match(m.html, /EstimateAce<br>631 Brawley School Rd, Ste 300 #1178, Mooresville, NC 28117/);
+  assert.doesNotMatch(m.text + m.html, new RegExp(['Law', 'ton'].join(''), 'i'));
 
   const r = await W.sendWelcomeOnboarding({
     email: 'pat@example.com',

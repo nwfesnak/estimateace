@@ -245,6 +245,19 @@ test('copy rules: invoices not PDF, no promo/trial talk, unsubscribe link, from 
   assert.equal(L.LIFECYCLE_POLICY.from, 'EstimateAce <admin@estimateace.com>');
 });
 
+test('copy: HTML and text footers include the EstimateAce postal address; home-address city is absent', () => {
+  const address = '631 Brawley School Rd, Ste 300 #1178, Mooresville, NC 28117';
+  const homeCity = ['Law', 'ton'].join('');
+  for (const kind of L.LIFECYCLE_KINDS) {
+    const m = L.buildLifecycleEmail(kind, { name: 'Pat Example', userId: U1, appUrl: 'https://app.estimateace.com' });
+    assert.match(m.text, /EstimateAce\n631 Brawley School Rd, Ste 300 #1178, Mooresville, NC 28117/);
+    assert.match(m.html, /EstimateAce<br>631 Brawley School Rd, Ste 300 #1178, Mooresville, NC 28117/);
+    assert.match(m.text, new RegExp(address.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    assert.match(m.html, new RegExp(address.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    assert.doesNotMatch(m.text + m.html, new RegExp(homeCity, 'i'));
+  }
+});
+
 test('copy: user-supplied name is HTML-escaped', () => {
   const m = L.buildLifecycleEmail('day1_first_estimate', { name: '<script>alert(1)</script>', userId: U1 });
   assert.doesNotMatch(m.html, /<script>/);

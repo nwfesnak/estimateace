@@ -9,6 +9,7 @@
  *                               confirmation is ON, so there is no session at signup)
  */
 import { sendEmailNotification, sendSmsNotification, formatPhoneE164 } from '@/lib/notifications';
+import { COMPANY_POSTAL_BLOCK, companyPostalAddressHtml } from '@/lib/company-address';
 import { cardFreeOffer } from '@/lib/billing';
 import { claimSubscriptionMarker } from '@/lib/server-markers';
 import { reserveSendQuota } from '@/lib/rate-limit';
@@ -99,6 +100,8 @@ export function buildSixMonthWelcomeEmail(input: {
     'The EstimateAce team',
     '',
     'You are receiving this one-time welcome email because you created an EstimateAce account with the 6-month free offer.',
+    '',
+    COMPANY_POSTAL_BLOCK,
   ].join('\n');
 
   const html = `
@@ -138,6 +141,7 @@ export function buildSixMonthWelcomeEmail(input: {
         ${buildHomeScreenSection(appUrl).html}
         <p style="margin:16px 0">The EstimateAce team</p>
         <p style="font-size:12px;color:#94a3b8;margin:0">You are receiving this one-time welcome email because you created an EstimateAce account with the 6-month free offer.</p>
+        ${companyPostalAddressHtml()}
       </div>
     </div>
   `.trim();
@@ -176,6 +180,8 @@ export function buildWelcomeEmail(input: {
     'The EstimateAce team',
     '',
     'You are receiving this one-time welcome email because you created an EstimateAce account.',
+    '',
+    COMPANY_POSTAL_BLOCK,
   ].join('\n');
 
   const html = `
@@ -199,6 +205,7 @@ export function buildWelcomeEmail(input: {
       <p style="font-size:13px;color:#64748b">Questions? Just reply to this email.</p>
       <p>The EstimateAce team</p>
       <p style="font-size:12px;color:#94a3b8">You are receiving this one-time welcome email because you created an EstimateAce account.</p>
+      ${companyPostalAddressHtml()}
     </div>
   `.trim();
 

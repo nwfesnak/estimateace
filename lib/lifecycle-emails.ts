@@ -11,6 +11,7 @@
  *  - Never deletes or changes user data.
  */
 import { lifecycleUnsubscribeUrl } from '@/lib/lifecycle-unsubscribe-token';
+import { COMPANY_POSTAL_BLOCK, companyPostalAddressHtml } from '@/lib/company-address';
 
 export type LifecycleKind = 'day1_first_estimate' | 'day3_tip';
 export const LIFECYCLE_KINDS: readonly LifecycleKind[] = ['day1_first_estimate', 'day3_tip'];
@@ -210,6 +211,8 @@ export function buildLifecycleEmail(
     'The EstimateAce team',
     '',
     `${footer} Unsubscribe: ${unsubscribeUrl}`,
+    '',
+    COMPANY_POSTAL_BLOCK,
   ].join('\n');
 
   const html = `
@@ -234,6 +237,7 @@ export function buildLifecycleEmail(
         <p style="margin:16px 0">The EstimateAce team</p>
         <p style="font-size:12px;color:#94a3b8;margin:0">${escapeHtml(footer)}
           <a href="${escapeHtml(unsubscribeUrl)}" style="color:#64748b">Unsubscribe</a></p>
+        ${companyPostalAddressHtml()}
       </div>
     </div>
   `.trim();

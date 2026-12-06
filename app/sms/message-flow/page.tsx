@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { CompanyMailingAddress } from '@/components/CompanyMailingAddress';
 import {
   SMS_KEYWORD_CONFIRM,
   SMS_KEYWORD_HELP,
@@ -159,6 +160,10 @@ export default function SmsMessageFlowPage() {
                 <a className="text-emerald-700 underline" href={termsUrl()}>
                   {termsUrl()}
                 </a>
+              </li>
+              <li>
+                Contact:{' '}
+                <CompanyMailingAddress className="not-italic inline" />
               </li>
             </ul>
           </section>
