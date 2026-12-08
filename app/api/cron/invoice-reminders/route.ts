@@ -15,8 +15,35 @@ import {
   recipientPhones,
   type InvoiceReminderDays,
 } from '@/lib/invoice-reminders';
+import {
+  isInvoiceNotificationsPaused,
+  readInvoiceNotificationState,
+  withInvoiceNotificationSent,
+  type InvoiceNotificationChannel,
+  type InvoiceNotificationStateMap,
+} from '@/lib/invoice-notification-state';
+import { settingsRowId, updateSettingsProfile } from '@/lib/invoice-notification-state-server';
 
 export const maxDuration = 60;
+
+/** Fresh read of the per-invoice pause flag (SETTINGS profile) just before a reminder goes out. */
+async function pausedNow(
+  admin: NonNullable<ReturnType<typeof getSupabaseAdmin>>,
+  ownerId: string,
+  invoiceId: string
+): Promise<boolean> {
+  if (!ownerId || !invoiceId) return false;
+  try {
+    const { data } = await admin
+      .from('estimates')
+      .select('profile')
+      .eq('id', settingsRowId(ownerId))
+      .maybeSingle();
+    return isInvoiceNotificationsPaused(readInvoiceNotificationState(profileOf(data)), invoiceId);
+  } catch {
+    return false;
+  }
+}
 
 function money(n: number) {
   return `$${Number(n || 0).toFixed(2)}`;
@@ -68,6 +95,7 @@ export async function GET(request: NextRequest) {
   const appUrl = getAppUrl(request.url);
   const nowIso = new Date().toISOString();
   const intervalByUser = new Map<string, InvoiceReminderDays>();
+  const notificationStateByUser = new Map<string, InvoiceNotificationStateMap>();
   for (const row of data || []) {
     const id = String(row.id || '');
     const docType = String(row.documentType ?? row.documenttype ?? '').toLowerCase();
@@ -75,18 +103,26 @@ export async function GET(request: NextRequest) {
     const uid = String(row.user_id || id.replace(/^SETTINGS-/, '')).trim();
     if (!uid) continue;
     intervalByUser.set(uid, normalizeInvoiceReminderDays(profileOf(row).invoiceReminderDays));
+    notificationStateByUser.set(uid, readInvoiceNotificationState(profileOf(row)));
   }
   const summary = {
     checked: 0,
     due: 0,
     sent: 0,
     skipped: 0,
+    paused: 0,
     errors: [] as string[],
   };
 
   for (const row of data || []) {
     if (!isInvoiceDocument(row) || isInvoiceSettledForReminders(row)) continue;
     summary.checked += 1;
+    // Paused from the dashboard Invoices section: no automatic reminders for this invoice.
+    const ownerId = String(row.user_id || '').trim();
+    if (isInvoiceNotificationsPaused(notificationStateByUser.get(ownerId), row.id)) {
+      summary.paused += 1;
+      continue;
+    }
     const reminderDays =
       intervalByUser.get(String(row.user_id || '').trim()) ??
       normalizeInvoiceReminderDays(profileOf(row).invoiceReminderDays);
@@ -107,6 +143,11 @@ export async function GET(request: NextRequest) {
       isInvoiceSettledForReminders(current)
     ) {
       summary.skipped += 1;
+      continue;
+    }
+    // Re-read the pause flag right before sending in case it was paused during this run.
+    if (await pausedNow(admin, ownerId, String(current.id || ''))) {
+      summary.paused += 1;
       continue;
     }
 
@@ -177,19 +218,24 @@ export async function GET(request: NextRequest) {
     const smsBody = `${company}: Invoice ${invoiceNumber} is unpaid. Pay ${money(balance)} here: ${actionUrl}${companyPhone ? ` Call ${companyPhone}.` : ''} Reply STOP to opt out.`;
 
     let notified = false;
+    const channels: InvoiceNotificationChannel[] = [];
     for (const email of emails) {
       const result = await sendEmailNotification(email, subject, text, {
         html,
         replyTo: companyEmail,
         companyName: company,
       });
-      if (result.ok) notified = true;
-      else if (result.error) summary.errors.push(`${invoiceNumber} email ${email}: ${result.error}`);
+      if (result.ok) {
+        notified = true;
+        if (!channels.includes('email')) channels.push('email');
+      } else if (result.error) summary.errors.push(`${invoiceNumber} email ${email}: ${result.error}`);
     }
     for (const phone of phones) {
       const result = await sendSmsNotification(phone, smsBody);
-      if (result.ok) notified = true;
-      else if (result.error) summary.errors.push(`${invoiceNumber} sms ${phone}: ${result.error}`);
+      if (result.ok) {
+        notified = true;
+        if (!channels.includes('sms')) channels.push('sms');
+      } else if (result.error) summary.errors.push(`${invoiceNumber} sms ${phone}: ${result.error}`);
     }
 
     if (!notified) {
@@ -209,6 +255,18 @@ export async function GET(request: NextRequest) {
       .eq('user_id', current.user_id);
     if (saveError) {
       summary.errors.push(`${invoiceNumber}: sent but could not save reminder time (${saveError.message})`);
+    }
+    // Dashboard "Last notification" with channel: stored in the company SETTINGS profile.
+    try {
+      await updateSettingsProfile(admin, ownerId, (p) =>
+        withInvoiceNotificationSent(p, String(current.id || ''), {
+          at: nowIso,
+          channels,
+          kind: 'reminder',
+        })
+      );
+    } catch (e: unknown) {
+      summary.errors.push(`${invoiceNumber}: sent but could not log notification (${e instanceof Error ? e.message : String(e)})`);
     }
     summary.sent += 1;
   }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback, Fragment } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { BillingAccountCard } from '@/components/BillingAccountCard';
@@ -101,6 +101,8 @@ import {
   shouldInsertNewDocument,
 } from '@/lib/blank-estimate';
 import { firstInvoiceReminderDays, invoiceReminderHint } from '@/lib/invoice-reminders';
+import { InvoiceNotificationControls } from '@/components/InvoiceNotificationControls';
+import type { InvoiceNotificationStateMap } from '@/lib/invoice-notification-state';
 import {
   isOptionalLine,
   lineCountsTowardTotal,
@@ -1875,6 +1877,10 @@ export default function Home() {
   // Other states
   const [isLoadModalOpen, setIsLoadModalOpen] = useState(false);
   const [savedEstimatesList, setSavedEstimatesList] = useState<any[]>([]);
+  /** Per-invoice pause + last-notification log (company SETTINGS profile, via /api/invoices/notifications). */
+  const [invoiceNotificationState, setInvoiceNotificationState] =
+    useState<InvoiceNotificationStateMap>({});
+  const [invoiceNotificationBusyId, setInvoiceNotificationBusyId] = useState<string | null>(null);
   /** "Send your first estimate" guide (new accounts, until the first send or Hide). */
   // Keyed by workspace so a different login never sees another account's guide marks.
   const [firstGuideStore, setFirstGuideStore] = useState<{
@@ -3338,6 +3344,7 @@ export default function Home() {
     if (workspaceUserId && supabase && crewResolved) {
       refreshSavedList();
       refreshArchivesList();
+      void refreshInvoiceNotificationState();
       void loadMileageRateFromSettings();
       void loadReceptionistFromSettings();
       if (!currentCrew) void refreshBillingStatus();
@@ -5476,6 +5483,62 @@ export default function Home() {
     return tightJobMatchClosesEstimate(est, jobMatchKeys(est), closed.jobKeys);
   };
 
+
+  /** Load per-invoice pause / last-notification state (best-effort; keeps the old value on error). */
+  const refreshInvoiceNotificationState = async () => {
+    if (!workspaceUserId || !supabase) return;
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) return;
+      const res = await fetch('/api/invoices/notifications', {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json?.ok && json.state && typeof json.state === 'object') {
+        setInvoiceNotificationState(json.state as InvoiceNotificationStateMap);
+      }
+    } catch {
+      /* keep previous */
+    }
+  };
+
+  /** Pause / resume automatic client reminders for one invoice (reversible). */
+  const setInvoiceNotificationsPaused = async (invoiceId: string, paused: boolean) => {
+    if (!supabase || !invoiceId) return;
+    setInvoiceNotificationBusyId(invoiceId);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) {
+        showMessage('Not logged in — log in again to change notification settings.');
+        return;
+      }
+      const res = await fetch('/api/invoices/notifications', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ invoiceId, paused }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.ok) {
+        showMessage(json?.error || 'Could not update notifications for this invoice. Try again.');
+        return;
+      }
+      if (json.state && typeof json.state === 'object') {
+        setInvoiceNotificationState(json.state as InvoiceNotificationStateMap);
+      }
+      showMessage(
+        paused
+          ? '⏸ Automatic reminders paused for this invoice. You can still send it manually.'
+          : '▶️ Automatic reminders resumed for this invoice.'
+      );
+    } catch {
+      showMessage('Could not update notifications for this invoice. Try again.');
+    } finally {
+      setInvoiceNotificationBusyId(null);
+    }
+  };
 
   const refreshSavedList = async () => {
     if (!workspaceUserId || !supabase) return [] as any[];
@@ -14714,8 +14777,8 @@ export default function Home() {
                           </TableRow>
                         ) : (
                           outstandingInvoices.map((inv) => (
+                            <Fragment key={inv.id}>
                             <TableRow
-                              key={inv.id}
                               className="hover:bg-amber-50/60 cursor-pointer"
                               onClick={() => void openDocumentFromList(inv)}
                             >
@@ -14781,6 +14844,23 @@ export default function Home() {
                                   : '—'}
                               </TableCell>
                             </TableRow>
+                            <TableRow
+                              className="hover:bg-amber-50/60 cursor-pointer border-t-0"
+                              data-testid="invoice-notification-row"
+                              onClick={() => void openDocumentFromList(inv)}
+                            >
+                              <TableCell colSpan={3} className="pt-0 pb-3">
+                                <InvoiceNotificationControls
+                                  invoice={inv}
+                                  entry={invoiceNotificationState[String(inv.id || '')]}
+                                  busy={invoiceNotificationBusyId === String(inv.id || '')}
+                                  onToggle={(nextPaused) =>
+                                    void setInvoiceNotificationsPaused(String(inv.id || ''), nextPaused)
+                                  }
+                                />
+                              </TableCell>
+                            </TableRow>
+                            </Fragment>
                           ))
                         )}
                       </TableBody>
@@ -15061,7 +15141,7 @@ export default function Home() {
                   </div>
                 )}
                 {openInvoicesList.map((est) => (
-                  <div key={est.id} className="flex justify-between items-center border p-4 rounded-lg bg-white">
+                  <div key={est.id} className="flex flex-wrap justify-between items-center gap-y-2 border p-4 rounded-lg bg-white">
                     <div className="flex items-center gap-3 flex-1">
                       <input 
                         type="checkbox" 
@@ -15109,6 +15189,16 @@ export default function Home() {
                       )}
                       <Button size="sm" variant="outline" onClick={() => archiveEstimate(est.id)}>{t('archive')}</Button>
                       <Button size="sm" variant="destructive" onClick={() => deleteSelectedEstimate(est.id)}>{t('delete')}</Button>
+                    </div>
+                    <div className="basis-full">
+                      <InvoiceNotificationControls
+                        invoice={est}
+                        entry={invoiceNotificationState[String(est.id || '')]}
+                        busy={invoiceNotificationBusyId === String(est.id || '')}
+                        onToggle={(nextPaused) =>
+                          void setInvoiceNotificationsPaused(String(est.id || ''), nextPaused)
+                        }
+                      />
                     </div>
                   </div>
                 ))}
@@ -21767,6 +21857,7 @@ export default function Home() {
                     invoiceSentAtRef.current = sentStamp;
                     setInvoiceSentAt(sentStamp);
                     void saveToDB({ quiet: true, invoiceSentAt: sentStamp });
+                    void refreshInvoiceNotificationState();
                   }
                   setIsSendModalOpen(false);
                 } catch (err: any) {
