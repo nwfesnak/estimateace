@@ -15,7 +15,7 @@ $app_url = 'https://app.estimateace.com';
     <h1>Pressure washing estimates and invoices from your phone</h1>
     <p class="lead">Pressure washing is a quick-quote business. The customer wants a number today, and you want to be on to the next job. EstimateAce is built for exactly that rhythm.</p>
     <div class="hero-actions" style="margin-top:1.25rem;">
-      <a class="btn btn-primary btn-lg" href="https://app.estimateace.com/trial">Start your trial</a>
+      <a class="btn btn-primary btn-lg" href="https://app.estimateace.com/trial?utm_source=website&amp;utm_medium=organic&amp;utm_campaign=seo&amp;utm_content=pressure-washing-estimate-software">Start your trial</a>
     </div>
   </div>
 </section>
@@ -38,7 +38,7 @@ $app_url = 'https://app.estimateace.com';
     <p>Property managers and regular customers can be set up on recurring plans billed weekly, monthly or yearly. See recurring invoices.</p>
     <h2>What else comes with it</h2>
     <ul><li><strong>Approval from the customer's phone.</strong> They review and approve; you move on. See online estimate approval.</li><li><strong>Deposits and invoices.</strong> Convert the approved estimate into an invoice in one tap. See <a href="/estimate-to-invoice">estimate to invoice</a>.</li><li><strong>Card and other payments.</strong> Stripe with Apple Pay and Google Pay, plus PayPal, Venmo, Zelle and check by mail. See <a href="/accept-payments">accept payments</a>.</li><li><strong>Automatic reminders.</strong> Email and text reminders every 2, 4 or 6 days, with a pause on any single invoice.</li><li><strong>Calendar and crew.</strong> Book the visit from the estimate, send appointment reminders, and give crew members access to the tabs they need. See scheduling and crew access.</li></ul>
-    <p><a class="btn btn-primary btn-lg" href="https://app.estimateace.com/trial">Start your trial</a></p>
+    <p><a class="btn btn-primary btn-lg" href="https://app.estimateace.com/trial?utm_source=website&amp;utm_medium=organic&amp;utm_campaign=seo&amp;utm_content=pressure-washing-estimate-software">Start your trial</a></p>
   </div>
 </section>
 

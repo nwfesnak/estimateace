@@ -15,7 +15,7 @@ $app_url = 'https://app.estimateace.com';
     <h1>Turn an approved estimate into an invoice in one tap</h1>
     <p class="lead">The estimate already has the customer, the scope and the price. Why type it all again to bill for it?</p>
     <div class="hero-actions" style="margin-top:1.25rem;">
-      <a class="btn btn-primary btn-lg" href="https://app.estimateace.com/trial">Start your trial</a>
+      <a class="btn btn-primary btn-lg" href="https://app.estimateace.com/trial?utm_source=website&amp;utm_medium=organic&amp;utm_campaign=seo&amp;utm_content=estimate-to-invoice">Start your trial</a>
     </div>
   </div>
 </section>
@@ -38,7 +38,7 @@ $app_url = 'https://app.estimateace.com';
     <p><strong>Can I undo it?</strong> If the job changes, you can convert an open invoice back to an estimate.</p>
     <p><strong>Can the customer pay the deposit before the work starts?</strong> Yes. They can pay it on their approval page.</p>
     <p><strong>Do I have to take cards?</strong> No. You choose which payment methods appear on your payment page.</p>
-    <p><a class="btn btn-primary btn-lg" href="https://app.estimateace.com/trial">Start your trial</a></p>
+    <p><a class="btn btn-primary btn-lg" href="https://app.estimateace.com/trial?utm_source=website&amp;utm_medium=organic&amp;utm_campaign=seo&amp;utm_content=estimate-to-invoice">Start your trial</a></p>
   </div>
 </section>
 

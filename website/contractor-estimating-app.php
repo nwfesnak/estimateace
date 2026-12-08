@@ -15,7 +15,7 @@ $app_url = 'https://app.estimateace.com';
     <h1>The contractor estimating app that works from the truck</h1>
     <p class="lead">Quote the job while you are still standing in the driveway. EstimateAce is an estimating and invoicing app built for contractors who price work on site and want the paperwork to take care of itself.</p>
     <div class="hero-actions" style="margin-top:1.25rem;">
-      <a class="btn btn-primary btn-lg" href="https://app.estimateace.com/trial">Start your trial</a>
+      <a class="btn btn-primary btn-lg" href="https://app.estimateace.com/trial?utm_source=website&amp;utm_medium=organic&amp;utm_campaign=seo&amp;utm_content=contractor-estimating-app">Start your trial</a>
     </div>
   </div>
 </section>
@@ -42,7 +42,7 @@ $app_url = 'https://app.estimateace.com';
     <p><strong>Do I need to be at a computer?</strong> No. EstimateAce works in your phone's browser at app.estimateace.com.</p>
     <p><strong>Can I set my own prices?</strong> Yes. Starter Quick Lines are a place to begin. Every line and price is editable.</p>
     <p><strong>Can my crew use it?</strong> You can add crew members and choose which tabs each person can see. See crew access.</p>
-    <p><a class="btn btn-primary btn-lg" href="https://app.estimateace.com/trial">Start your trial</a></p>
+    <p><a class="btn btn-primary btn-lg" href="https://app.estimateace.com/trial?utm_source=website&amp;utm_medium=organic&amp;utm_campaign=seo&amp;utm_content=contractor-estimating-app">Start your trial</a></p>
   </div>
 </section>
 

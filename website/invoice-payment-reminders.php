@@ -15,7 +15,7 @@ $app_url = 'https://app.estimateace.com';
     <h1>Automatic payment reminders, so you do not have to be the bad guy</h1>
     <p class="lead">Chasing a customer for money is awkward. It is also easy to forget. EstimateAce sends the reminders for you.</p>
     <div class="hero-actions" style="margin-top:1.25rem;">
-      <a class="btn btn-primary btn-lg" href="https://app.estimateace.com/trial">Start your trial</a>
+      <a class="btn btn-primary btn-lg" href="https://app.estimateace.com/trial?utm_source=website&amp;utm_medium=organic&amp;utm_campaign=seo&amp;utm_content=invoice-payment-reminders">Start your trial</a>
     </div>
   </div>
 </section>
@@ -35,7 +35,7 @@ $app_url = 'https://app.estimateace.com';
     <h2>Questions</h2>
     <p><strong>Can I stop reminders completely?</strong> You can pause reminders on any single invoice.</p>
     <p><strong>Can I use this for repeat customers?</strong> Recurring plans bill weekly, monthly or yearly. See recurring invoices.</p>
-    <p><a class="btn btn-primary btn-lg" href="https://app.estimateace.com/trial">Start your trial</a></p>
+    <p><a class="btn btn-primary btn-lg" href="https://app.estimateace.com/trial?utm_source=website&amp;utm_medium=organic&amp;utm_campaign=seo&amp;utm_content=invoice-payment-reminders">Start your trial</a></p>
   </div>
 </section>
 

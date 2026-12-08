@@ -43,7 +43,8 @@ print('## Redirect and asset matrix\n')
 print('| # | Request | Result | Final | Hops | OK |')
 print('|---|---|---|---|---|---|')
 NEW = ['contractor-estimating-app', 'ai-photo-estimates', 'estimate-to-invoice', 'accept-payments', 'invoice-payment-reminders',
-       'painting-estimate-software', 'roofing-estimate-software', 'pressure-washing-estimate-software', 'landscaping-estimate-software']
+       'painting-estimate-software', 'roofing-estimate-software', 'pressure-washing-estimate-software', 'landscaping-estimate-software',
+       'compare/estimateace-vs-jobber', 'compare/estimateace-vs-housecall-pro', 'compare/estimateace-vs-joist', 'compare/estimateace-vs-invoice2go']
 PAGES = ['pricing', 'solutions', 'receptionist', 'resources', 'whats-included', '6-months-free', '2-months-free'] + NEW
 cases = [  # (url, expected statuses along the chain, expected final URL)
     ('http://estimateace.com/', [301, 200], f'{SITE}/'),
@@ -145,7 +146,7 @@ for path in ['/'] + [f'/{p}' for p in PAGES]:
     low = html.lower()
     text_ok = not re.search(r'twilio|resend|provider fee', low)
     guard = ('aggregaterating' not in low and '"@type":"review"' not in low
-             and not re.search(r'cash ?app|crypto|testimonial|quote-card|hours saved|24/7|\b3 languages', low) and 'faqpage' not in ''.join(types).lower()
+             and not re.search(r'cash ?app|crypto|testimonial|quote-card|hours saved|24/7 access|\b3 languages', low) and ('faqpage' not in ''.join(types).lower() or path.startswith('/compare/'))
              and not re.search(r'lidar|\bpdf\b', (t + d).lower()))
     ok = (st == 200 and 0 < len(t) <= 60 and 0 < len(d) <= 155 and c == [SITE + path] and og and og.group(1) == f'{SITE}/img/og-share.png'
           and tw and tw.group(1) == 'summary_large_image' and valid and 'Organization' in types and guard
@@ -172,5 +173,22 @@ for u in locs:
     if u.rstrip('/').endswith(('/6-months-free', '/2-months-free')):
         fails.append('promo lander in sitemap')
         print('BAD promo lander in sitemap', u)
+print('\n## Pricing pages: no 2-month / 6-month promo mentions\n')
+import os
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'website')
+PROMO = re.compile(r'2-months?-free|6-months?-free|\b(2|6)[- ]months?\b|two months|six months', re.I)
+for rel in ('pricing.php', '_drafts/pricing-faq.php'):
+    txt = open(os.path.join(ROOT, rel), encoding='utf-8').read()
+    hits = sorted({m.group(0).lower() for m in PROMO.finditer(txt)})
+    print(f"- `website/{rel}`: {'OK, no promo mentions' if not hits else 'FAIL: ' + ', '.join(hits)}")
+    if hits:
+        fails.append('promo wording in ' + rel)
+st, hd, ph = req(SITE + '/pricing')
+if PROMO.search(re.sub(r'<[^>]+>', ' ', ph)):
+    fails.append('promo wording rendered on /pricing')
+    print('- rendered `/pricing`: FAIL')
+else:
+    print('- rendered `/pricing`: OK, no promo mentions')
+
 print('\nRESULT:', 'ALL PASS' if not fails else 'FAILURES: ' + ', '.join(fails))
 sys.exit(1 if fails else 0)

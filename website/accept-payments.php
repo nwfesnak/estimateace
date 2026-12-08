@@ -15,7 +15,7 @@ $app_url = 'https://app.estimateace.com';
     <h1>Let your customers pay the way they want to</h1>
     <p class="lead">A customer who wants to pay should be able to pay right now, from the phone in their hand. EstimateAce puts a payment page on every invoice and every deposit.</p>
     <div class="hero-actions" style="margin-top:1.25rem;">
-      <a class="btn btn-primary btn-lg" href="https://app.estimateace.com/trial">Start your trial</a>
+      <a class="btn btn-primary btn-lg" href="https://app.estimateace.com/trial?utm_source=website&amp;utm_medium=organic&amp;utm_campaign=seo&amp;utm_content=accept-payments">Start your trial</a>
     </div>
   </div>
 </section>
@@ -39,7 +39,7 @@ $app_url = 'https://app.estimateace.com';
     <p><strong>Can customers pay from their phone?</strong> Yes. The payment page works on a phone.</p>
     <p><strong>Who sets which methods show?</strong> You do.</p>
     <p><strong>Where can I read about fees and payouts?</strong> Card processing is handled by Stripe, so check Stripe's own pages for their terms.</p>
-    <p><a class="btn btn-primary btn-lg" href="https://app.estimateace.com/trial">Start your trial</a></p>
+    <p><a class="btn btn-primary btn-lg" href="https://app.estimateace.com/trial?utm_source=website&amp;utm_medium=organic&amp;utm_campaign=seo&amp;utm_content=accept-payments">Start your trial</a></p>
   </div>
 </section>
 

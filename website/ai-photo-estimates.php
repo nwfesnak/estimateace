@@ -15,7 +15,7 @@ $app_url = 'https://app.estimateace.com';
     <h1>AI photo estimates: start from your photos, not a blank page</h1>
     <p class="lead">You already take photos of every job. EstimateAce can use them to draft the estimate for you, so you start with real line items instead of a blank screen.</p>
     <div class="hero-actions" style="margin-top:1.25rem;">
-      <a class="btn btn-primary btn-lg" href="https://app.estimateace.com/trial">Start your trial</a>
+      <a class="btn btn-primary btn-lg" href="https://app.estimateace.com/trial?utm_source=website&amp;utm_medium=organic&amp;utm_campaign=seo&amp;utm_content=ai-photo-estimates">Start your trial</a>
     </div>
   </div>
 </section>
@@ -38,7 +38,7 @@ $app_url = 'https://app.estimateace.com';
     <p><strong>Will the AI price my jobs for me?</strong> It drafts lines and prices for you to review and edit. You decide what goes out.</p>
     <p><strong>Do I have to use it?</strong> No. You can build any estimate by hand or with Quick Lines.</p>
     <p><strong>What can I use it for?</strong> Any trade where photos help describe the work, such as <a href="/painting-estimate-software">painting</a>, <a href="/roofing-estimate-software">roofing</a>, <a href="/pressure-washing-estimate-software">pressure washing</a> and <a href="/landscaping-estimate-software">landscaping</a>.</p>
-    <p><a class="btn btn-primary btn-lg" href="https://app.estimateace.com/trial">Start your trial</a></p>
+    <p><a class="btn btn-primary btn-lg" href="https://app.estimateace.com/trial?utm_source=website&amp;utm_medium=organic&amp;utm_campaign=seo&amp;utm_content=ai-photo-estimates">Start your trial</a></p>
   </div>
 </section>
 

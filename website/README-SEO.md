@@ -26,7 +26,7 @@ Rules: unique title (about 60 characters max) and description (about 155 max); s
 Placeholders, not written yet. Each becomes a `*.php` page following "Adding a page":
 - **More feature pages** (waves 2 and 3): quick-lines, ai-renderings, online-estimate-approval, contractor-scheduling-app, crew-access, recurring-invoices, reports-and-csv, ai-receptionist rewrite.
 - **More trade pages**: plumbing, electrical, HVAC, remodeling, flooring, handyman, cleaning, fencing and others.
-- **Competitor comparison pages** (for example Jobber, Housecall Pro, Joist, Invoice2go): _not drafted. Copy is coming from Estimate Ace Ads. Put each at `/compare/<name>` or `/<name>-alternative`, and do not name a competitor until the go/no-go is given._
+- **Competitor comparison pages**: built as published pages in `compare/` (Nathan approved naming competitors): `/compare/estimateace-vs-jobber`, `/compare/estimateace-vs-housecall-pro`, `/compare/estimateace-vs-joist`, `/compare/estimateace-vs-invoice2go`. They are in the sitemap. Competitor facts come only from the Ads copy and its Sources list; recheck competitor prices before publishing.
 - **Pricing and FAQ page**: staged as an unpublished draft in `_drafts/pricing-faq.php` (answers filled from the live `pricing.php`; placeholders it could not answer were deleted). It does not replace the live `/pricing`.
 - **Articles / blog**: `/blog/...` pages are linked as plain text in the new pages until they exist.
 
@@ -46,3 +46,9 @@ Alternative with no DNS change: URL-prefix property with the HTML-file method (u
 - `/6-months-free` and `/2-months-free` carry `noindex, follow` and stay out of `sitemap.xml`.
 - Organization JSON-LD has `"sameAs": ["https://www.youtube.com/@EstimateAce"]`. The static `.html` pages carry a pasted copy of the head block, so if `includes/seo-head.php` changes, paste the new output into them by hand. Do not rerun the old generator script: it duplicates the block.
 - The SoftwareApplication offers ($29.99/month, $249/year) are kept as they are.
+
+## Decisions, Dec 8, 2026 (6:40 PM ET)
+- "Leave the promos off the pricing page": `pricing.php` and `_drafts/pricing-faq.php` have no 2-month or 6-month promo wording, no links to the promo landers and no free-promo add-on lines. `scripts/website-seo-check.py` fails if either file mentions them.
+- The SMS/email FAQ answer on `pricing.php` now uses the Ads wording (copy-fixes item 40): "Yes. EstimateAce includes the software you need to send estimates, invoices and reminders to your customers by email and text."
+- Trial links on the 9 new pages, the 4 comparison pages and the pricing/FAQ draft carry the UTM tags `utm_source=website&utm_medium=organic&utm_campaign=seo&utm_content=<slug>`.
+- copy-fixes items that remove "language translation" (10, 15, 22, 23, 31, 38) were NOT applied: translation is part of `pricing.php`'s current content, which Nathan said is correct.
