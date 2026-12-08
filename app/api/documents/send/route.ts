@@ -35,6 +35,11 @@ import {
   renderEmailDiscountText,
 } from '@/lib/client-estimate-display';
 import { effectiveLineItemColumns, lineItemDetailText } from '@/lib/line-item-columns';
+import {
+  withInvoiceNotificationSent,
+  type InvoiceNotificationChannel,
+} from '@/lib/invoice-notification-state';
+import { updateSettingsProfile } from '@/lib/invoice-notification-state-server';
 
 type LineItem = {
   description?: string;
@@ -635,6 +640,22 @@ export async function POST(request: NextRequest) {
       await claimSubscriptionMarker(admin, ownerUserId, 'first_document_sent_at');
     } catch (markerErr) {
       console.warn('documents/send first-send marker:', markerErr);
+    }
+
+    // Dashboard "Last notification" (time + channel) for invoices. Manual sends are logged even
+    // when the invoice's automatic reminders are paused. Best-effort: never affects the send.
+    if (documentType === 'invoice' && admin && invoiceNumber && invoiceNumber !== 'N/A') {
+      try {
+        const channels: InvoiceNotificationChannel[] = [];
+        if (emailsSent.length > 0) channels.push('email');
+        if (smsSent.length > 0) channels.push('sms');
+        const at = new Date().toISOString();
+        await updateSettingsProfile(admin, ownerUserId, (p) =>
+          withInvoiceNotificationSent(p, invoiceNumber, { at, channels, kind: 'manual' })
+        );
+      } catch (logErr) {
+        console.warn('documents/send invoice notification log:', logErr);
+      }
     }
 
     return NextResponse.json({
