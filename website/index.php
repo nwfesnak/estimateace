@@ -148,7 +148,7 @@ $app_url = 'https://app.estimateace.com';
             <li>Professional estimates & invoices</li>
             <li>Discounts, deposits, and approval flows</li>
             <li>Job photos and video attached to documents</li>
-            <li>Many languages built in</li>
+            <li>Translates into every language</li>
           </ul>
           <a class="btn btn-dark" href="/solutions#estimating">Explore estimating →</a>
         </div>
