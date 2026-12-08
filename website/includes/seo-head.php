@@ -26,7 +26,7 @@ $seo_d    = $page_description ?? 'EstimateAce is field service software for cont
 $e = static fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
 $ld = static fn(array $d) => '<script type="application/ld+json">' . json_encode($d, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) . '</script>';
 
-// Organization: the virtual mailbox is the only public address. No sameAs: the site shows no social profiles yet.
+// Organization: the virtual mailbox is the only public address. sameAs: the YouTube channel Nathan approved.
 $org = [
   '@context' => 'https://schema.org',
   '@type' => 'Organization',
@@ -34,6 +34,7 @@ $org = [
   'name' => 'EstimateAce',
   'url' => $ea_site . '/',
   'logo' => ['@type' => 'ImageObject', 'url' => $ea_site . '/icon-512.png', 'width' => 512, 'height' => 512],
+  'sameAs' => ['https://www.youtube.com/@EstimateAce'],
   'address' => [
     '@type' => 'PostalAddress',
     'streetAddress' => '631 Brawley School Rd, Ste 300 #1178',

@@ -27,11 +27,12 @@ Placeholders, not written yet. Each becomes a `*.php` page following "Adding a p
 - **More feature pages** (waves 2 and 3): quick-lines, ai-renderings, online-estimate-approval, contractor-scheduling-app, crew-access, recurring-invoices, reports-and-csv, ai-receptionist rewrite.
 - **More trade pages**: plumbing, electrical, HVAC, remodeling, flooring, handyman, cleaning, fencing and others.
 - **Competitor comparison pages** (for example Jobber, Housecall Pro, Joist, Invoice2go): _not drafted. Copy is coming from Estimate Ace Ads. Put each at `/compare/<name>` or `/<name>-alternative`, and do not name a competitor until the go/no-go is given._
-- **Pricing and FAQ page**: staged as an unpublished draft in `_drafts/pricing-faq.php` with open `[NATHAN: ...]` placeholders. It does not replace the live `/pricing` until Nathan fills them in.
+- **Pricing and FAQ page**: staged as an unpublished draft in `_drafts/pricing-faq.php` (answers filled from the live `pricing.php`; placeholders it could not answer were deleted). It does not replace the live `/pricing`.
 - **Articles / blog**: `/blog/...` pages are linked as plain text in the new pages until they exist.
 
 ## Held back until Nathan confirms
-- `_drafts/` is blocked on the web (403), kept out of the sitemap, and uploaded never. It holds the pricing/FAQ draft and `copy-fixes-nathan-gated.patch` (LiDAR, translation, App Store text and credit-count edits to the live pages). Apply with `git apply website/_drafts/copy-fixes-nathan-gated.patch` once approved.
+- `_drafts/` is blocked on the web (403), kept out of the sitemap, and uploaded never. It holds the pricing/FAQ draft (answers filled from the live `pricing.php`, still noindex) and `copy-fixes-nathan-gated.patch`.
+- **`copy-fixes-nathan-gated.patch` is SHELVED (Nathan, Dec 8, 2026).** Do not apply it. `pricing.php`'s current content (the 1,000 credits and translation) is correct, and the LiDAR text stays as it is. The patch would remove LiDAR, translation and the credit wording, so it stays in `_drafts/` for reference only.
 
 ## Google Search Console (DNS TXT, do not change DNS yet)
 1. Search Console, Add property, choose **Domain**, enter `estimateace.com`.
@@ -39,3 +40,9 @@ Placeholders, not written yet. Each becomes a `*.php` page following "Adding a p
 3. In the DNS zone for `estimateace.com`, add a record: Type `TXT`, Name/Host `@`, Value `google-site-verification=<token>`, TTL default. Keep the existing SPF TXT record. Add this as a separate TXT record.
 4. Wait for DNS to propagate, click Verify, then submit `https://estimateace.com/sitemap.xml`.
 Alternative with no DNS change: URL-prefix property with the HTML-file method (upload the verification file Google gives you to `public_html`).
+
+## Decisions, Dec 8, 2026 (6:37 PM ET)
+- SMS/email FAQ answer on `/pricing`: "Texts and emails are included with the software." No Twilio, Resend or provider-fee wording anywhere in `website/`.
+- `/6-months-free` and `/2-months-free` carry `noindex, follow` and stay out of `sitemap.xml`.
+- Organization JSON-LD has `"sameAs": ["https://www.youtube.com/@EstimateAce"]`. The static `.html` pages carry a pasted copy of the head block, so if `includes/seo-head.php` changes, paste the new output into them by hand. Do not rerun the old generator script: it duplicates the block.
+- The SoftwareApplication offers ($29.99/month, $249/year) are kept as they are.

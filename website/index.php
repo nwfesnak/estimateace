@@ -165,7 +165,7 @@ $app_url = 'https://app.estimateace.com';
           <ul class="feature-list">
             <li>Calendar with month view and appointment editing</li>
             <li>Client email notifications on booking & updates</li>
-            <li>SMS alerts via your Twilio number</li>
+            <li>SMS alerts to your clients</li>
             <li>Daily 8 AM reminder for tomorrow's jobs</li>
           </ul>
           <div class="stat-callout"><strong>Fewer no-shows</strong> when customers get professional confirmations instantly.</div>

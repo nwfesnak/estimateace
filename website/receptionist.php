@@ -11,7 +11,7 @@ $app_url = 'https://app.estimateace.com';
     <span class="eyebrow">AI Receptionist · Paid add-on</span>
     <h1>Keep one business number. Let AI answer when you can’t.</h1>
     <p class="lead">
-      Customers keep calling your existing line. You forward it to a private Twilio AI number.
+      Customers keep calling your existing line. You forward it to a private AI phone number.
       When AI answering is <strong>On</strong>, the receptionist greets callers, collects
       <strong>name, phone, and address</strong>, and logs leads in EstimateAce. When it’s
       <strong>Off</strong>, calls ring your host/cell silently — no “AI is off” announcement.

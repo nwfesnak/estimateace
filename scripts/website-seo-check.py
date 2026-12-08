@@ -135,14 +135,21 @@ for path in ['/'] + [f'/{p}' for p in PAGES]:
         except Exception as ex:  # noqa
             valid = False
             types.append(f'INVALID({ex})')
+    same_as = 'youtube.com/@EstimateAce' in html
+    robots_meta = re.search(r'<meta name="robots" content="(.*?)"', html)
+    if path in ('/6-months-free', '/2-months-free'):
+        robots_ok = bool(robots_meta) and robots_meta.group(1) == 'noindex, follow'
+    else:
+        robots_ok = not robots_meta or 'noindex' not in robots_meta.group(1)
     # JSON-LD guardrails: no ratings, no home address
     low = html.lower()
+    text_ok = not re.search(r'twilio|resend|provider fee', low)
     guard = ('aggregaterating' not in low and '"@type":"review"' not in low
              and not re.search(r'cash ?app|crypto|testimonial|quote-card|hours saved|24/7|\b3 languages', low) and 'faqpage' not in ''.join(types).lower()
              and not re.search(r'lidar|\bpdf\b', (t + d).lower()))
     ok = (st == 200 and 0 < len(t) <= 60 and 0 < len(d) <= 155 and c == [SITE + path] and og and og.group(1) == f'{SITE}/img/og-share.png'
           and tw and tw.group(1) == 'summary_large_image' and valid and 'Organization' in types and guard
-          and t not in titles and d not in descs)
+          and t not in titles and d not in descs and same_as and robots_ok and text_ok)
     titles[t] = descs[d] = path
     if not ok:
         fails.append('page ' + path)
@@ -161,5 +168,9 @@ for u in locs:
         print('BAD', u, st2, c)
 if bad:
     fails.append('sitemap entries')
+for u in locs:
+    if u.rstrip('/').endswith(('/6-months-free', '/2-months-free')):
+        fails.append('promo lander in sitemap')
+        print('BAD promo lander in sitemap', u)
 print('\nRESULT:', 'ALL PASS' if not fails else 'FAILURES: ' + ', '.join(fails))
 sys.exit(1 if fails else 0)
