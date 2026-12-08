@@ -89,6 +89,15 @@ export function sanitizeMeasurements(raw: unknown): RoomMeasurements | null {
   return any ? out : null;
 }
 
+/**
+ * True when the measurements are enough to build an estimate without photos
+ * (a floor, wall or perimeter figure). Door/window counts or a ceiling height alone are not.
+ */
+export function hasUsableMeasurements(m: RoomMeasurements | null | undefined): boolean {
+  if (!m) return false;
+  return [m.floorSqft, m.wallSqft, m.perimeterLf].some((v) => typeof v === 'number' && v > 0);
+}
+
 export function buildPhotoEstimatePrompt(input: {
   note?: string;
   tradeLabel: string;
@@ -98,8 +107,9 @@ export function buildPhotoEstimatePrompt(input: {
   photoCount: number;
 }): string {
   const m = input.measurements;
+  const lidar = m?.source === 'lidar';
   const meas = m
-    ? `\nMEASURED ON SITE${m.source === 'lidar' ? ' (LiDAR room scan — trust these over the photos)' : ''}: ` +
+    ? `\nMEASURED ON SITE${lidar ? ' (LiDAR room scan — trust these over the photos)' : ''}: ` +
       [
         m.floorSqft ? `floor ${m.floorSqft} sq ft` : '',
         m.wallSqft ? `walls ${m.wallSqft} sq ft (openings removed)` : '',
@@ -111,11 +121,22 @@ export function buildPhotoEstimatePrompt(input: {
         .filter(Boolean)
         .join(', ')
     : '';
-  return `You are a senior ${input.tradeLabel} estimator. Look at the ${input.photoCount} job-site photo(s) and write an itemized estimate a contractor can send.
+  const quantityRules = m
+    ? `
+Measured quantities (use them exactly, do not re-estimate from the photos):
+${m.floorSqft ? `- Floor or ceiling AREA lines (flooring, carpet, tile, ceiling paint, ceiling drywall): qty ${m.floorSqft}, unit SF.\n` : ''}${m.wallSqft ? `- WALL area lines (wall paint, primer, drywall, wallpaper): qty ${m.wallSqft}, unit SF (openings are already removed).\n` : ''}${m.perimeterLf ? `- Linear PERIMETER lines (baseboard, shoe molding, crown molding, wall-edge trim): qty ${m.perimeterLf}, unit LF.\n` : ''}${m.doors ? `- Lines priced per door: qty ${m.doors}, unit EA.\n` : ''}${m.windows ? `- Lines priced per window: qty ${m.windows}, unit EA.\n` : ''}- Scale the materials and labor hours on each of those lines to the measured quantity.
+- Work that covers only part of the room (a patch, a repair, one wall, one door) keeps its own smaller quantity.
+`
+    : '';
+  const intro =
+    input.photoCount > 0
+      ? `Look at the ${input.photoCount} job-site photo(s) and write an itemized estimate a contractor can send.`
+      : `There are NO photos for this job. Write an itemized estimate a contractor can send using only the room measurements and the contractor note below. If the note does not say what work is wanted, price the usual work for this trade in this room, and list what you assumed in "assumptions" and what to confirm in "questions".`;
+  return `You are a senior ${input.tradeLabel} estimator. ${intro}
 ${input.note ? `\nCONTRACTOR NOTE: ${input.note}` : ''}${meas}
 ${input.regionLabel ? `\nJob region: ${input.regionLabel}. Use US national-average material costs; the app adjusts for region.` : ''}
 ${input.priceMemoryPrompt ? `\n${input.priceMemoryPrompt}` : ''}
-
+${quantityRules}
 Rules:
 - One line per distinct piece of work (e.g. "Prep and paint walls", "Replace baseboard"). 1-${PHOTO_ESTIMATE_LIMITS.maxLines} lines.
 - Each line: qty + unit the customer sees (SF, LF, EA, SQ, HR, LS), the materials with qty/unit/unitCost (YOUR cost, before markup), and laborHours for that line.
@@ -239,6 +260,71 @@ export function priceLine(
   };
 }
 
+
+// ---------------------------------------------------------------------------------------
+// Measured quantities: conservative, deterministic fix-up of AI line quantities.
+// ---------------------------------------------------------------------------------------
+
+type MeasuredCategory = 'floor' | 'wall' | 'perimeter';
+
+const FLOOR_WORDS = /\b(floors?|flooring|carpet(ing)?|tiles?|tiling|vinyl|lvp|laminate|hardwood|subfloor|underlayment|ceilings?)\b/i;
+const WALL_WORDS = /\b(walls?|drywall|sheetrock|wallpaper|wainscot(ing)?)\b/i;
+const PERIMETER_WORDS = /\b(base ?boards?|shoe( molding| mould(ing)?)?|quarter round|crown( molding| mould(ing)?)?|trim)\b/i;
+/** Lines that clearly cover only part of a room, or something that isn't the room interior. */
+const PARTIAL_OR_OTHER = /\b(patch(es|ing)?|repairs?|spot|touch[- ]?ups?|sections?|partial|accent|damaged|stain(ed)?|exterior|outside|siding|roof(ing)?|fenc(e|ing)|deck|driveway|patio|garage|closets?|stairs?|stairwell|doors?|windows?|casing)\b/i;
+
+function normalizeUnit(unit: unknown): 'SF' | 'LF' | null {
+  const u = String(unit ?? '').toUpperCase().replace(/[.\s]/g, '');
+  if (u === 'SF' || u === 'SQFT') return 'SF';
+  if (u === 'LF' || u === 'LNFT' || u === 'LINFT') return 'LF';
+  return null;
+}
+
+/** Which measured quantity (if any) clearly belongs to this line. Null = leave it alone. */
+export function measuredCategoryForLine(description: unknown, unit: unknown): MeasuredCategory | null {
+  const d = String(description ?? '');
+  const u = normalizeUnit(unit);
+  if (!u || !d || PARTIAL_OR_OTHER.test(d)) return null;
+  if (u === 'LF') return PERIMETER_WORDS.test(d) && !FLOOR_WORDS.test(d) && !WALL_WORDS.test(d) ? 'perimeter' : null;
+  const floor = FLOOR_WORDS.test(d);
+  const wall = WALL_WORDS.test(d);
+  if (floor === wall) return null; // none, or "walls and ceiling": ambiguous
+  return floor ? 'floor' : 'wall';
+}
+
+/** AI quantity must be within this factor of the measured one, else the line is probably a sub-area. */
+export const MEASURED_QTY_MAX_FACTOR = 5;
+
+/**
+ * If a raw AI line is clearly a whole-room area or perimeter line, set its qty to the measured
+ * value and scale its materials and labor hours by the same ratio so the line total follows.
+ * Returns the line unchanged when it doesn't clearly match or the AI's own qty is far off.
+ */
+export function applyMeasuredQuantity(raw: unknown, m: RoomMeasurements | null | undefined): { line: unknown; changed: boolean } {
+  if (!m || !raw || typeof raw !== 'object') return { line: raw, changed: false };
+  const r = raw as Record<string, unknown>;
+  const cat = measuredCategoryForLine(r.description, r.unit);
+  if (!cat) return { line: raw, changed: false };
+  const target = cat === 'floor' ? m.floorSqft : cat === 'wall' ? m.wallSqft : m.perimeterLf;
+  if (typeof target !== 'number' || !(target > 0)) return { line: raw, changed: false };
+  const old = Number(r.qty);
+  if (!Number.isFinite(old) || old <= 0) return { line: raw, changed: false };
+  const ratio = target / old;
+  if (ratio > MEASURED_QTY_MAX_FACTOR || ratio < 1 / MEASURED_QTY_MAX_FACTOR) return { line: raw, changed: false };
+  if (Math.abs(ratio - 1) < 1e-9) return { line: raw, changed: false };
+  const scale = (v: unknown) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? Math.round(n * ratio * 100) / 100 : v;
+  };
+  const materials = (Array.isArray(r.materials) ? r.materials : []).map((mat) =>
+    mat && typeof mat === 'object' ? { ...(mat as Record<string, unknown>), qty: scale((mat as Record<string, unknown>).qty) } : mat
+  );
+  return {
+    line: { ...r, qty: target, laborHours: scale(r.laborHours), materials },
+    changed: true,
+  };
+}
+
 /** Normalize the whole AI answer into a priced, capped estimate. */
 export function buildPhotoEstimate(
   ai: Record<string, unknown>,
@@ -247,6 +333,8 @@ export function buildPhotoEstimate(
     markupPercent?: number | null;
     regional?: Pick<RegionalPricing, 'materialMultiplier' | 'laborMultiplier'> | null;
     priceMemory?: unknown;
+    /** Scanned or typed room measurements: whole-room area/perimeter lines use these quantities. */
+    measurements?: RoomMeasurements | null;
   }
 ): PhotoEstimateResult {
   const trade = tradeDefaults(opts.tradeId || str(ai.trade, 40).toLowerCase());
@@ -264,13 +352,19 @@ export function buildPhotoEstimate(
     materialMultiplier: opts.regional?.materialMultiplier || 1,
     priceMemory: memory,
   };
+  let measuredLines = 0;
+  const withMeasured = (l: unknown) => {
+    const out = applyMeasuredQuantity(l, opts.measurements);
+    if (out.changed) measuredLines += 1;
+    return out.line;
+  };
   const lines = (Array.isArray(ai.lines) ? ai.lines : [])
     .slice(0, PHOTO_ESTIMATE_LIMITS.maxLines)
-    .map((l) => priceLine(l, pricing))
+    .map((l) => priceLine(withMeasured(l), pricing))
     .filter((l): l is PricedLine => !!l);
   const upsells = (Array.isArray(ai.upsells) ? ai.upsells : [])
     .slice(0, PHOTO_ESTIMATE_LIMITS.maxUpsells)
-    .map((l) => priceLine(l, pricing))
+    .map((l) => priceLine(withMeasured(l), pricing))
     .filter((l): l is PricedLine => !!l);
   const conf = str(ai.confidence, 10).toLowerCase();
   const list = (v: unknown) =>
@@ -281,7 +375,16 @@ export function buildPhotoEstimate(
     confidence: conf === 'high' || conf === 'low' ? conf : 'medium',
     lines,
     upsells,
-    assumptions: list(ai.assumptions),
+    assumptions: [
+      ...(measuredLines > 0
+        ? [
+            `Quantities on ${measuredLines} line${measuredLines === 1 ? '' : 's'} use your ${
+              opts.measurements?.source === 'lidar' ? 'LiDAR scan' : 'room measurements'
+            }.`,
+          ]
+        : []),
+      ...list(ai.assumptions),
+    ].slice(0, 8),
     questions: list(ai.questions),
     laborRate,
     markupPercent,
@@ -372,6 +475,22 @@ export function validatePhotos(raw: unknown): { photos: string[] } | { error: st
   }
   if (totalChars > L.maxTotalChars) return { error: 'Photos are too large together. Use fewer photos.', status: 413 };
   return { photos };
+}
+
+/**
+ * Photos and/or room measurements. A scan-only (or typed-measurements-only) estimate is allowed;
+ * with neither photos nor usable measurements the request is rejected.
+ */
+export function validateEstimateInput(
+  rawPhotos: unknown,
+  measurements: RoomMeasurements | null | undefined
+): { photos: string[] } | { error: string; status: number } {
+  const list = Array.isArray(rawPhotos) ? rawPhotos : [];
+  if (list.length === 0) {
+    if (hasUsableMeasurements(measurements)) return { photos: [] };
+    return { error: 'Add a job photo or scan the room (or type its length and width).', status: 400 };
+  }
+  return validatePhotos(rawPhotos);
 }
 
 /** Finish ideas for the before/after rendering (tap to fill the notes box). */

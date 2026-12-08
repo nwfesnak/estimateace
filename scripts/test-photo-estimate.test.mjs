@@ -136,13 +136,13 @@ test('room scan is hidden off iOS (web / Android / node)', async () => {
   assert.equal(await R.isRoomScanAvailable(), false);
 });
 
-test('API route: auth, paywall, per-minute limit, one AI quota unit per photo', () => {
+test('API route: auth, paywall, per-minute limit, one AI quota unit per photo (at least one)', () => {
   const r = src('app/api/photo-estimate/route.ts');
   assert.match(r, /getUserFromRequest\(request\)/);
   assert.match(r, /enforceAppAccess\(user\.id\)/);
   assert.match(r, /rateLimit\(`photo-estimate:\$\{user\.id\}`/);
-  assert.match(r, /reserveAiQuota\(await workspaceOwnerId\(user\.id\), 'ai', photos\.length\)/);
-  assert.ok(r.indexOf('validatePhotos((') > 0 && r.indexOf('validatePhotos((') < r.indexOf('await reserveAiQuota('), 'bad input never burns quota');
+  assert.match(r, /reserveAiQuota\(await workspaceOwnerId\(user\.id\), 'ai', Math\.max\(1, photos\.length\)\)/);
+  assert.ok(r.indexOf('validateEstimateInput(') > 0 && r.indexOf('validateEstimateInput(') < r.indexOf('await reserveAiQuota('), 'bad input never burns quota');
 });
 
 test('native LiDAR plugin is wired into the iOS project', () => {

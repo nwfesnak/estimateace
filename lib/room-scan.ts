@@ -23,10 +23,15 @@ export type RoomScanResult = {
   floorAreaSource: 'floor' | 'walls';
 };
 
-type RoomScanPlugin = {
+export type RoomScanPlugin = {
   isSupported(): Promise<{ supported: boolean }>;
   scanRoom(): Promise<RoomScanResult>;
+  /** Closes an open scanner (added with the timeout fix; older app builds don't have it). */
+  cancelScan?(): Promise<unknown>;
 };
+
+/** Longest a whole scan may take (walking the room + the native 20 s finish step). */
+export const ROOM_SCAN_MAX_MS = 10 * 60_000;
 
 const RoomScan = registerPlugin<RoomScanPlugin>('RoomScan');
 
@@ -42,9 +47,78 @@ export async function isRoomScanAvailable(): Promise<boolean> {
   }
 }
 
-/** Opens the native scanner. Rejects with code "CANCELED" if the user closes it. */
-export function scanRoom(): Promise<RoomScanResult> {
-  return RoomScan.scanRoom();
+/** Error from the room scan with a machine-readable code ("CANCELED", "TIMEOUT", "SCAN_FAILED", ...). */
+export class RoomScanError extends Error {
+  code: string;
+  constructor(message: string, code: string) {
+    super(message);
+    this.name = 'RoomScanError';
+    this.code = code;
+  }
+}
+
+/**
+ * Runs scanRoom() on the given plugin with a safety timeout, so the UI can never wait forever.
+ * Settles exactly once: a late native result after a timeout is ignored. On timeout the scanner is
+ * asked to close (best effort; older builds without cancelScan just ignore it).
+ * Rejects with code "CANCELED" (user closed it), "TIMEOUT", or the native code/message.
+ */
+export function scanRoomWith(plugin: RoomScanPlugin, opts: { timeoutMs?: number } = {}): Promise<RoomScanResult> {
+  const timeoutMs = opts.timeoutMs ?? ROOM_SCAN_MAX_MS;
+  return new Promise<RoomScanResult>((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try {
+        void Promise.resolve(plugin.cancelScan?.()).catch(() => undefined);
+      } catch {
+        /* older build: no cancelScan */
+      }
+      reject(new RoomScanError('The room scan took too long. Try again, or type the measurements.', 'TIMEOUT'));
+    }, timeoutMs);
+    let call: Promise<RoomScanResult>;
+    try {
+      call = Promise.resolve(plugin.scanRoom());
+    } catch (e) {
+      call = Promise.reject(e);
+    }
+    call.then(
+      (result) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(result);
+      },
+      (e: unknown) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        const code = String((e as { code?: unknown })?.code || 'SCAN_FAILED');
+        const message = e instanceof Error && e.message ? e.message : 'Room scan failed.';
+        reject(new RoomScanError(message, code));
+      }
+    );
+  });
+}
+
+/** Opens the native scanner (with the safety timeout). */
+export function scanRoom(opts: { timeoutMs?: number } = {}): Promise<RoomScanResult> {
+  return scanRoomWith(RoomScan, opts);
+}
+
+/**
+ * What the UI should do with a failed scan: "canceled" = say nothing, keep the current
+ * measurements; "timeout" / "error" = show `message`, keep the current measurements.
+ */
+export function describeScanFailure(e: unknown): { kind: 'canceled' | 'timeout' | 'error'; message: string } {
+  const code = String((e as { code?: unknown })?.code || '');
+  if (code === 'CANCELED') return { kind: 'canceled', message: '' };
+  if (code === 'TIMEOUT') {
+    return { kind: 'timeout', message: 'The room scan took too long. Try again, or type the measurements.' };
+  }
+  const msg = e instanceof Error && e.message ? e.message : '';
+  return { kind: 'error', message: msg || 'Room scan failed. Try again, or type the measurements.' };
 }
 
 const r1 = (n: unknown) => {

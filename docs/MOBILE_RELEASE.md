@@ -154,6 +154,8 @@ It could not be compiled on Linux, so the **first Xcode build on the Mac is the 
    - After a few seconds the floor sq ft, wall sq ft, perimeter, ceiling height, doors and windows fill in.
 6. Check the numbers against a tape measure. Within about 5% is normal. Floor area is exact on iOS 17+; on iOS 16 it is approximated from the walls (a little high for L-shaped rooms).
 7. Test **Cancel**: the sheet closes and the measurements stay unchanged.
+   - **Scan-only estimate:** with no photos, after a scan (or typed measurements → *Use these measurements*) the **Build estimate from room measurements** button works. It costs the same AI credits as a one-photo estimate.
+   - **Timeout:** after **Done**, if RoomPlan hasn't finished in 20 seconds the scanner closes and the sheet shows "The room scan took too long to finish…". The next scan must open normally (no "A room scan is already open").
 8. On a non-Pro iPhone and on Android, the scan button must not appear. Typing length × width × height must still work.
 
 Privacy: the 3D scan never leaves the phone. Only the summary numbers (sq ft, feet, counts) are sent with the estimate request, so the App Privacy answers don't change.
