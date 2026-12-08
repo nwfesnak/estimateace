@@ -10,7 +10,8 @@ header_remove('X-Powered-By');
 
 $notify_email = 'support@estimateace.com';
 
-const EA_PAGES = ['/', '/index.php', '/pricing.php', '/solutions.php', '/resources.php', '/receptionist.php'];
+// Clean URLs first; the legacy .php paths stay allowed for visitors still on an old page.
+const EA_PAGES = ['/', '/pricing', '/solutions', '/resources', '/receptionist', '/index.php', '/pricing.php', '/solutions.php', '/resources.php', '/receptionist.php'];
 const EA_SOURCES = ['website', 'homepage', 'pricing', 'solutions', 'resources', 'receptionist'];
 const EA_PER_IP_PER_HOUR = 5;
 const EA_SITE_PER_HOUR = 40;
@@ -19,11 +20,11 @@ const EA_SITE_PER_DAY = 200;
 function ea_return_path(): string {
   $ref = (string)($_SERVER['HTTP_REFERER'] ?? '');
   $host = strtolower((string)parse_url($ref, PHP_URL_HOST));
-  $path = (string)(parse_url($ref, PHP_URL_PATH) ?: '/index.php');
+  $path = (string)(parse_url($ref, PHP_URL_PATH) ?: '/');
   if ($host !== '' && $host !== 'estimateace.com' && $host !== 'www.estimateace.com') {
-    return '/index.php';
+    return '/';
   }
-  return in_array($path, EA_PAGES, true) ? $path : '/index.php';
+  return in_array($path, EA_PAGES, true) ? $path : '/';
 }
 
 function ea_finish(string $query): void {
@@ -84,7 +85,7 @@ function ea_csv_cell(string $v): string {
 }
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
-  header('Location: /index.php', true, 302);
+  header('Location: /', true, 302);
   exit;
 }
 

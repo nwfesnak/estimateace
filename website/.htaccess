@@ -19,6 +19,11 @@ Options -Indexes
   Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://connect.facebook.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; font-src 'self' data: https://fonts.gstatic.com https://cdnjs.cloudflare.com; img-src 'self' data: blob: https://images.unsplash.com https://www.facebook.com https://*.facebook.com; connect-src 'self' https://app.estimateace.com https://www.facebook.com https://*.facebook.com https://connect.facebook.net; frame-src 'self' https://www.facebook.com; form-action 'self' https://app.estimateace.com; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; upgrade-insecure-requests"
 </IfModule>
 
+# Web app manifest
+<IfModule mod_mime.c>
+  AddType application/manifest+json .webmanifest
+</IfModule>
+
 # Lead lists, backups, notes and the PHP test file are never served
 <FilesMatch "\.(csv|log|sql|zip|tar|gz|bak|old|orig|ini|env|md)$">
   Require all denied
@@ -30,7 +35,43 @@ Options -Indexes
 <IfModule mod_rewrite.c>
   RewriteEngine On
   # Page fragments and private data: PHP includes them from disk; browsers get 403
-  RewriteRule ^(includes|data|estimateace-private)(/|$) - [F,L]
+  RewriteRule ^(includes|data|estimateace-private|_drafts)(/|$) - [F,L]
   # Hidden files (except Let's Encrypt / domain verification under .well-known)
   RewriteRule (^|/)\.(?!well-known(/|$)) - [F,L]
+
+  # ---- SEO: one canonical address (https://estimateace.com, no www, clean URLs) ----
+  # Redirects only run for GET/HEAD (never for the POST to /subscribe.php) and only for the
+  # estimateace.com hosts. They look at THE_REQUEST (the line the browser sent) so the internal
+  # clean-URL rewrite below can never trigger them again (no loops). Targets are absolute
+  # https://estimateace.com URLs, so a legacy URL on http/www still takes a single hop.
+  # The original query string (utm_*, promo, etc.) is kept on every redirect.
+
+  # 1) Duplicate home pages -> /
+  RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+  RewriteCond %{HTTP_HOST} ^(www\.)?estimateace\.com$ [NC]
+  RewriteCond %{THE_REQUEST} ^[A-Z]+\s/(index\.php|index\.html|marketing-landing\.html)(\?|\s) [NC]
+  RewriteRule ^(index\.php|index\.html|marketing-landing\.html)$ https://estimateace.com/ [R=301,L,NE]
+
+  # 2) .php / .html / trailing-slash variants -> clean URL
+  RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+  RewriteCond %{HTTP_HOST} ^(www\.)?estimateace\.com$ [NC]
+  RewriteCond %{THE_REQUEST} ^[A-Z]+\s/(pricing|solutions|receptionist|resources|whats-included|6-months-free|2-months-free|contractor-estimating-app|ai-photo-estimates|estimate-to-invoice|accept-payments|invoice-payment-reminders|painting-estimate-software|roofing-estimate-software|pressure-washing-estimate-software|landscaping-estimate-software)(\.php|\.html|/)(\?|\s) [NC]
+  RewriteRule ^(pricing|solutions|receptionist|resources|whats-included|6-months-free|2-months-free|contractor-estimating-app|ai-photo-estimates|estimate-to-invoice|accept-payments|invoice-payment-reminders|painting-estimate-software|roofing-estimate-software|pressure-washing-estimate-software|landscaping-estimate-software)(\.php|\.html|/)$ https://estimateace.com/$1 [R=301,L,NE]
+
+  # 3) www -> apex
+  RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+  RewriteCond %{HTTP_HOST} ^www\.estimateace\.com$ [NC]
+  RewriteRule ^ https://estimateace.com%{REQUEST_URI} [R=301,L,NE]
+
+  # 4) http -> https. Also honors X-Forwarded-Proto in case a proxy/CDN terminates TLS in front of Apache,
+  #    so an HTTPS visitor is never redirected again (loop guard).
+  RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+  RewriteCond %{HTTP_HOST} ^estimateace\.com$ [NC]
+  RewriteCond %{HTTPS} !=on
+  RewriteCond %{HTTP:X-Forwarded-Proto} !^https$ [NC]
+  RewriteRule ^ https://estimateace.com%{REQUEST_URI} [R=301,L,NE]
+
+  # 5) Clean URLs are served by the real file
+  RewriteRule ^(pricing|solutions|receptionist|resources|contractor-estimating-app|ai-photo-estimates|estimate-to-invoice|accept-payments|invoice-payment-reminders|painting-estimate-software|roofing-estimate-software|pressure-washing-estimate-software|landscaping-estimate-software)$ $1.php [L]
+  RewriteRule ^(whats-included|6-months-free|2-months-free)$ $1.html [L]
 </IfModule>

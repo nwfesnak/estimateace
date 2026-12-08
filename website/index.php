@@ -1,6 +1,8 @@
 <?php
-$page_title = 'EstimateAce | Quote From the Truck. Run the Job in One App.';
-$page_description = 'Scan a room with your iPhone. Get a priced estimate from photos. AI drafts priced, editable line items, with LiDAR room scan on Pro iPhones and AI concept renderings.';
+$page_title = 'Contractor Estimating and Invoicing App | EstimateAce';
+$page_description = 'Estimates, invoices, payments and scheduling for contractors. Quote from your phone with Quick Lines and AI photo estimates, then get approved and paid.';
+$page_path = '/';
+$page_schema = ['website', 'software'];
 include __DIR__ . '/includes/header.php';
 $app_url = 'https://app.estimateace.com';
 ?>
@@ -14,7 +16,7 @@ $app_url = 'https://app.estimateace.com';
       <p class="lead">Snap 1–5 job photos, add a note, and AI drafts priced, editable line items — including upsell suggestions you can keep or drop. Then invoices, scheduling, payments, and crew, in one app.</p>
       <div class="hero-actions">
         <a class="btn btn-primary btn-lg" href="<?= $app_url ?>/trial">14-Day Free Trial</a>
-        <a class="btn btn-outline btn-lg" href="/solutions.php">See how it works</a>
+        <a class="btn btn-outline btn-lg" href="/solutions">See how it works</a>
       </div>
       <div class="trust-row">
         <div class="trust-item"><strong>AI photo estimates</strong><span>1–5 photos + a note</span></div>
@@ -73,13 +75,13 @@ $app_url = 'https://app.estimateace.com';
       <p>Draft the quote on site, then send photos and job renders with the estimate so the customer can approve it.</p>
     </div>
     <div class="industry-chips" style="margin:0 0 1.75rem;">
-      <a href="/whats-included.html">AI quotes</a>
-      <a href="/whats-included.html">Photo estimates</a>
-      <a href="/whats-included.html">Job renders</a>
-      <a href="/whats-included.html">Receipt scans</a>
-      <a href="/whats-included.html">Language translation</a>
-      <a href="/whats-included.html">LiDAR room scan</a>
-      <a href="/receptionist.php">AI Receptionist (add-on)</a>
+      <a href="/whats-included">AI quotes</a>
+      <a href="/whats-included">Photo estimates</a>
+      <a href="/whats-included">Job renders</a>
+      <a href="/whats-included">Receipt scans</a>
+      <a href="/whats-included">Language translation</a>
+      <a href="/whats-included">LiDAR room scan</a>
+      <a href="/receptionist">AI Receptionist (add-on)</a>
     </div>
     <div class="scan-grid">
       <article class="scan-card">
@@ -146,10 +148,8 @@ $app_url = 'https://app.estimateace.com';
             <li>Professional estimates & invoices</li>
             <li>Discounts, deposits, and approval flows</li>
             <li>Job photos and video attached to documents</li>
-            <li>English, Spanish, and French built in</li>
           </ul>
-          <div class="stat-callout"><strong>Contractors report faster approvals</strong> when clients receive clear, branded quotes the same day.</div>
-          <a class="btn btn-dark" href="/solutions.php#estimating">Explore estimating →</a>
+          <a class="btn btn-dark" href="/solutions#estimating">Explore estimating →</a>
         </div>
         <div class="pillar-img">
           <img src="https://images.unsplash.com/photo-1600880292203-757bb62b4baf?auto=format&fit=crop&w=1100&q=80" alt="Contractor meeting with homeowner" />
@@ -169,7 +169,7 @@ $app_url = 'https://app.estimateace.com';
             <li>Daily 8 AM reminder for tomorrow's jobs</li>
           </ul>
           <div class="stat-callout"><strong>Fewer no-shows</strong> when customers get professional confirmations instantly.</div>
-          <a class="btn btn-dark" href="/solutions.php#scheduling">Explore scheduling →</a>
+          <a class="btn btn-dark" href="/solutions#scheduling">Explore scheduling →</a>
         </div>
         <div class="pillar-img">
           <img src="https://images.unsplash.com/photo-1517245386807-bb43f82c33c4?auto=format&fit=crop&w=1100&q=80" alt="Team planning schedule" />
@@ -183,13 +183,13 @@ $app_url = 'https://app.estimateace.com';
           <h3>Invoice, collect, and close out jobs</h3>
           <p>Convert approved estimates to invoices in one tap. Track outstanding balances, link payment methods you already use, and archive paid work for clean books.</p>
           <ul class="feature-list">
-            <li>Stripe, PayPal, Venmo, Zelle, Cash App, crypto links</li>
+            <li>Stripe, PayPal, Venmo, Zelle, check by mail</li>
             <li>Dashboard outstanding invoice totals</li>
             <li>Mark paid and archive completed jobs</li>
             <li>CSV export for your accountant</li>
           </ul>
           <div class="stat-callout"><strong>Get paid faster</strong> when clients can pay the way they prefer.</div>
-          <a class="btn btn-dark" href="/solutions.php#invoicing">Explore invoicing →</a>
+          <a class="btn btn-dark" href="/solutions#invoicing">Explore invoicing →</a>
         </div>
         <div class="pillar-img">
           <img src="https://images.unsplash.com/photo-1556740758-90de374c12ad?auto=format&fit=crop&w=1100&q=80" alt="Mobile payment" />
@@ -216,7 +216,7 @@ $app_url = 'https://app.estimateace.com';
             <li>AI Receptionist (paid add-on) — live phone answering via call forwarding; collects name, phone &amp; address</li>
           </ul>
           <div class="stat-callout"><strong>Price with confidence</strong> instead of guessing after a long day in the field.</div>
-          <a class="btn btn-dark" href="/receptionist.php">Meet AI Receptionist →</a>
+          <a class="btn btn-dark" href="/receptionist">Meet AI Receptionist →</a>
         </div>
         <div class="pillar-img">
           <img src="https://images.unsplash.com/photo-1486406146926-c627a92fd1ab?auto=format&fit=crop&w=1100&q=80" alt="Modern business technology" />
@@ -226,21 +226,6 @@ $app_url = 'https://app.estimateace.com';
   </div>
 </section>
 
-<section class="dark">
-  <div class="container">
-    <div class="section-head">
-      <h2>Built for contractors who run on hustle and precision</h2>
-      <p style="color:#94a3b8;">Real workflows. Real numbers. No fluff.</p>
-    </div>
-    <div class="stats-band">
-      <div><strong>10+</strong><span>Hours saved weekly on admin*</span></div>
-      <div><strong>1</strong><span>Platform from quote to payment</span></div>
-      <div><strong>3</strong><span>Languages supported</span></div>
-      <div><strong>24/7</strong><span>Access from any device</span></div>
-    </div>
-    <p style="text-align:center;margin-top:1.5rem;font-size:0.8rem;color:#64748b;">*Based on typical contractor workflows vs. paper + spreadsheets</p>
-  </div>
-</section>
 
 <section>
   <div class="container">
@@ -249,50 +234,20 @@ $app_url = 'https://app.estimateace.com';
       <h2>Proud partner to service pros across the trades</h2>
     </div>
     <div class="industry-chips">
-      <a href="/solutions.php#hvac">HVAC</a>
-      <a href="/solutions.php#plumbing">Plumbing</a>
-      <a href="/solutions.php#electrical">Electrical</a>
-      <a href="/solutions.php#remodeling">Remodeling</a>
-      <a href="/solutions.php#landscaping">Landscaping</a>
-      <a href="/solutions.php">Roofing</a>
-      <a href="/solutions.php">Handyman</a>
-      <a href="/solutions.php">Cleaning</a>
-      <a href="/solutions.php">Painting</a>
-      <a href="/solutions.php">Pool & Spa</a>
+      <a href="/solutions#hvac">HVAC</a>
+      <a href="/solutions#plumbing">Plumbing</a>
+      <a href="/solutions#electrical">Electrical</a>
+      <a href="/solutions#remodeling">Remodeling</a>
+      <a href="/solutions#landscaping">Landscaping</a>
+      <a href="/solutions">Roofing</a>
+      <a href="/solutions">Handyman</a>
+      <a href="/solutions">Cleaning</a>
+      <a href="/solutions">Painting</a>
+      <a href="/solutions">Pool & Spa</a>
     </div>
   </div>
 </section>
 
-<section class="soft">
-  <div class="container">
-    <div class="section-head">
-      <h2>Contractors on EstimateAce</h2>
-    </div>
-    <div class="testimonial-grid">
-      <article class="quote-card">
-        <p>"I send the estimate before I leave the driveway. Customers take me more seriously than the guy who says he'll email it tomorrow."</p>
-        <div class="quote-author">
-          <img class="avatar" src="https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&w=100&q=80" alt="" />
-          <div><strong>Marcus Reid</strong><span>Reid Electric · Charlotte, NC</span></div>
-        </div>
-      </article>
-      <article class="quote-card">
-        <p>"The AI pricing gives me a starting point on materials I would've forgotten—fasteners, consumables, all of it. I still control the final number."</p>
-        <div class="quote-author">
-          <img class="avatar" src="https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=100&q=80" alt="" />
-          <div><strong>Angela Torres</strong><span>Torres Remodeling · Austin, TX</span></div>
-        </div>
-      </article>
-      <article class="quote-card">
-        <p>"Calendar plus text reminders cut our no-shows way down. And I get a morning text with tomorrow's jobs—game changer."</p>
-        <div class="quote-author">
-          <img class="avatar" src="https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=100&q=80" alt="" />
-          <div><strong>James Cole</strong><span>Cole HVAC Services · Denver, CO</span></div>
-        </div>
-      </article>
-    </div>
-  </div>
-</section>
 
 <section>
   <div class="container">
@@ -312,7 +267,7 @@ $app_url = 'https://app.estimateace.com';
         <h3>Annual</h3>
         <div class="price">$249 <small>/yr</small></div>
         <p class="price-note">Best value for established shops.</p>
-        <a class="btn btn-primary btn-lg" href="/pricing.php" style="width:100%;">See full pricing</a>
+        <a class="btn btn-primary btn-lg" href="/pricing" style="width:100%;">See full pricing</a>
       </article>
     </div>
   </div>

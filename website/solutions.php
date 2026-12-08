@@ -1,6 +1,7 @@
 <?php
 $page_title = 'Solutions | EstimateAce for Home & Commercial Service Pros';
-$page_description = 'Photo estimates, LiDAR room scan on Pro iPhones, AI concept renderings, scheduling, invoicing, and field documentation for HVAC, plumbing, electrical, remodeling, and more.';
+$page_description = 'Estimates, invoices, scheduling and job documentation for painters, roofers, plumbers, electricians, HVAC pros and remodelers, with AI photo estimates.';
+$page_path = '/solutions';
 include __DIR__ . '/includes/header.php';
 $app_url = 'https://app.estimateace.com';
 ?>
@@ -34,7 +35,7 @@ $app_url = 'https://app.estimateace.com';
     <article class="card icon-card" id="estimating">
       <div class="icon">EST</div>
       <h3>Estimating & proposals</h3>
-      <p>Branded line-item estimates, terms, discounts, deposits, send preview, PDF export, and templates. Win jobs with clarity—not confusion.</p>
+      <p>Branded line-item estimates, terms, discounts, deposits, send preview, invoices, and templates. Win jobs with clarity, not confusion.</p>
     </article>
     <article class="card icon-card" id="ai-pricing">
       <div class="icon">AI</div>
@@ -54,7 +55,7 @@ $app_url = 'https://app.estimateace.com';
     <article class="card icon-card" id="payments">
       <div class="icon">$$$</div>
       <h3>Payments</h3>
-      <p>Link Stripe, PayPal, Venmo, Zelle, crypto processors, and more. You keep the processor relationship.</p>
+      <p>Link Stripe, PayPal, Venmo and Zelle, and list check-by-mail details. You keep the processor relationship.</p>
     </article>
     <article class="card icon-card" id="field">
       <div class="icon">JOB</div>
@@ -65,7 +66,7 @@ $app_url = 'https://app.estimateace.com';
       <div class="icon">📞</div>
       <h3>AI Receptionist</h3>
       <p>Paid add-on: forward your existing business number to a live AI line. It answers, collects name, phone, and address, and logs leads in EstimateAce.</p>
-      <p style="margin-top:0.75rem;"><a href="/receptionist.php">Learn more →</a></p>
+      <p style="margin-top:0.75rem;"><a href="/receptionist">Learn more →</a></p>
     </article>
   </div>
 </section>

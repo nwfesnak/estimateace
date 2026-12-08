@@ -1,6 +1,7 @@
 <?php
 $page_title = 'AI Receptionist | EstimateAce Call Assistant for Contractors';
 $page_description = 'Forward your existing business number to an EstimateAce AI line. It answers, collects name, phone, and address, and logs leads in your dashboard.';
+$page_path = '/receptionist';
 include __DIR__ . '/includes/header.php';
 $app_url = 'https://app.estimateace.com';
 ?>
@@ -17,7 +18,7 @@ $app_url = 'https://app.estimateace.com';
     </p>
     <div class="hero-actions" style="margin-top:1.25rem;">
       <a class="btn btn-primary btn-lg" href="<?= $app_url ?>">Open EstimateAce</a>
-      <a class="btn btn-outline btn-lg" href="/pricing.php">See plans</a>
+      <a class="btn btn-outline btn-lg" href="/pricing">See plans</a>
     </div>
   </div>
 </section>

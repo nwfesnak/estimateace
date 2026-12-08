@@ -1,0 +1,17 @@
+/* Long-form feature and trade pages (loaded only by pages that set $page_css). */
+.container.prose { width: min(var(--max), calc(100% - 2.5rem)); }
+.prose > * { max-width: 760px; }
+.prose h2 { font-size: 1.5rem; letter-spacing: -0.02em; color: var(--navy); margin: 2.25rem 0 0.75rem; }
+.prose h2:first-child { margin-top: 0; }
+.prose h3 { font-size: 1.1rem; color: var(--navy); margin: 1.5rem 0 0.4rem; }
+.prose p { color: var(--ink); line-height: 1.7; margin: 0 0 1rem; }
+.prose ul, .prose ol { margin: 0 0 1.25rem 1.25rem; color: var(--ink); line-height: 1.7; }
+.prose ul { list-style: disc; }
+.prose ol { list-style: decimal; }
+.prose li { margin-bottom: 0.4rem; }
+.prose a:not(.btn) { color: var(--brand-hover); text-decoration: underline; }
+.prose table { width: 100%; border-collapse: collapse; margin: 0 0 1.25rem; font-size: 0.95rem; }
+.prose th, .prose td { text-align: left; padding: 0.55rem 0.75rem; border-bottom: 1px solid var(--line); }
+.prose th { color: var(--navy); background: var(--bg-soft); }
+.prose .btn { margin: 0.5rem 0 1rem; }
+.draft-banner { background: #fef3c7; color: #78350f; padding: 0.75rem 0; font-size: 0.9rem; text-align: center; }

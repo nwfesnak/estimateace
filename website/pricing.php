@@ -1,6 +1,8 @@
 <?php
 $page_title = 'Pricing | EstimateAce — AI Estimates from $29.99/mo';
-$page_description = 'Photo estimates, LiDAR room scan on Pro iPhones, and AI concept renderings — plus unlimited estimates, invoices, scheduling, and payments. $29.99/month or $249/year. 14-day free trial.';
+$page_description = 'Estimates, invoices, scheduling and payments for contractors in one app, with AI photo estimates and renderings. Start a trial.';
+$page_path = '/pricing';
+$page_schema = ['software'];
 include __DIR__ . '/includes/header.php';
 $app_url = 'https://app.estimateace.com';
 $monthly = 29.99;
@@ -13,7 +15,7 @@ $savings = round($monthly * 12 - $annual, 2);
     <span class="eyebrow">Pricing</span>
     <h1>AI estimating at a tool price</h1>
     <p class="lead">Scan a room with your iPhone. Get a priced estimate from photos. Polished scopes, invoices, and ops — one plan, with 1,000 EA credits for AI each month.</p>
-    <p style="margin:1rem 0 0;"><a href="/whats-included.html">See what's included</a> — 1,000 EA credits for AI each month (AI quotes, photo estimates, job renders, receipt scans, translation), LiDAR room scan, the AI Phone Receptionist add-on, and credit packs.</p>
+    <p style="margin:1rem 0 0;"><a href="/whats-included">See what's included</a> — 1,000 EA credits for AI each month (AI quotes, photo estimates, job renders, receipt scans, translation), LiDAR room scan, the AI Phone Receptionist add-on, and credit packs.</p>
   </div>
 </section>
 
@@ -34,8 +36,7 @@ $savings = round($monthly * 12 - $annual, 2);
           <li>Photo, video & receipt capture</li>
           <li>Payment provider linking</li>
           <li>PWA — install on home screen</li>
-          <li>English, Spanish & French</li>
-          <li>1,000 EA credits for AI each month — <a href="/whats-included.html">see what's included</a></li>
+          <li>1,000 EA credits for AI each month — <a href="/whats-included">see what's included</a></li>
         </ul>
         <a class="btn btn-outline btn-lg" href="<?= $app_url ?>/trial?plan=monthly" style="width:100%;">Start Monthly</a>
       </article>
@@ -49,7 +50,7 @@ $savings = round($monthly * 12 - $annual, 2);
           <li>Locked annual rate</li>
           <li>Best for established crews</li>
           <li>Priority onboarding resources</li>
-          <li>Same 1,000 EA credits for AI each month — <a href="/whats-included.html">see what's included</a></li>
+          <li>Same 1,000 EA credits for AI each month — <a href="/whats-included">see what's included</a></li>
           <li>Appointment reminders included</li>
           <li>Export & archive included</li>
         </ul>

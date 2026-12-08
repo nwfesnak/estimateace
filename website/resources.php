@@ -1,6 +1,7 @@
 <?php
 $page_title = 'Resources | EstimateAce Contractor Guides';
-$page_description = 'Guides for photo estimates, LiDAR room scans, concept renderings, pricing, scheduling, and getting paid — written for tradespeople.';
+$page_description = 'Guides for estimating, pricing, scheduling and getting paid, written for tradespeople. Photo estimates, renderings, invoices and payments.';
+$page_path = '/resources';
 include __DIR__ . '/includes/header.php';
 $app_url = 'https://app.estimateace.com';
 ?>
