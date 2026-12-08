@@ -50,13 +50,14 @@ $page_faqs = array_map(static fn($f) => ['q' => html_entity_decode($f[0], ENT_QU
         <ul class="feature-list" style="margin-bottom:1.5rem;">
           <li>Unlimited estimates & invoices</li>
           <li>Photo estimates: 1–5 photos + a note, priced &amp; editable</li>
-          <li>AI quotes, job renders and receipt scans</li>
+          <li>AI quotes, job renders, receipt scans, and language translation</li>
           <li>LiDAR room scan in the iPhone app on LiDAR-equipped Pro iPhones (iPhone 12 Pro or newer Pro models, iOS 16+). Other devices enter measurements by hand</li>
           <li>AI concept renderings (job renders), labelled for customers</li>
           <li>Calendar & client notifications</li>
           <li>Photo, video & receipt capture</li>
           <li>Payment provider linking</li>
           <li>PWA — install on home screen</li>
+          <li>English, Spanish &amp; French</li>
           <li>1,000 EA credits for AI each month — <a href="/whats-included">see what's included</a></li>
         </ul>
         <a class="btn btn-outline btn-lg" href="<?= $app_url ?>/trial?plan=monthly&amp;<?= $utm ?>" style="width:100%;">Start Monthly</a>
