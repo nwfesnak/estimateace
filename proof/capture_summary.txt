@@ -1,0 +1,54 @@
+X Pixel conversion capture — local production builds, mocked Supabase (127.0.0.1:54321), every request to
+static.ads-twitter.com / analytics.twitter.com / t.co intercepted by Playwright and stubbed (nothing reached X).
+Flows: A = 6-month promo signup on /trial (session returned) -> hard redirect to /?trial=started -> app cleans URL to /
+       B = card-required trial: return from Stripe Checkout /?billing=success&trial_signup=1
+       C = email-confirm return for 6-month promo (/?plan=monthly&promo=6mo, /api/billing/status returns signupConversion=6mo)
+txn_id=rl081 is the base-tag PageView/Site visit (config). txn_id=tw-rl081-rl0r3 = Trial signup. txn_id=tw-rl081-rl0r5 = Promo spot claim.
+
+===== baseline (uwt.js stub delay 0 ms)
+  A_promo_claim        page=/trial?promo=6mo                         GET t.co/1/i/adsct     txn_id=rl081 event={}
+  A_promo_claim        page=/trial?promo=6mo                         GET t.co/i/adsct       txn_id=rl081 event=None | events=[["autobuttonclick",{"value":"Start 6-month free trial"}]] | hashed PII params (X auto advanced matching): email_address,phone_number,first_name,last_name
+  A_promo_claim        page=/trial?promo=6mo                         GET t.co/1/i/adsct     txn_id=tw-rl081-rl0r5 event={} | hashed PII params (X auto advanced matching): email_address,phone_number,first_name,last_name
+  A_promo_claim        page=/                                        GET t.co/1/i/adsct     txn_id=rl081 event={}
+  A_promo_claim        page=/                                        GET t.co/1/i/adsct     txn_id=rl081 event={}
+  B_trial_signup       page=/                                        GET t.co/1/i/adsct     txn_id=rl081 event={}
+  B_trial_signup       page=/                                        GET t.co/1/i/adsct     txn_id=tw-rl081-rl0r3 event={}
+  B_trial_signup       page=/                                        GET t.co/1/i/adsct     txn_id=rl081 event={}
+  C_email_confirm_promo page=/?plan=monthly&promo=6mo                 GET t.co/1/i/adsct     txn_id=rl081 event={}
+  C_email_confirm_promo page=/?plan=monthly&promo=6mo                 GET t.co/1/i/adsct     txn_id=tw-rl081-rl0r5 event={}
+
+===== fix (uwt.js stub delay 0 ms)
+  A_promo_claim        page=/trial?promo=6mo                         GET t.co/1/i/adsct     txn_id=rl081 event={}
+  A_promo_claim        page=/trial?promo=6mo                         GET t.co/i/adsct       txn_id=rl081 event=None | events=[["autobuttonclick",{"value":"Start 6-month free trial"}]] | hashed PII params (X auto advanced matching): email_address,phone_number,first_name,last_name
+  A_promo_claim        page=/?trial=started&plan=monthly&promo=6mo   GET t.co/1/i/adsct     txn_id=rl081 event={}
+  A_promo_claim        page=/                                        GET t.co/1/i/adsct     txn_id=tw-rl081-rl0r5 event={"conversion_id":"573a7420-bbd3-44dc-bce5-9dce8b28b213"}
+  A_promo_claim        page=/                                        GET t.co/1/i/adsct     txn_id=rl081 event={}
+  B_trial_signup       page=/                                        GET t.co/1/i/adsct     txn_id=rl081 event={}
+  B_trial_signup       page=/                                        GET t.co/1/i/adsct     txn_id=tw-rl081-rl0r3 event={"conversion_id":"9c706a56-3da0-4d05-bc2f-f83b91ebd425"}
+  B_trial_signup       page=/                                        GET t.co/1/i/adsct     txn_id=rl081 event={}
+  C_email_confirm_promo page=/?plan=monthly&promo=6mo                 GET t.co/1/i/adsct     txn_id=rl081 event={}
+  C_email_confirm_promo page=/?plan=monthly&promo=6mo                 GET t.co/1/i/adsct     txn_id=tw-rl081-rl0r5 event={"conversion_id":"a29def28-9256-40a8-977f-c4f4ecbc0b74"}
+
+===== baseline_slowuwt (uwt.js stub delay 3000 ms)
+  A_promo_claim        page=/trial?promo=6mo                         GET t.co/1/i/adsct     txn_id=rl081 event={}
+  A_promo_claim        page=/trial?promo=6mo                         GET t.co/i/adsct       txn_id=rl081 event=None | events=[["autobuttonclick",{"value":"Start 6-month free trial"}]] | hashed PII params (X auto advanced matching): email_address,phone_number,first_name,last_name
+  A_promo_claim        page=/trial?promo=6mo                         GET t.co/1/i/adsct     txn_id=tw-rl081-rl0r5 event={} | hashed PII params (X auto advanced matching): email_address,phone_number,first_name,last_name
+  A_promo_claim        page=/                                        GET t.co/1/i/adsct     txn_id=rl081 event={}
+  A_promo_claim        page=/                                        GET t.co/1/i/adsct     txn_id=rl081 event={}
+  B_trial_signup       page=/                                        GET t.co/1/i/adsct     txn_id=rl081 event={}
+  B_trial_signup       page=/                                        GET t.co/1/i/adsct     txn_id=tw-rl081-rl0r3 event={}
+  B_trial_signup       page=/                                        GET t.co/1/i/adsct     txn_id=rl081 event={}
+  C_email_confirm_promo page=/?plan=monthly&promo=6mo                 GET t.co/1/i/adsct     txn_id=rl081 event={}
+  C_email_confirm_promo page=/?plan=monthly&promo=6mo                 GET t.co/1/i/adsct     txn_id=tw-rl081-rl0r5 event={}
+
+===== fix_slowuwt (uwt.js stub delay 3000 ms)
+  A_promo_claim        page=/trial?promo=6mo                         GET t.co/1/i/adsct     txn_id=rl081 event={}
+  A_promo_claim        page=/trial?promo=6mo                         GET t.co/i/adsct       txn_id=rl081 event=None | events=[["autobuttonclick",{"value":"Start 6-month free trial"}]] | hashed PII params (X auto advanced matching): email_address,phone_number,first_name,last_name
+  A_promo_claim        page=/                                        GET t.co/1/i/adsct     txn_id=rl081 event={}
+  A_promo_claim        page=/                                        GET t.co/1/i/adsct     txn_id=tw-rl081-rl0r5 event={"conversion_id":"ae6eeac1-75c8-42f7-9c40-ae66854926a7"}
+  A_promo_claim        page=/                                        GET t.co/1/i/adsct     txn_id=rl081 event={}
+  B_trial_signup       page=/                                        GET t.co/1/i/adsct     txn_id=rl081 event={}
+  B_trial_signup       page=/                                        GET t.co/1/i/adsct     txn_id=tw-rl081-rl0r3 event={"conversion_id":"e13286dc-ae10-4d6a-aa68-f8056d857c36"}
+  B_trial_signup       page=/                                        GET t.co/1/i/adsct     txn_id=rl081 event={}
+  C_email_confirm_promo page=/?plan=monthly&promo=6mo                 GET t.co/1/i/adsct     txn_id=rl081 event={}
+  C_email_confirm_promo page=/?plan=monthly&promo=6mo                 GET t.co/1/i/adsct     txn_id=tw-rl081-rl0r5 event={"conversion_id":"5590c4b3-72a8-4ebc-99d9-6536046ecf70"}

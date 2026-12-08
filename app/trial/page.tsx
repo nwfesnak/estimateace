@@ -353,9 +353,13 @@ function TrialForm() {
         }
 
         // 6-month promo signup succeeded: Meta + X Pixel conversions (website only, once).
+        // The X conversion is stored as pending and sent on the next page (?trial=started),
+        // because the hard redirect below can cancel an X event queued on this page.
         if (cappedOffer && trialStarted) {
           trackSignupConversion(data.session.user.id, '6mo');
-          trackXPromoClaim(data.session.user.id);
+          trackXPromoClaim(data.session.user.id, undefined, undefined, {
+            deferUntilNextPage: true,
+          });
         }
         setInfo('Account created — starting your free trial…');
         clearSignupForm();

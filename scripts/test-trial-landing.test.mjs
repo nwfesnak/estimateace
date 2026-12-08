@@ -217,7 +217,7 @@ test('sign-up behavior untouched: promo + UTM pass-through, signup-check, Turnst
   // analytics: pixels fire exactly once, on a started 6-month trial
   assert.equal((page.match(/trackSignupConversion\(/g) || []).length, 1);
   assert.equal((page.match(/trackXPromoClaim\(/g) || []).length, 1);
-  assert.match(page, /if \(cappedOffer && trialStarted\) \{\n\s+trackSignupConversion\(data\.session\.user\.id, '6mo'\);\n\s+trackXPromoClaim\(data\.session\.user\.id\);/);
+  assert.match(page, /if \(cappedOffer && trialStarted\) \{\n\s+trackSignupConversion\(data\.session\.user\.id, '6mo'\);\n\s+trackXPromoClaim\(data\.session\.user\.id, undefined, undefined, \{\n\s+deferUntilNextPage: true,\n\s+\}\);/);
   // plan prices, billing notice, native-app notice and membership-only copy remain in the form
   assert.match(page, /const planPrice = plan === 'yearly' \? '\$249\/year' : '\$29\.99\/month';/);
   assert.match(page, /if \(nativeApp\) return <NativeSignupNotice \/>;/);
