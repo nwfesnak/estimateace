@@ -36,7 +36,7 @@ $page_faqs = array_map(static fn($f) => ['q' => html_entity_decode($f[0], ENT_QU
     <span class="eyebrow">Pricing</span>
     <h1>AI estimating at a tool price</h1>
     <p class="lead">Scan a room with your iPhone. Get a priced estimate from photos. Polished scopes, invoices, and ops — one plan, with 1,000 EA credits for AI each month.</p>
-    <p style="margin:1rem 0 0;"><a href="/whats-included">See what's included</a> — 1,000 EA credits for AI each month (AI quotes, photo estimates, job renders, receipt scans), LiDAR room scan, the AI Phone Receptionist add-on, and credit packs.</p>
+    <p style="margin:1rem 0 0;"><a href="/whats-included">See what's included</a> — 1,000 EA credits for AI each month (AI quotes, photo estimates, job renders, receipt scans, translation), LiDAR room scan, the AI Phone Receptionist add-on, and credit packs.</p>
   </div>
 </section>
 
