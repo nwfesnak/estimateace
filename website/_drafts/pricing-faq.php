@@ -57,7 +57,7 @@ $page_faqs = array_map(static fn($f) => ['q' => html_entity_decode($f[0], ENT_QU
           <li>Photo, video & receipt capture</li>
           <li>Payment provider linking</li>
           <li>PWA — install on home screen</li>
-          <li>English, Spanish &amp; French</li>
+          <li>Translation in many languages</li>
           <li>1,000 EA credits for AI each month — <a href="/whats-included">see what's included</a></li>
         </ul>
         <a class="btn btn-outline btn-lg" href="<?= $app_url ?>/trial?plan=monthly&amp;<?= $utm ?>" style="width:100%;">Start Monthly</a>

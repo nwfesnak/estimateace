@@ -36,7 +36,7 @@ $savings = round($monthly * 12 - $annual, 2);
           <li>Photo, video & receipt capture</li>
           <li>Payment provider linking</li>
           <li>PWA — install on home screen</li>
-          <li>English, Spanish & French</li>
+          <li>Translation in many languages</li>
           <li>1,000 EA credits for AI each month — <a href="/whats-included">see what's included</a></li>
         </ul>
         <a class="btn btn-outline btn-lg" href="<?= $app_url ?>/trial?plan=monthly" style="width:100%;">Start Monthly</a>
