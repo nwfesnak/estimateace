@@ -3,7 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { PWA_THEME_COLOR } from "@/lib/pwa-icon";
 import "./globals.css";
 import { NativeAppBridge } from "@/components/NativeAppBridge";
-import Script from "next/script";
+import { XPixelPendingFlush } from "@/components/XPixelPendingFlush";
 import { readXPixelConfig } from "@/lib/x-pixel";
 import { NATIVE_UA_TOKEN } from "@/lib/native-app-shared";
 
@@ -74,23 +74,25 @@ export default function RootLayout({
             alt=""
           />
         </noscript>
-      </head>
-      <body className="min-h-full flex flex-col bg-[#ffffff]">
-        {children}
-        <NativeAppBridge />
-        {/* X pixel: website only, and only when a pixel id is configured.
-            Built-in default is rl081; NEXT_PUBLIC_X_PIXEL_DISABLED=1 or an
-            empty NEXT_PUBLIC_X_PIXEL_ID turns it off. Not loaded inside the
-            iOS / Android app (same native-app guard as the Meta pixel). */}
+        {/* X pixel base tag: plain inline <script> in <head> so the twq stub exists and
+            uwt.js starts loading while the HTML is parsed (next/script afterInteractive
+            only ran it after hydration). Website only, and only when a pixel id is
+            configured. Built-in default is rl081; NEXT_PUBLIC_X_PIXEL_DISABLED=1 or an
+            empty NEXT_PUBLIC_X_PIXEL_ID turns it off. Not loaded inside the iOS / Android
+            app (same native-app guard as the Meta pixel). */}
         {X_PIXEL_ID ? (
-          <Script
+          <script
             id="x-pixel"
-            strategy="afterInteractive"
             dangerouslySetInnerHTML={{
               __html: `if(!document.documentElement.classList.contains('native-app')){!function(e,t,n,s,u,a){e.twq||(s=e.twq=function(){s.exe?s.exe.apply(s,arguments):s.queue.push(arguments);},s.version='1.1',s.queue=[],u=t.createElement(n),u.async=!0,u.src='https://static.ads-twitter.com/uwt.js',a=t.getElementsByTagName(n)[0],a.parentNode.insertBefore(u,a))}(window,document,'script');twq('config',${JSON.stringify(X_PIXEL_ID)});}`,
             }}
           />
         ) : null}
+      </head>
+      <body className="min-h-full flex flex-col bg-[#ffffff]">
+        {children}
+        <NativeAppBridge />
+        <XPixelPendingFlush />
       </body>
     </html>
   );

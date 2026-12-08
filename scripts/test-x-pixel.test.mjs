@@ -31,11 +31,14 @@ function memStorage(initial = {}) {
   };
 }
 
-function fakeWindow({ native = false, capacitor = false, ua = 'Mozilla/5.0', twq = true, storage } = {}) {
+function fakeWindow({ native = false, capacitor = false, ua = 'Mozilla/5.0', twq = true, loaded = true, storage } = {}) {
+  // loaded: uwt.js has run, so the stub has been replaced and twq.exe exists.
   const events = [];
   return {
     events,
-    twq: twq ? (...args) => events.push(args) : undefined,
+    twq: twq
+      ? Object.assign((...args) => events.push(args), loaded ? { exe: async () => {} } : {})
+      : undefined,
     localStorage: storage || memStorage(),
     document: { documentElement: { classList: { contains: (c) => native && c === 'native-app' } } },
     navigator: { userAgent: ua },
@@ -88,13 +91,20 @@ test('pixel: defaults fire a single trial event and a single promo event with no
   const win = fakeWindow();
   assert.equal(X.trackXTrialSignup(UID, win, ON), true);
   assert.equal(X.trackXPromoClaim(UID, win, ON), true);
-  assert.deepEqual(win.events, [
-    ['event', 'tw-rl081-rl0r3', {}],
-    ['event', 'tw-rl081-rl0r5', {}],
+  assert.equal(win.events.length, 2);
+  assert.deepEqual(win.events.map((e) => e.slice(0, 2)), [
+    ['event', 'tw-rl081-rl0r3'],
+    ['event', 'tw-rl081-rl0r5'],
   ]);
+  for (const e of win.events) {
+    assert.deepEqual(Object.keys(e[2]), ['conversion_id']);
+    assert.ok(typeof e[2].conversion_id === 'string' && e[2].conversion_id.length >= 8);
+  }
+  assert.notEqual(win.events[0][2].conversion_id, win.events[1][2].conversion_id);
   // reload / re-render / billing poll: no double count
   assert.equal(X.trackXTrialSignup(UID, win, ON), false);
   assert.equal(X.trackXPromoClaim(UID, win, ON), false);
+  assert.equal(X.flushPendingXConversions(win, ON), 0);
   assert.equal(win.events.length, 2);
 
   const payload = JSON.stringify(win.events);
@@ -105,7 +115,51 @@ test('pixel: defaults fire a single trial event and a single promo event with no
   assert.equal(win.localStorage.getItem(`${X.X_PROMO_PIXEL_MARKER_PREFIX}${UID}`) != null, true);
 });
 
-test('pixel: kill switch and missing twq mean no events; empty event id is a no-op', () => {
+test('pixel: conversion recorded before uwt.js loads is kept pending and sent once the library is ready', () => {
+  const storage = memStorage();
+  const stubOnly = fakeWindow({ loaded: false, storage });
+  assert.equal(X.trackXTrialSignup(UID, stubOnly, ON), false);
+  assert.equal(stubOnly.events.length, 0, 'never handed to the base-tag stub queue');
+  const pending = JSON.parse(storage.getItem(X.X_PENDING_PIXEL_KEY));
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0].kind, 'trial');
+  assert.equal(JSON.stringify(pending).includes(UID), false, 'pending list holds no account id');
+
+  // Same document, library loads: flush sends it with the stored conversion_id.
+  stubOnly.twq.exe = async () => {};
+  assert.equal(X.flushPendingXConversions(stubOnly, ON), 1);
+  assert.deepEqual(stubOnly.events, [['event', 'tw-rl081-rl0r3', { conversion_id: pending[0].conversionId }]]);
+  assert.equal(X.flushPendingXConversions(stubOnly, ON), 0);
+});
+
+test('pixel: missing twq still records the conversion as pending (sent later), no marker loss', () => {
+  const storage = memStorage();
+  const noTwq = fakeWindow({ twq: false, storage });
+  assert.equal(X.trackXPromoClaim(UID, noTwq, ON), false);
+  assert.equal(JSON.parse(storage.getItem(X.X_PENDING_PIXEL_KEY)).length, 1);
+});
+
+test('pixel: deferred promo claim (before /trial hard redirect) is sent only after the next full page load', async () => {
+  const storage = memStorage();
+  const page1 = Object.assign(fakeWindow({ storage }));
+  assert.equal(X.trackXPromoClaim(UID, page1, ON, { deferUntilNextPage: true }), false);
+  assert.equal(page1.events.length, 0);
+  assert.equal(X.flushPendingXConversions(page1, ON), 0, 'same page: stays pending');
+
+  // Next full page load in the same tab, same localStorage / sessionStorage.
+  X.__resetXPixelDocSeqForTests();
+  const X2 = X;
+  const page2 = Object.assign(fakeWindow({ storage }));
+  assert.equal(X2.flushPendingXConversions(page2, ON), 1);
+  assert.deepEqual(page2.events.map((e) => e.slice(0, 2)), [['event', 'tw-rl081-rl0r5']]);
+  assert.ok(page2.events[0][2].conversion_id);
+  // Reload of the landing page: nothing left to send; re-recording is blocked by the marker.
+  assert.equal(X2.flushPendingXConversions(page2, ON), 0);
+  assert.equal(X2.trackXPromoClaim(UID, page2, ON), false);
+  assert.equal(page2.events.length, 1);
+});
+
+test('pixel: kill switch means no events and nothing pending; empty event id is a no-op', () => {
   const disabledWin = fakeWindow();
   assert.equal(X.canTrackXPixel(disabledWin, { NEXT_PUBLIC_X_PIXEL_DISABLED: '1' }), false);
   assert.equal(X.trackXTrialSignup(UID, disabledWin, { NEXT_PUBLIC_X_PIXEL_DISABLED: '1' }), false);
@@ -113,9 +167,6 @@ test('pixel: kill switch and missing twq mean no events; empty event id is a no-
   assert.equal(disabledWin.events.length, 0);
   assert.equal(disabledWin.localStorage.getItem(`${X.X_TRIAL_PIXEL_MARKER_PREFIX}${UID}`), null);
 
-  const noTwq = fakeWindow({ twq: false });
-  assert.equal(X.trackXTrialSignup(UID, noTwq, ON), false);
-  assert.equal(noTwq.localStorage.getItem(`${X.X_TRIAL_PIXEL_MARKER_PREFIX}${UID}`), null);
 
   const win = fakeWindow();
   assert.equal(X.trackXTrialSignup(UID, win, { NEXT_PUBLIC_X_EVENT_TRIAL_SIGNUP: '' }), false);
@@ -139,7 +190,7 @@ test('wiring: promo event sits next to Meta at both 6mo conversion sites', () =>
   const trial = src('app/trial/page.tsx');
   assert.match(
     trial,
-    /if \(cappedOffer && trialStarted\) \{\n\s+trackSignupConversion\(data\.session\.user\.id, '6mo'\);\n\s+trackXPromoClaim\(data\.session\.user\.id\);/
+    /if \(cappedOffer && trialStarted\) \{\n\s+trackSignupConversion\(data\.session\.user\.id, '6mo'\);\n\s+trackXPromoClaim\(data\.session\.user\.id, undefined, undefined, \{\n\s+deferUntilNextPage: true,\n\s+\}\);/
   );
   assert.equal((trial.match(/trackXPromoClaim\(/g) || []).length, 1);
   assert.equal((trial.match(/trackXTrialSignup\(/g) || []).length, 0);
@@ -168,10 +219,12 @@ test('wiring: trial event fires on card-required Checkout return, not on existin
   );
 });
 
-test('layout: official uwt.js base tag with next/script afterInteractive, native-app guard, and kill switch', () => {
+test('layout: official uwt.js base tag as inline <script> in <head>, native-app guard, kill switch, pending flush', () => {
   const layout = src('app/layout.tsx');
-  assert.match(layout, /from "next\/script"/);
-  assert.match(layout, /strategy="afterInteractive"/);
+  assert.doesNotMatch(layout, /strategy="afterInteractive"/);
+  const head = layout.slice(layout.indexOf('<head>'), layout.indexOf('</head>'));
+  assert.match(head, /id="x-pixel"/);
+  assert.match(layout, /<XPixelPendingFlush \/>/);
   assert.match(layout, /id="x-pixel"/);
   assert.match(layout, /static\.ads-twitter\.com\/uwt\.js/);
   assert.match(layout, /twq\('config',\$\{JSON\.stringify\(X_PIXEL_ID\)\}\)/);
