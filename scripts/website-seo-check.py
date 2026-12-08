@@ -105,7 +105,7 @@ for path, ct in ASSETS:
     if not ok:
         fails.append(path)
     print(f"| {n} | `{path}` | {st} | {hd.get('content-type', '')} | 0 | {'✅' if ok else '❌'} |")
-for path, want in [('/_drafts/pricing-faq.php', 403), ('/_drafts/copy-fixes-nathan-gated.patch', 403), ('/includes/footer.php', 403), ('/data/', 403), ('/.env', 403), ('/test.php', 403), ('/README-UPLOAD.txt', 403), ('/nope-404', 404)]:
+for path, want in [('/_drafts/pricing-faq.php', 403), ('/_drafts/anything.patch', 403), ('/includes/footer.php', 403), ('/data/', 403), ('/.env', 403), ('/test.php', 403), ('/README-UPLOAD.txt', 403), ('/nope-404', 404)]:
     n += 1
     st, hd, _ = req(SITE + path)
     ok = st == want

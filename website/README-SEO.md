@@ -31,8 +31,8 @@ Placeholders, not written yet. Each becomes a `*.php` page following "Adding a p
 - **Articles / blog**: `/blog/...` pages are linked as plain text in the new pages until they exist.
 
 ## Held back until Nathan confirms
-- `_drafts/` is blocked on the web (403), kept out of the sitemap, and uploaded never. It holds the pricing/FAQ draft (answers filled from the live `pricing.php`, still noindex) and `copy-fixes-nathan-gated.patch`.
-- **`copy-fixes-nathan-gated.patch` is SHELVED (Nathan, Dec 8, 2026).** Do not apply it. `pricing.php`'s current content (the 1,000 credits and translation) is correct, and the LiDAR text stays as it is. The patch would remove LiDAR, translation and the credit wording, so it stays in `_drafts/` for reference only.
+- `_drafts/` is blocked on the web (403), kept out of the sitemap, and uploaded never. It holds only the pricing/FAQ draft (still noindex).
+- **LiDAR stays (Nathan, Dec 8, 2026: "keep lidar we will get that working i will get it tested").** The earlier copy-fixes patch that removed LiDAR was deleted from `_drafts/`. No LiDAR text is removed anywhere. Where LiDAR appears, keep its device note (iPhone 12 Pro or newer Pro, iOS 16+; other devices enter measurements by hand).
 
 ## Google Search Console (DNS TXT, do not change DNS yet)
 1. Search Console, Add property, choose **Domain**, enter `estimateace.com`.
