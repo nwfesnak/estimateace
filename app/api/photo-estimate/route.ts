@@ -1,6 +1,6 @@
 import { requireWorkspaceOwner } from '@/lib/workspace';
 /**
- * POST /api/photo-estimate — 1-5 job photos (+ optional note / measurements) → an
+ * POST /api/photo-estimate — 1-5 job photos and/or room measurements (+ optional note) → an
  * itemized estimate (materials + labor per line) plus optional upsell lines.
  * Grok vision proposes the scope; lib/photo-estimate.ts does all the money math.
  * Paywall + daily AI quota (one unit per photo) + per-minute limit.
@@ -21,7 +21,7 @@ import {
   PHOTO_ESTIMATE_LIMITS,
   sanitizeMeasurements,
   tradeDefaults,
-  validatePhotos,
+  validateEstimateInput,
 } from '@/lib/photo-estimate';
 
 /** grok-4.6 vision on up to 5 photos can take 30–90s; leave headroom over the AI timeout. */
@@ -50,7 +50,10 @@ async function handlePost(request: NextRequest) {
     if (!body || typeof body !== 'object') {
       return NextResponse.json({ error: 'Invalid request.' }, { status: 400 });
     }
-    const checked = validatePhotos((body as { photos?: unknown }).photos);
+    const b = body as Record<string, unknown>;
+    const measurements = sanitizeMeasurements(b.measurements);
+    // Photos and/or room measurements (a LiDAR scan or typed length x width is enough).
+    const checked = validateEstimateInput(b.photos, measurements);
     if ('error' in checked) return NextResponse.json({ error: checked.error }, { status: checked.status });
     const photos = checked.photos;
 
@@ -59,10 +62,10 @@ async function handlePost(request: NextRequest) {
       return NextResponse.json({ error: 'AI is not configured on the server.' }, { status: 503 });
     }
 
-    // One daily AI unit per photo (crew share the owner's quota).
-    const quota = await reserveAiQuota(await workspaceOwnerId(user.id), 'ai', photos.length);
+    // One daily AI unit per photo, at least one for a scan-only estimate (crew share the owner's quota).
+    const quota = await reserveAiQuota(await workspaceOwnerId(user.id), 'ai', Math.max(1, photos.length));
     if (quota) return quota;
-    // EA credits: 8 + 1 per photo (1–5 photos).
+    // EA credits: 8 + 1 per photo (1–5 photos). A scan-only estimate costs the same as one photo (9).
     const over = await reserveAiAllowance(
       request,
       await workspaceOwnerId(user.id),
@@ -71,10 +74,8 @@ async function handlePost(request: NextRequest) {
     );
     if (over) return over;
 
-    const b = body as Record<string, unknown>;
     const note = String(b.note || '').trim().slice(0, PHOTO_ESTIMATE_LIMITS.maxNoteChars);
     const tradeId = String(b.tradeId || '').trim().slice(0, 40);
-    const measurements = sanitizeMeasurements(b.measurements);
     const regional = resolveRegionalPricing(
       b.jobLocation as QuoteLocationInput | undefined,
       b.companyLocation as QuoteLocationInput | undefined
@@ -108,6 +109,7 @@ async function handlePost(request: NextRequest) {
         messages: [
           {
             role: 'user',
+            // Text-only when the estimate is built from a scan with no photos.
             content: [
               ...photos.map((url) => ({ type: 'image_url', image_url: { url, detail: 'high' } })),
               { type: 'text', text: prompt },
@@ -138,7 +140,11 @@ async function handlePost(request: NextRequest) {
     );
     if (!ai) {
       return NextResponse.json(
-        { error: 'Could not read the photos clearly. Add a short note about the job and try again.' },
+        {
+          error: photos.length
+            ? 'Could not read the photos clearly. Add a short note about the job and try again.'
+            : 'Could not build an estimate from the measurements. Add a short note about the job and try again.',
+        },
         { status: 422 }
       );
     }
@@ -148,10 +154,15 @@ async function handlePost(request: NextRequest) {
       markupPercent: markup,
       regional,
       priceMemory: b.priceMemory,
+      measurements,
     });
     if (estimate.lines.length === 0) {
       return NextResponse.json(
-        { error: 'No priceable work found in the photos. Add a short note about the job and try again.' },
+        {
+          error: photos.length
+            ? 'No priceable work found in the photos. Add a short note about the job and try again.'
+            : 'No priceable work found. Add a short note about the job and try again.',
+        },
         { status: 422 }
       );
     }

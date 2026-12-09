@@ -12,7 +12,10 @@ import RoomPlan
 ///   scanRoom()    -> { floorSqft, wallSqft, grossWallSqft, perimeterLf, ceilingFt,
 ///                      walls: [{ widthFt, heightFt }], doors, windows, openings,
 ///                      openingSqft, floorAreaSource: "floor" | "walls" }
-/// Rejects with code "UNSUPPORTED", "CANCELED", "BUSY" or "SCAN_FAILED".
+///   cancelScan()  -> closes an open scanner (the scan then rejects with "CANCELED")
+/// Rejects with code "UNSUPPORTED", "CANCELED", "TIMEOUT", "BUSY" or "SCAN_FAILED".
+/// A scan settles exactly once. After Done, if RoomPlan has not delivered a result within
+/// RoomScanViewController.finishTimeoutSeconds (20 s) the scan rejects with "TIMEOUT".
 /// Registered in EstimateAceBridgeViewController.capacitorDidLoad().
 @objc(RoomScanPlugin)
 public class RoomScanPlugin: CAPPlugin, CAPBridgedPlugin {
@@ -21,9 +24,13 @@ public class RoomScanPlugin: CAPPlugin, CAPBridgedPlugin {
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "isSupported", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "scanRoom", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "cancelScan", returnType: CAPPluginReturnPromise),
     ]
 
+    /// Main thread only. Always reset in onFinish, which runs exactly once per scan.
     private var scanInProgress = false
+    /// Main thread only. Closes the open scanner, if any.
+    private var cancelActiveScan: (() -> Void)?
 
     static var deviceSupported: Bool {
         #if canImport(RoomPlan)
@@ -36,6 +43,13 @@ public class RoomScanPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func isSupported(_ call: CAPPluginCall) {
         call.resolve(["supported": RoomScanPlugin.deviceSupported])
+    }
+
+    @objc func cancelScan(_ call: CAPPluginCall) {
+        DispatchQueue.main.async { [weak self] in
+            self?.cancelActiveScan?()
+            call.resolve()
+        }
     }
 
     @objc func scanRoom(_ call: CAPPluginCall) {
@@ -62,16 +76,21 @@ public class RoomScanPlugin: CAPPlugin, CAPBridgedPlugin {
             let scanner = RoomScanViewController()
             scanner.modalPresentationStyle = .fullScreen
             scanner.onFinish = { [weak self] outcome in
+                // Runs once, on the main thread: the busy state always resets, then the call settles.
                 self?.scanInProgress = false
+                self?.cancelActiveScan = nil
                 switch outcome {
                 case .success(let room):
                     call.resolve(RoomScanMeasure.summary(of: room))
                 case .canceled:
                     call.reject("Scan canceled.", "CANCELED")
+                case .timeout:
+                    call.reject("The room scan took too long to finish. Try again, or type the measurements.", "TIMEOUT")
                 case .failure(let message):
                     call.reject(message, "SCAN_FAILED")
                 }
             }
+            self.cancelActiveScan = { [weak scanner] in scanner?.cancelFromHost() }
             presenter.present(scanner, animated: true)
         }
         #else
@@ -86,19 +105,29 @@ public class RoomScanPlugin: CAPPlugin, CAPBridgedPlugin {
 enum RoomScanOutcome {
     case success(CapturedRoom)
     case canceled
+    case timeout
     case failure(String)
 }
 
 /// Full-screen RoomPlan scanner with Apple's built-in coaching UI.
 /// Cancel = close without a result. Done = stop, let RoomPlan finish the model, return it.
+///
+/// Settling: every way out (result, error, Cancel, timeout) goes through settle(), which runs on
+/// the main thread and only the first call counts (`settled`). A RoomPlan result that arrives
+/// after Cancel or after the timeout is dropped and never reaches JS.
 @available(iOS 16.0, *)
 final class RoomScanViewController: UIViewController, RoomCaptureViewDelegate, RoomCaptureSessionDelegate {
     var onFinish: ((RoomScanOutcome) -> Void)?
 
     private var roomCaptureView: RoomCaptureView!
     private let configuration = RoomCaptureSession.Configuration()
-    private var finished = false
+    /// Finish step after Done must complete within this time, else the scan rejects "TIMEOUT".
+    static let finishTimeoutSeconds: TimeInterval = 20
+
+    /// Main thread only. True once the scan has been settled (result, cancel, error or timeout).
+    private var settled = false
     private var stopping = false
+    private var timeoutWork: DispatchWorkItem?
     private let doneButton = UIButton(type: .system)
     private let cancelButton = UIButton(type: .system)
     private let hint = UILabel()
@@ -165,9 +194,17 @@ final class RoomScanViewController: UIViewController, RoomCaptureViewDelegate, R
     }
 
     @objc private func cancelTapped() {
-        stopping = true
-        roomCaptureView.captureSession.stop()
-        finish(.canceled)
+        cancelFromHost()
+    }
+
+    /// Cancel button, or JS asking to close the scanner. Settles as "canceled"; any result RoomPlan
+    /// still delivers afterwards is dropped.
+    func cancelFromHost() {
+        if !stopping {
+            stopping = true
+            roomCaptureView.captureSession.stop()
+        }
+        settle(.canceled)
     }
 
     @objc private func doneTapped() {
@@ -178,41 +215,72 @@ final class RoomScanViewController: UIViewController, RoomCaptureViewDelegate, R
         hint.text = "Building your room measurements…"
         // RoomPlan finishes processing, then calls captureView(didPresent:error:).
         roomCaptureView.captureSession.stop()
+        // If it never does, give up after finishTimeoutSeconds instead of hanging on "Measuring…".
+        let work = DispatchWorkItem { [weak self] in self?.settle(.timeout) }
+        timeoutWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + RoomScanViewController.finishTimeoutSeconds, execute: work)
     }
 
-    private func finish(_ outcome: RoomScanOutcome) {
-        guard !finished else { return }
-        finished = true
-        dismiss(animated: true) { [onFinish] in onFinish?(outcome) }
+    /// Settles the scan exactly once (main thread): stops the timeout, resets the plugin's busy
+    /// state and settles the JS call through onFinish, then dismisses the scanner.
+    private func settle(_ outcome: RoomScanOutcome) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        guard !settled else { return }
+        settled = true
+        timeoutWork?.cancel()
+        timeoutWork = nil
+        if !stopping {
+            stopping = true
+            roomCaptureView.captureSession.stop()
+        }
+        let done = onFinish
+        onFinish = nil
+        done?(outcome)
+        dismiss(animated: true)
+    }
+
+    /// RoomPlan delegate callbacks may arrive off the main thread; settle on main, in order.
+    private func settleOnMain(_ outcome: RoomScanOutcome) {
+        DispatchQueue.main.async { [weak self] in self?.settle(outcome) }
+    }
+
+    private func isSettledOnMain() -> Bool {
+        Thread.isMainThread ? settled : DispatchQueue.main.sync { settled }
     }
 
     // MARK: RoomCaptureViewDelegate
 
     func captureView(shouldPresent roomDataForProcessing: CapturedRoomData, error: Error?) -> Bool {
         if let error = error {
-            finish(.failure("Scan failed: \(error.localizedDescription)"))
+            settleOnMain(.failure("Scan failed: \(error.localizedDescription)"))
             return false
         }
-        return true
+        // Canceled or timed out already: skip the processing.
+        return !isSettledOnMain()
     }
 
     func captureView(didPresent processedResult: CapturedRoom, error: Error?) {
+        // settle() drops this if the scan was already canceled or timed out.
         if let error = error {
-            finish(.failure("Scan failed: \(error.localizedDescription)"))
+            settleOnMain(.failure("Scan failed: \(error.localizedDescription)"))
             return
         }
         guard !processedResult.walls.isEmpty else {
-            finish(.failure("No walls were found. Try again and point the phone at each wall."))
+            settleOnMain(.failure("No walls were found. Try again and point the phone at each wall."))
             return
         }
-        finish(.success(processedResult))
+        settleOnMain(.success(processedResult))
     }
 
     // MARK: RoomCaptureSessionDelegate
 
     func captureSession(_ session: RoomCaptureSession, didEndWith data: CapturedRoomData, error: Error?) {
-        if let error = error, !stopping {
-            finish(.failure("Scan stopped: \(error.localizedDescription)"))
+        if let error = error {
+            // Errors after Done/Cancel are covered by the finish step or the cancel; only a surprise stop counts.
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self, !self.stopping else { return }
+                self.settle(.failure("Scan stopped: \(error.localizedDescription)"))
+            }
         }
     }
 }
