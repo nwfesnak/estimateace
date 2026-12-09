@@ -198,6 +198,8 @@ function ApprovePayInner() {
   const [doc, setDoc] = useState<DocPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  /** Estimate link points at a deleted or converted estimate (server answered 410). */
+  const [unavailable, setUnavailable] = useState(false);
   const [busy, setBusy] = useState(false);
   const [approved, setApproved] = useState(false);
   /** Required when contractor attached Terms & Conditions */
@@ -233,6 +235,7 @@ function ApprovePayInner() {
         const json = await res.json().catch(() => ({}));
         if (cancelled) return;
         if (!res.ok) {
+          if (json?.unavailable) setUnavailable(true);
           setError(json.error || 'Could not load this document.');
           setLoading(false);
           return;
@@ -280,6 +283,11 @@ function ApprovePayInner() {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (json?.unavailable) {
+          // Deleted / converted after the page loaded: swap to the "no longer available" screen.
+          setDoc(null);
+          setUnavailable(true);
+        }
         setError(json.error || 'Could not save approval. Try again.');
         return false;
       }
@@ -521,6 +529,20 @@ function ApprovePayInner() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
         <p className="text-slate-600">Loading…</p>
+      </div>
+    );
+  }
+
+  if (unavailable && !doc) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
+        <div
+          className="max-w-md w-full bg-white rounded-2xl border shadow-sm p-6 text-center"
+          data-testid="approve-estimate-unavailable"
+        >
+          <h1 className="text-xl font-semibold text-slate-900 mb-2">This estimate is no longer available.</h1>
+          <p className="text-slate-600">Reply to the estimate email to reach your contractor.</p>
+        </div>
       </div>
     );
   }
