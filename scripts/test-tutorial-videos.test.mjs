@@ -61,10 +61,11 @@ const EXPECTED = [
   ['Accept PayPal, Venmo, Zelle & Checks in EstimateAce', 'https://youtube.com/shorts/2qmELYKWfdY', 'Add your PayPal, Venmo, Zelle, and check details to the customer payment page.'],
   ['Set Up the EstimateAce AI Receptionist', 'https://youtube.com/shorts/itAeAxF3f50', 'Turn on the AI Receptionist to answer calls and capture new leads.'],
   ['Add Crew Members & Set Their Access in EstimateAce', 'https://youtube.com/shorts/ibL4ox7nAok', 'Invite crew members and choose which tabs each person can see.'],
+  ['Set Up Recurring Payments in EstimateAce', 'https://youtube.com/shorts/NS-yu72bhw0', 'Set up recurring payments for repeat customers.'],
 ];
 
-test('catalog has the 18 Estimate Instruction videos in order with unique https YouTube URLs', () => {
-  assert.equal(TUTORIAL_VIDEOS.length, 18);
+test('catalog has the 19 Estimate Instruction videos in order with unique https YouTube URLs', () => {
+  assert.equal(TUTORIAL_VIDEOS.length, 19);
   assert.equal(TUTORIAL_VIDEOS.length, EXPECTED.length);
 
   const titles = new Set();
@@ -94,15 +95,10 @@ test('catalog has the 18 Estimate Instruction videos in order with unique https 
   });
 });
 
-test('recurring-payments video is omitted until it has a URL', () => {
-  assert.equal(
-    TUTORIAL_VIDEOS.some((video) => /recurring payments/i.test(video.title)),
-    false
-  );
-  assert.equal(
-    TUTORIAL_VIDEOS.some((video) => video.title === 'Set Up Recurring Payments in EstimateAce'),
-    false
-  );
+test('recurring-payments video is listed last, now that it has a public URL', () => {
+  const last = TUTORIAL_VIDEOS[TUTORIAL_VIDEOS.length - 1];
+  assert.equal(last.title, 'Set Up Recurring Payments in EstimateAce');
+  assert.equal(last.url, 'https://youtube.com/shorts/NS-yu72bhw0');
 });
 
 test('www and bare youtube hosts share a de-dupe key', () => {
