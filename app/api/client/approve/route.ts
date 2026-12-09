@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyClientActionToken } from '@/lib/client-action-token';
+import {
+  ESTIMATE_UNAVAILABLE_MESSAGE,
+  resolveEstimateAvailability,
+} from '@/lib/client-estimate-availability';
 import { getSupabaseAdmin } from '@/lib/supabase/admin';
 import { withEstimateApproval } from '@/lib/estimate-approval';
 import { settingsDocId } from '@/lib/appointment-reminders';
@@ -63,6 +67,19 @@ export async function POST(request: NextRequest) {
         .limit(1)
         .maybeSingle();
       row = byNum2.data;
+    }
+
+    const availability = await resolveEstimateAvailability(admin, { uid, inv, typ, row });
+    if (availability.unavailable) {
+      return NextResponse.json(
+        {
+          ok: false,
+          unavailable: true,
+          reason: availability.reason,
+          error: ESTIMATE_UNAVAILABLE_MESSAGE,
+        },
+        { status: 410 }
+      );
     }
 
     if (!row) {

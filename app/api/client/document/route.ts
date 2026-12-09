@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyClientActionToken } from '@/lib/client-action-token';
+import {
+  ESTIMATE_UNAVAILABLE_MESSAGE,
+  resolveEstimateAvailability,
+} from '@/lib/client-estimate-availability';
 import { getSupabaseAdmin } from '@/lib/supabase/admin';
 import { isMediaPdfRef } from '@/lib/media-url';
 import { ownedMediaPath } from '@/lib/storage-paths';
@@ -76,6 +80,24 @@ export async function GET(request: NextRequest) {
         .limit(1)
         .maybeSingle();
       row = byNum2.data;
+    }
+
+    // Estimate link whose estimate was deleted or converted to an invoice: say so instead of
+    // showing the $0.00 shell with an Approve button. Invoice / recurring links keep the fallback.
+    if (typ === 'estimate') {
+      const availability = await resolveEstimateAvailability(admin, { uid, inv, typ, row });
+      if (availability.unavailable) {
+        return NextResponse.json(
+          {
+            ok: false,
+            unavailable: true,
+            reason: availability.reason,
+            documentType: 'estimate',
+            error: ESTIMATE_UNAVAILABLE_MESSAGE,
+          },
+          { status: 410, headers: { 'Cache-Control': 'private, no-store' } }
+        );
+      }
     }
 
     if (!row) {
