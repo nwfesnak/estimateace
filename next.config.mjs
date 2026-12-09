@@ -33,7 +33,7 @@ const nextConfig = {
       default-src 'self';
       script-src 'self' 'unsafe-inline' https://*.supabase.co https://js.stripe.com https://connect.facebook.net https://challenges.cloudflare.com https://static.ads-twitter.com https://analytics.twitter.com https://t.co;
       style-src 'self' 'unsafe-inline';
-      img-src 'self' blob: data: https://*.supabase.co https://*.supabase.in https://*.stripe.com https://www.facebook.com https://static.ads-twitter.com https://analytics.twitter.com https://t.co;
+      img-src 'self' blob: data: https://*.supabase.co https://*.supabase.in https://*.stripe.com https://www.facebook.com https://static.ads-twitter.com https://analytics.twitter.com https://t.co https://img.youtube.com https://i.ytimg.com https://vumbnail.com;
       font-src 'self';
       connect-src 'self' https://*.supabase.co https://*.supabase.in https://libretranslate.com https://api.x.ai https://api.stripe.com https://*.stripe.com wss://*.supabase.co https://www.facebook.com https://connect.facebook.net https://challenges.cloudflare.com https://static.ads-twitter.com https://analytics.twitter.com https://t.co;
       media-src 'self' blob: https://*.supabase.co https://*.supabase.in;
