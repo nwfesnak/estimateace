@@ -12,20 +12,20 @@
     <div>
       <h4>Product</h4>
       <ul>
-        <li><a href="/solutions.php">Solutions</a></li>
-        <li><a href="/pricing.php">Pricing</a></li>
-        <li><a href="/whats-included.html">What's included</a></li>
-        <li><a href="/resources.php">Resources</a></li>
+        <li><a href="/solutions">Solutions</a></li>
+        <li><a href="/pricing">Pricing</a></li>
+        <li><a href="/whats-included">What's included</a></li>
+        <li><a href="/resources">Resources</a></li>
         <li><a href="<?= $app_url ?>">Open App</a></li>
       </ul>
     </div>
     <div>
       <h4>Industries</h4>
       <ul>
-        <li><a href="/solutions.php#hvac">HVAC</a></li>
-        <li><a href="/solutions.php#plumbing">Plumbing</a></li>
-        <li><a href="/solutions.php#electrical">Electrical</a></li>
-        <li><a href="/solutions.php#landscaping">Landscaping</a></li>
+        <li><a href="/solutions#hvac">HVAC</a></li>
+        <li><a href="/solutions#plumbing">Plumbing</a></li>
+        <li><a href="/solutions#electrical">Electrical</a></li>
+        <li><a href="/solutions#landscaping">Landscaping</a></li>
       </ul>
     </div>
     <div>
