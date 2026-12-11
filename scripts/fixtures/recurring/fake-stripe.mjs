@@ -16,10 +16,23 @@ export function makeFakeStripe(sub, opts = {}) {
         }
         return structuredClone(sub);
       },
+      async cancel(id, params, ro) {
+        calls.push({ fn: 'subscriptions.cancel', id, params, ro });
+        if (fail.cancel) throw Object.assign(new Error(fail.cancel.message || 'cancel failed'), fail.cancel);
+        return { id, status: 'canceled' };
+      },
       async update(id, params, ro) {
         calls.push({ fn: 'subscriptions.update', id, params, ro });
         if (fail.update) throw new Error(fail.update);
         return { id };
+      },
+    },
+    checkout: {
+      sessions: {
+        async create(params, ro) {
+          calls.push({ fn: 'checkout.sessions.create', params, ro });
+          return { id: 'cs_test_1', url: 'https://checkout.example.test/cs_test_1' };
+        },
       },
     },
     prices: {

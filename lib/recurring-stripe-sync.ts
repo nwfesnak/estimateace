@@ -29,6 +29,14 @@ export type SubscriptionSyncInput = {
   before: { amount: number; interval: RecurringInterval; serviceName: string };
   /** Plan values AFTER this edit */
   after: { amount: number; interval: RecurringInterval; serviceName: string };
+  /**
+   * The owner's current "Charge customers a credit card processing fee" setting.
+   * It only decides how an EXISTING fee line is kept in step, never whether one is added or removed:
+   *  - on: the existing fee line is re-priced for the new amount (2.9% + $0.30).
+   *  - off: the existing fee line is left at its current dollar amount (it is never raised and
+   *    never silently removed). A subscription without a fee line never gets one.
+   */
+  chargeProcessingFee: boolean;
 };
 
 export type SubscriptionSyncResult =
@@ -125,7 +133,7 @@ export async function syncSubscriptionToPlan(
   input: SubscriptionSyncInput,
   opts?: Stripe.RequestOptions
 ): Promise<SubscriptionSyncResult> {
-  const { planId, subscriptionId, before, after } = input;
+  const { planId, subscriptionId, before, after, chargeProcessingFee } = input;
 
   const amountChanged = cents(before.amount) !== cents(after.amount);
   const intervalChanged = before.interval !== after.interval;
@@ -177,7 +185,9 @@ export async function syncSubscriptionToPlan(
 
   const newServiceCents = cents(after.amount);
   const newFee = computeStripeCardFee(after.amount);
-  const newFeeCents = cents(newFee.feeAmount);
+  // Setting off + existing fee line: freeze the fee at what the client already pays.
+  const newFeeCents =
+    chargeProcessingFee || !feePrice ? cents(newFee.feeAmount) : Number(feePrice.unit_amount) || 0;
   const currentInterval = servicePrice?.recurring?.interval;
 
   const serviceUpToDate =
@@ -232,19 +242,26 @@ export async function syncSubscriptionToPlan(
     newServicePriceId = created.id;
 
     if (fee && feePrice && newFeeCents > 0) {
-      const feeProductId = productIdOf(feePrice);
-      if (!feeProductId) throw new Error('fee product missing');
-      const createdFee = await stripe.prices.create(
-        {
-          currency: feePrice.currency || 'usd',
-          unit_amount: newFeeCents,
-          recurring: { interval: after.interval },
-          product: feeProductId,
-          metadata: { [ROLE_KEY]: 'fee', recurring_plan_id: planId },
-        },
-        { ...opts, idempotencyKey: `ea-rec-price-fee-${keyBase}` }
-      );
-      newFeePriceId = createdFee.id;
+      const feeUnchanged =
+        feePrice.unit_amount === newFeeCents && feePrice.recurring?.interval === after.interval;
+      if (feeUnchanged) {
+        // Fee frozen (setting off) and the schedule is not changing: leave that item alone.
+        newFeePriceId = feePrice.id;
+      } else {
+        const feeProductId = productIdOf(feePrice);
+        if (!feeProductId) throw new Error('fee product missing');
+        const createdFee = await stripe.prices.create(
+          {
+            currency: feePrice.currency || 'usd',
+            unit_amount: newFeeCents,
+            recurring: { interval: after.interval },
+            product: feeProductId,
+            metadata: { [ROLE_KEY]: 'fee', recurring_plan_id: planId },
+          },
+          { ...opts, idempotencyKey: `ea-rec-price-fee-${keyBase}` }
+        );
+        newFeePriceId = createdFee.id;
+      }
     }
   } catch (e) {
     return { ok: false, error: `${SYNC_ERROR_PREFIX}: ${stripeMessage(e)}. Nothing was changed.` };
@@ -253,8 +270,12 @@ export async function syncSubscriptionToPlan(
   const updateItems: Stripe.SubscriptionUpdateParams.Item[] = [
     { id: service.id, price: newServicePriceId },
   ];
-  if (fee) {
-    updateItems.push(newFeePriceId ? { id: fee.id, price: newFeePriceId } : { id: fee.id, deleted: true });
+  if (fee && newFeePriceId && newFeePriceId !== feePrice?.id) {
+    updateItems.push({ id: fee.id, price: newFeePriceId });
+  } else if (fee && !newFeePriceId) {
+    // Only reachable when the fee would compute to $0 (never for amounts >= $0.50). Not the
+    // owner's setting: an existing fee line is never removed because a setting is off.
+    updateItems.push({ id: fee.id, deleted: true });
   }
 
   const params: Stripe.SubscriptionUpdateParams = {
@@ -283,7 +304,7 @@ export async function syncSubscriptionToPlan(
   } else if (periodEnd) {
     effectiveAt = new Date(periodEnd * 1000).toISOString();
   }
-  params.metadata = { ...(sub.metadata || {}), base_amount: after.amount.toFixed(2), fee_amount: newFee.feeAmount.toFixed(2) };
+  params.metadata = { ...(sub.metadata || {}), base_amount: after.amount.toFixed(2), fee_amount: (newFeeCents / 100).toFixed(2) };
   if (nameChanged) params.metadata.service_name = normName(after.serviceName).slice(0, 200);
 
   try {

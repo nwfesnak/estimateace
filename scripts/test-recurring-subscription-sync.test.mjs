@@ -12,6 +12,7 @@ import path from 'node:path';
 import { makeFakeStripe, item, makeSub } from './fixtures/recurring/fake-stripe.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+process.env.CLIENT_ACTION_SECRET = 'test-secret-recurring';
 const fx = (f) => path.join(root, 'scripts/fixtures/recurring', f);
 const jiti = createJiti(import.meta.url, {
   moduleCache: false,
@@ -61,12 +62,24 @@ const planRow = (over = {}) => ({
   updated_at: new Date().toISOString(),
 });
 
+const settingsRow = (chargeCCFee) => ({
+  id: `SETTINGS-${OWNER}`,
+  user_id: OWNER,
+  profile: { chargeCCFee },
+});
+
 beforeEach(() => {
   globalThis.__eaRec = { rows: [], dbLog: [], stripe: null, dbFail: false };
 });
 
 const before = (over = {}) => ({ amount: 150, interval: 'month', serviceName: 'Monthly lawn mowing', ...over });
-const input = (a, b) => ({ planId: PLAN, subscriptionId: 'sub_test_1', before: before(a), after: before(b) });
+const input = (a, b, chargeProcessingFee = true) => ({
+  planId: PLAN,
+  subscriptionId: 'sub_test_1',
+  before: before(a),
+  after: before(b),
+  chargeProcessingFee,
+});
 const callsOf = (s, fn) => s.calls.filter((c) => c.fn === fn);
 
 // ---------------------------------------------------------------- sync module (mocked Stripe)
@@ -242,7 +255,7 @@ test('amount below $0.50 is rejected before any Stripe call', async () => {
 test('edit on an ACTIVE plan updates Stripe first, then saves the plan with the new price ids', async () => {
   const s = makeFakeStripe(standardSub());
   globalThis.__eaRec.stripe = s;
-  globalThis.__eaRec.rows.push(planRow());
+  globalThis.__eaRec.rows.push(planRow(), settingsRow(true));
 
   const r = await Svc.updateRecurringPlan(OWNER, PLAN, { amount: 175 });
   assert.equal(r.ok, true);
@@ -348,4 +361,234 @@ test('PATCH route reports the billing change and the edit form warns about it', 
   const route = src('app/api/recurring/plans/route.ts');
   assert.match(route, /result\.billingSync/);
   assert.match(route, /billingUpdated/);
+});
+
+// ================================================================ round 2
+
+
+
+// ---- 1) processing fee follows the owner's chargeCCFee setting
+
+test('ownerChargesProcessingFee: off by default, follows chargeCCFee', async () => {
+  assert.equal(await Svc.ownerChargesProcessingFee(OWNER), false, 'no settings row -> off');
+  globalThis.__eaRec.rows.push(settingsRow(true));
+  assert.equal(await Svc.ownerChargesProcessingFee(OWNER), true);
+  globalThis.__eaRec.rows[0].profile.chargeCCFee = false;
+  assert.equal(await Svc.ownerChargesProcessingFee(OWNER), false);
+});
+
+const checkoutPlanRow = () => planRow({ status: 'approved', stripeSubscriptionId: null });
+
+test('checkout, setting OFF: no fee line at all', async () => {
+  const s = makeFakeStripe(standardSub());
+  globalThis.__eaRec.stripe = s;
+  globalThis.__eaRec.rows.push(checkoutPlanRow(), settingsRow(false));
+  const r = await Svc.createClientRecurringCheckout({ ownerUserId: OWNER, planId: PLAN, requestUrl: 'https://app.example.test/x' });
+  assert.equal(r.ok, true, r.error);
+  const sess = callsOf(s, 'checkout.sessions.create')[0];
+  assert.equal(sess.params.line_items.length, 1);
+  assert.equal(sess.params.line_items[0].price_data.unit_amount, 15000);
+  assert.equal(sess.params.metadata.fee_amount, '0.00');
+  assert.equal(sess.ro.stripeAccount, 'acct_test_connected');
+});
+
+test('checkout, setting not saved yet: no fee line (default off, like one-off checkout)', async () => {
+  const s = makeFakeStripe(standardSub());
+  globalThis.__eaRec.stripe = s;
+  globalThis.__eaRec.rows.push(checkoutPlanRow());
+  await Svc.createClientRecurringCheckout({ ownerUserId: OWNER, planId: PLAN, requestUrl: 'https://app.example.test/x' });
+  assert.equal(callsOf(s, 'checkout.sessions.create')[0].params.line_items.length, 1);
+});
+
+test('checkout, setting ON: same 2.9% + $0.30 fee line as before', async () => {
+  const s = makeFakeStripe(standardSub());
+  globalThis.__eaRec.stripe = s;
+  globalThis.__eaRec.rows.push(checkoutPlanRow(), settingsRow(true));
+  const r = await Svc.createClientRecurringCheckout({ ownerUserId: OWNER, planId: PLAN, requestUrl: 'https://app.example.test/x' });
+  assert.equal(r.ok, true, r.error);
+  const li = callsOf(s, 'checkout.sessions.create')[0].params.line_items;
+  assert.equal(li.length, 2);
+  assert.equal(li[1].price_data.unit_amount, 465, '$150 -> 4.35 + 0.30');
+  assert.equal(li[1].price_data.unit_amount, feeCents(150));
+  assert.equal(li[1].price_data.recurring.interval, 'month');
+});
+
+test('edit sync, setting ON: existing fee line is re-priced with the amount', async () => {
+  const s = makeFakeStripe(standardSub());
+  const r = await Sync.syncSubscriptionToPlan(s, input({}, { amount: 200 }, true));
+  const p = callsOf(s, 'prices.create');
+  assert.equal(p[1].params.unit_amount, feeCents(200));
+  assert.equal(r.ok, true);
+});
+
+test('edit sync, setting OFF: existing fee line is kept as is (not raised, not removed)', async () => {
+  const s = makeFakeStripe(standardSub());
+  const r = await Sync.syncSubscriptionToPlan(s, input({}, { amount: 200 }, false));
+  assert.equal(r.ok, true);
+  const prices = callsOf(s, 'prices.create');
+  assert.equal(prices.length, 1, 'only the service price is new');
+  const up = callsOf(s, 'subscriptions.update')[0];
+  assert.deepEqual(up.params.items, [{ id: 'si_svc', price: r.priceId }], 'fee item untouched, not deleted');
+  assert.equal(r.feePriceId, 'price_old_fee');
+  assert.equal(up.params.metadata.fee_amount, (feeCents(150) / 100).toFixed(2));
+});
+
+test('edit sync, setting OFF + interval change: fee line moves to the new interval at the SAME dollar amount', async () => {
+  const s = makeFakeStripe(standardSub());
+  const r = await Sync.syncSubscriptionToPlan(s, input({}, { amount: 200, interval: 'year' }, false));
+  assert.equal(r.ok, true);
+  const feeCall = callsOf(s, 'prices.create').find((c) => c.params.metadata.ea_role === 'fee');
+  assert.equal(feeCall.params.unit_amount, feeCents(150));
+  assert.deepEqual(feeCall.params.recurring, { interval: 'year' });
+  const items = callsOf(s, 'subscriptions.update')[0].params.items;
+  assert.equal(items.length, 2);
+  assert.ok(!items.some((i) => i.deleted), 'never removed');
+});
+
+test('edit sync never adds a fee line to a subscription that has none, whatever the setting', async () => {
+  for (const on of [true, false]) {
+    const s = makeFakeStripe(makeSub([item('si_svc', 'price_old_svc', 'prod_svc', 15000)]));
+    const r = await Sync.syncSubscriptionToPlan(s, input({}, { amount: 200 }, on));
+    assert.equal(r.ok, true);
+    assert.equal(callsOf(s, 'prices.create').length, 1);
+    assert.equal(r.feePriceId, null);
+  }
+});
+
+test('updateRecurringPlan reads the owner setting for the edit (ON re-prices fee, OFF freezes it)', async () => {
+  for (const [on, expectFee] of [[true, feeCents(175)], [false, feeCents(150)]]) {
+    globalThis.__eaRec = { rows: [], dbLog: [], stripe: null, dbFail: false };
+    const s = makeFakeStripe(standardSub());
+    globalThis.__eaRec.stripe = s;
+    globalThis.__eaRec.rows.push(planRow(), settingsRow(on));
+    const r = await Svc.updateRecurringPlan(OWNER, PLAN, { amount: 175 });
+    assert.equal(r.ok, true);
+    const feeUpd = callsOf(s, 'subscriptions.update')[0].params.metadata.fee_amount;
+    assert.equal(feeUpd, (expectFee / 100).toFixed(2));
+  }
+});
+
+// ---- 2) pause / resume / cancel: Stripe first, local only after success
+
+const subPlan = (status = 'active') => planRow({ status });
+const rowStatus = () => globalThis.__eaRec.rows.find((r) => r.id === PLAN).profile._recurring.status;
+const rowSubId = () => globalThis.__eaRec.rows.find((r) => r.id === PLAN).profile._recurring.stripeSubscriptionId;
+
+test('pause: Stripe pauses first, then the plan is marked paused', async () => {
+  const s = makeFakeStripe(standardSub());
+  globalThis.__eaRec.stripe = s;
+  globalThis.__eaRec.rows.push(subPlan());
+  const r = await Svc.pauseClientRecurringPayments(OWNER, PLAN);
+  assert.equal(r.ok, true);
+  assert.deepEqual(callsOf(s, 'subscriptions.update')[0].params, { pause_collection: { behavior: 'void' } });
+  assert.equal(rowStatus(), 'paused');
+});
+
+test('pause: Stripe failure -> error, plan unchanged', async () => {
+  const s = makeFakeStripe(standardSub(), { fail: { update: 'stripe unavailable' } });
+  globalThis.__eaRec.stripe = s;
+  globalThis.__eaRec.rows.push(subPlan());
+  const r = await Svc.pauseClientRecurringPayments(OWNER, PLAN);
+  assert.equal(r.ok, false);
+  assert.match(r.error, /stripe unavailable/);
+  assert.match(r.error, /Nothing was changed/);
+  assert.equal(globalThis.__eaRec.dbLog.length, 0);
+  assert.equal(rowStatus(), 'active');
+});
+
+test('resume: Stripe failure -> error, plan stays paused', async () => {
+  const s = makeFakeStripe(standardSub(), { fail: { update: 'nope' } });
+  globalThis.__eaRec.stripe = s;
+  globalThis.__eaRec.rows.push(subPlan('paused'));
+  const r = await Svc.resumeClientRecurringPayments(OWNER, PLAN);
+  assert.equal(r.ok, false);
+  assert.equal(globalThis.__eaRec.dbLog.length, 0);
+  assert.equal(rowStatus(), 'paused');
+});
+
+test('resume: success clears the pause in Stripe, then marks active', async () => {
+  const s = makeFakeStripe(standardSub());
+  globalThis.__eaRec.stripe = s;
+  globalThis.__eaRec.rows.push(subPlan('paused'));
+  const r = await Svc.resumeClientRecurringPayments(OWNER, PLAN);
+  assert.equal(r.ok, true);
+  assert.equal(callsOf(s, 'subscriptions.update')[0].params.pause_collection, '');
+  assert.equal(rowStatus(), 'active');
+});
+
+test('cancel: Stripe failure -> error, plan stays active and keeps its subscription id', async () => {
+  const s = makeFakeStripe(standardSub(), { fail: { cancel: { message: 'api_connection_error' } } });
+  globalThis.__eaRec.stripe = s;
+  globalThis.__eaRec.rows.push(subPlan());
+  const r = await Svc.cancelClientRecurringSubscription(OWNER, PLAN);
+  assert.equal(r.ok, false);
+  assert.match(r.error, /api_connection_error/);
+  assert.equal(globalThis.__eaRec.dbLog.length, 0);
+  assert.equal(rowStatus(), 'active');
+  assert.equal(rowSubId(), 'sub_test_1');
+});
+
+test('cancel: success cancels in Stripe then archives locally', async () => {
+  const s = makeFakeStripe(standardSub());
+  globalThis.__eaRec.stripe = s;
+  globalThis.__eaRec.rows.push(subPlan());
+  const r = await Svc.cancelClientRecurringSubscription(OWNER, PLAN);
+  assert.equal(r.ok, true);
+  assert.equal(callsOf(s, 'subscriptions.cancel').length, 1);
+  assert.equal(rowStatus(), 'canceled');
+  assert.equal(rowSubId(), null);
+});
+
+test('cancel: subscription already gone in Stripe is the desired end state -> archives locally', async () => {
+  const s = makeFakeStripe(standardSub(), { fail: { cancel: { message: 'No such subscription: sub_test_1', code: 'resource_missing' } } });
+  globalThis.__eaRec.stripe = s;
+  globalThis.__eaRec.rows.push(subPlan());
+  const r = await Svc.cancelClientRecurringSubscription(OWNER, PLAN);
+  assert.equal(r.ok, true);
+  assert.equal(rowStatus(), 'canceled');
+});
+
+test('pause / resume / cancel with a subscription but Stripe not configured: refuse, change nothing', async () => {
+  globalThis.__eaRec.stripe = null;
+  globalThis.__eaRec.rows.push(subPlan());
+  for (const fn of [Svc.pauseClientRecurringPayments, Svc.resumeClientRecurringPayments, Svc.cancelClientRecurringSubscription]) {
+    const r = await fn(OWNER, PLAN);
+    assert.equal(r.ok, false);
+  }
+  assert.equal(globalThis.__eaRec.dbLog.length, 0);
+  assert.equal(rowStatus(), 'active');
+});
+
+test('plans with no Stripe subscription (draft / never subscribed): pause, resume, cancel are local only', async () => {
+  const s = makeFakeStripe(standardSub(), { fail: { update: 'must not be called', cancel: { message: 'must not be called' } } });
+  globalThis.__eaRec.stripe = s;
+  globalThis.__eaRec.rows.push(planRow({ status: 'draft', stripeSubscriptionId: null }));
+  assert.equal((await Svc.pauseClientRecurringPayments(OWNER, PLAN)).ok, true);
+  assert.equal(rowStatus(), 'paused');
+  assert.equal((await Svc.resumeClientRecurringPayments(OWNER, PLAN)).ok, true);
+  assert.equal(rowStatus(), 'draft');
+  assert.equal((await Svc.cancelClientRecurringSubscription(OWNER, PLAN)).ok, true);
+  assert.equal(rowStatus(), 'canceled');
+  assert.equal(s.calls.length, 0);
+});
+
+test('owner sees pause / cancel errors in the UI', () => {
+  const ui = src('components/RecurringServicesPanel.tsx');
+  assert.match(ui, /showMessage\(`❌ \$\{json\.error \|\| \(on \?/);
+  assert.match(ui, /showMessage\(`❌ \$\{json\.error \|\| 'Could not cancel'\}`\)/);
+});
+
+// ---- 3) PATCH cannot set an arbitrary status
+
+test('generic update refuses a status field; status only moves via explicit actions / webhook', () => {
+  const route = src('app/api/recurring/plans/route.ts');
+  assert.doesNotMatch(route, /patch\.status\s*=/, 'generic update never copies body.status into the patch');
+  const generic = route.slice(route.indexOf('// Default: field update'));
+  assert.match(generic, /body\.status !== undefined/);
+  assert.match(generic, /Status cannot be set when editing a plan/);
+  assert.match(generic, /\{ status: 400 \}/);
+  // The form never sends status, so legitimate edits are unaffected.
+  const ui = src('components/RecurringServicesPanel.tsx');
+  const save = ui.slice(ui.indexOf('const savePlanEdits'), ui.indexOf('const createPlan'));
+  assert.doesNotMatch(save, /\bstatus\s*:/, 'edit form payload has no status key');
 });

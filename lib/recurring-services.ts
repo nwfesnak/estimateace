@@ -91,6 +91,42 @@ async function withPlanSubscriptionAccount<T>(
   }
 }
 
+/**
+ * Owner's "Charge customers a credit card processing fee" setting (chargeCCFee), read the same way
+ * app/api/client/checkout does: SETTINGS-<uid> row through resolveJobSettingsFromDoc. Off by default,
+ * and off when the setting can't be read (same as the one-off checkout).
+ */
+export async function ownerChargesProcessingFee(ownerUserId: string): Promise<boolean> {
+  try {
+    const admin = getSupabaseAdmin();
+    if (!admin) return false;
+    const { data: settingsRow } = await admin
+      .from('estimates')
+      .select('profile')
+      .eq('id', `SETTINGS-${ownerUserId}`)
+      .maybeSingle();
+    const sp = (settingsRow?.profile || {}) as Record<string, unknown>;
+    const { resolveJobSettingsFromDoc } = await import('@/lib/job-settings-snapshot');
+    return resolveJobSettingsFromDoc({}, sp).chargeCCFee === true;
+  } catch {
+    return false;
+  }
+}
+
+const STRIPE_NOT_CONFIGURED_ERROR = (what: string) =>
+  `Could not ${what}: Stripe is not configured on the server. Nothing was changed.`;
+
+function isMissingSubscriptionError(e: unknown): boolean {
+  const code = String((e as { code?: string })?.code || (e as { raw?: { code?: string } })?.raw?.code || '');
+  return code === 'resource_missing' || /no such subscription/i.test(String((e as Error)?.message || ''));
+}
+
+/** Owner-facing error when Stripe refuses a pause / resume / cancel. Nothing was saved locally. */
+function stripeActionError(what: string, e: unknown): string {
+  const msg = String((e as Error)?.message || 'unknown error').slice(0, 200);
+  return `Could not ${what}: Stripe said "${msg}". Nothing was changed, so the client's billing is the same as before. Try again in a moment.`;
+}
+
 function newRecurringId() {
   return `REC-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
 }
@@ -414,6 +450,7 @@ async function syncStripeSubscriptionForEdit(
       error: "Could not update the client's Stripe subscription: Stripe is not configured. Nothing was changed.",
     };
   }
+  const chargeProcessingFee = await ownerChargesProcessingFee(ownerUserId);
   try {
     return await withPlanSubscriptionAccount(ownerUserId, (opts) =>
       syncSubscriptionToPlan(
@@ -427,6 +464,7 @@ async function syncStripeSubscriptionForEdit(
             serviceName: current.serviceName,
           },
           after,
+          chargeProcessingFee,
         },
         opts
       )
@@ -645,7 +683,9 @@ export async function createClientRecurringCheckout(input: {
   if (plan.amount < 0.5) return { ok: false, error: 'Plan amount must be at least $0.50' };
 
   const { computeStripeCardFee } = await import('@/lib/stripe-fees');
-  const fee = computeStripeCardFee(plan.amount);
+  // Fee line only when the owner opted in (Profile → Client payments), like one-off payments.
+  const chargeFees = await ownerChargesProcessingFee(input.ownerUserId);
+  const fee = computeStripeCardFee(plan.amount, { chargeFees });
   const serviceCents = Math.round(plan.amount * 100);
   const feeCents = Math.round(fee.feeAmount * 100);
   const appUrl = getAppUrl(input.requestUrl);
@@ -1185,16 +1225,21 @@ export async function cancelClientRecurringSubscription(
     return { ok: true, plan };
   }
 
-  const stripe = getStripe();
-  if (stripe && plan.stripeSubscriptionId) {
+  // Stripe first. If it fails the client could still be charged, so change nothing locally.
+  if (plan.stripeSubscriptionId) {
+    const stripe = getStripe();
+    if (!stripe) return { ok: false, error: STRIPE_NOT_CONFIGURED_ERROR('cancel'), plan };
     const subId = plan.stripeSubscriptionId;
     try {
       await withPlanSubscriptionAccount(ownerUserId, (opts) =>
         stripe.subscriptions.cancel(subId, undefined, opts)
       );
-    } catch (e: any) {
-      console.warn('cancel subscription:', e?.message);
-      // Still mark canceled locally
+    } catch (e: unknown) {
+      // Already gone in Stripe (canceled there, or deleted) is the state we want.
+      if (!isMissingSubscriptionError(e)) {
+        console.error('cancel subscription failed:', (e as Error)?.message);
+        return { ok: false, error: stripeActionError('cancel', e), plan };
+      }
     }
   }
 
@@ -1310,20 +1355,18 @@ export async function pauseClientRecurringPayments(
     return { ok: true, plan }; // already off
   }
 
-  const stripe = getStripe();
-  if (stripe && plan.stripeSubscriptionId) {
+  // Stripe first; a failed pause means the client is still being charged, so change nothing locally.
+  if (plan.stripeSubscriptionId) {
+    const stripe = getStripe();
+    if (!stripe) return { ok: false, error: STRIPE_NOT_CONFIGURED_ERROR('turn payments off') };
     const subId = plan.stripeSubscriptionId;
     try {
       await withPlanSubscriptionAccount(ownerUserId, (opts) =>
-        stripe.subscriptions.update(
-          subId,
-          { pause_collection: { behavior: 'void' } },
-          opts
-        )
+        stripe.subscriptions.update(subId, { pause_collection: { behavior: 'void' } }, opts)
       );
-    } catch (e: any) {
-      console.warn('pause subscription:', e?.message);
-      // Still mark paused locally even if Stripe pause fails (draft plans have no sub)
+    } catch (e: unknown) {
+      console.error('pause subscription failed:', (e as Error)?.message);
+      return { ok: false, error: stripeActionError('turn payments off', e) };
     }
   }
 
@@ -1348,20 +1391,18 @@ export async function resumeClientRecurringPayments(
     };
   }
 
-  const stripe = getStripe();
-  if (stripe && plan.stripeSubscriptionId) {
+  if (plan.stripeSubscriptionId) {
+    const stripe = getStripe();
+    if (!stripe) return { ok: false, error: STRIPE_NOT_CONFIGURED_ERROR('turn payments back on') };
     const subId = plan.stripeSubscriptionId;
     try {
       // Empty string clears pause_collection in Stripe API
       await withPlanSubscriptionAccount(ownerUserId, (opts) =>
-        stripe.subscriptions.update(
-          subId,
-          { pause_collection: '' as any },
-          opts
-        )
+        stripe.subscriptions.update(subId, { pause_collection: '' as unknown as undefined }, opts)
       );
-    } catch (e: any) {
-      console.warn('resume subscription:', e?.message);
+    } catch (e: unknown) {
+      console.error('resume subscription failed:', (e as Error)?.message);
+      return { ok: false, error: stripeActionError('turn payments back on', e) };
     }
   }
 

@@ -483,7 +483,7 @@ export function RecurringServicesPanel({
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        showMessage(json.error || (on ? 'Could not turn payments on' : 'Could not turn payments off'));
+        showMessage(`❌ ${json.error || (on ? 'Could not turn payments on' : 'Could not turn payments off')}`);
         return;
       }
       showMessage(
@@ -517,7 +517,7 @@ export function RecurringServicesPanel({
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        showMessage(json.error || 'Could not cancel');
+        showMessage(`❌ ${json.error || 'Could not cancel'}`);
         return;
       }
       showMessage(
