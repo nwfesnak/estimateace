@@ -35,6 +35,7 @@ export const ALLOWANCE_TIME_ZONE = 'America/New_York';
 
 export type AiFeature =
   | 'text_quote'
+  | 'live_quote'
   | 'photo_estimate'
   | 'photo_analyze'
   | 'line_rewrite'
@@ -83,10 +84,20 @@ export type AiActionCost = {
   worstCaseUsd: number;
 };
 
+/**
+ * EA credits for one AI Price Quote with live material prices (Nathan 2026-12-11 4:19 PM ET: 35).
+ * The ONE place to change it: the server charge, the Profile toggle text, the button note,
+ * What's included math and the tests all read it.
+ */
+export const LIVE_QUOTE_CREDIT_COST = 35;
+
 /** Credit cost per AI action. Each is ≥ worstCaseUsd / CREDIT_USD (rounded up). */
 export const AI_ACTION_COSTS: Record<AiFeature, AiActionCost> = {
   // extractor: ~1,100 in / 800 + 1,500 reasoning out
   text_quote: { label: 'AI quotes', description: 'Type the job in your own words and AI matches it to a built-in pricing template to create a priced line item.', noun: 'AI quote', credits: 2, worstCaseUsd: 0.0160 },
+  // text_quote (2, charged up front) + the rest (33) reserved just before the live search, refunded if it fails / is skipped.
+  // Search: ≤6 web_search calls ($0.03) + ~20,000 in ($0.04) + 1,500 out ($0.009) on grok-4.7 ≈ $0.079.
+  live_quote: { label: 'AI quotes with live material prices', description: "Price an AI quote with live Home Depot and Lowe's material prices plus built-in regional labor pricing.", noun: 'AI quote with live material prices', credits: LIVE_QUOTE_CREDIT_COST, worstCaseUsd: 0.095 },
   // 1–5 photos: 8 + 1 per photo. 1 photo ≈ $0.065, 5 photos ≈ $0.085 (8,000-token output cap dominates)
   photo_estimate: { label: 'Photo estimates', description: 'Snap 1–5 job-site photos and get an itemized estimate you can review and send.', noun: 'photo estimate', credits: 8, perPhoto: 1, worstCaseUsd: 0.085 },
   // vision call (1 photo, 900 out) + extractor
@@ -102,6 +113,17 @@ export const AI_ACTION_COSTS: Record<AiFeature, AiActionCost> = {
   // ~2,750 in / 800 + 1,500 out
   receptionist_message: { label: 'In-app receptionist messages', description: 'Practice a call with your AI receptionist in the app and get an AI summary of the conversation.', noun: 'receptionist message', credits: 3, worstCaseUsd: 0.0193 },
 };
+
+/**
+ * Live material prices on AI Price Quote: LIVE_QUOTE_CREDIT_COST total =
+ * the normal text quote (2, up front) + the rest reserved right before the search.
+ * The reserved part is refunded when the search fails, finds nothing usable, or is skipped.
+ */
+export const LIVE_QUOTE_CREDITS = {
+  total: LIVE_QUOTE_CREDIT_COST,
+  upfront: AI_ACTION_COSTS.text_quote.credits,
+  searchExtra: LIVE_QUOTE_CREDIT_COST - AI_ACTION_COSTS.text_quote.credits,
+} as const;
 
 export const AI_FEATURE_ORDER = Object.keys(AI_ACTION_COSTS) as AiFeature[];
 

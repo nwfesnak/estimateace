@@ -208,6 +208,15 @@ import {
   languageLabel,
 } from '@/lib/languages';
 import { QuoteOfTheDay } from '@/components/QuoteOfTheDay';
+import LiveMaterialsBreakdown from '@/components/LiveMaterialsBreakdown';
+import { LiveMaterialPricesSetting, LivePricesButtonHint } from '@/components/LiveMaterialPricesSetting';
+import {
+  LIVE_PRICES_CREDITS_COPY,
+  carryMaterialSources,
+  liveMaterialPricesEnabled,
+  normalizeLiveMaterialsMeta,
+  pickMaterialSourceFields,
+} from '@/lib/live-materials-shared';
 import {
   learnFromBreakdownEdit,
   learnFromLinePriceEdit,
@@ -1323,6 +1332,8 @@ export default function Home() {
     twoFactorPhone: '',
     /** Learned material unit prices + labor rates from user AI breakdown edits */
     aiPriceMemory: { materials: [] } as AiPriceMemory,
+    /** Profile: live Home Depot / Lowe's material prices on AI Price Quote (LIVE_QUOTE_CREDIT_COST credits). Default OFF. */
+    liveMaterialPricesEnabled: false,
     /** Trade template id for Quick Lines (saved on company SETTINGS profile) */
     tradeId: '',
     /** Editable Quick Lines list (synced with company SETTINGS when trade is set) */
@@ -1761,6 +1772,7 @@ export default function Home() {
     twoFactorEnabled: false,
     twoFactorPhone: String(full.twoFactorPhone || '').trim(),
     aiPriceMemory: normalizeAiPriceMemory(full.aiPriceMemory),
+    liveMaterialPricesEnabled: liveMaterialPricesEnabled(full),
     tradeId: String(full.tradeId || '').trim(),
     quickLines: Array.isArray(full.quickLines) ? full.quickLines : [],
     // deliberately omit: teammates, crewSubscriptionActive, etc.
@@ -6195,6 +6207,10 @@ export default function Home() {
           aiPriceMemory: normalizeAiPriceMemory(
             (s as any).aiPriceMemory || (l as any).aiPriceMemory
           ),
+          liveMaterialPricesEnabled:
+            s && typeof s === 'object' && 'liveMaterialPricesEnabled' in (s as any)
+              ? liveMaterialPricesEnabled(s)
+              : liveMaterialPricesEnabled(l),
           tradeId: pickFilled(
             (s as any).tradeId,
             useCache ? (cachedCompany as any).tradeId : '',
@@ -6908,8 +6924,11 @@ export default function Home() {
           unit: String(m?.unit || 'ea').trim() || 'ea',
           unitPrice: coerceNum(m?.unitPrice, 0),
           total: coerceNum(m?.total, 0) || coerceNum(m?.qty, 1) * coerceNum(m?.unitPrice, 0),
+          // Live price source (store, link, date) — editor only
+          ...pickMaterialSourceFields(m),
         }))
       : [];
+    const liveMeta = normalizeLiveMaterialsMeta(data.liveMaterials);
 
     // Keep the API total authoritative. Do NOT re-align/rebuild (that was making
     // every successive AI quote click climb higher than the last).
@@ -6967,8 +6986,11 @@ export default function Home() {
         }
         // Always write materials list (even empty) so stale breakdowns don't stick
         updated.materialsList = normalizedBreakdown.materials.length
-          ? normalizedBreakdown.materials
+          ? carryMaterialSources(materialsInput, normalizedBreakdown.materials)
           : materialsInput;
+        // Live materials summary for the editor (cleared by a quote without it)
+        if (liveMeta) updated.liveMaterials = liveMeta;
+        else delete updated.liveMaterials;
         updated.materialBreakdown = null;
         // Always write labor when we have any
         if (laborToSave) {
@@ -7070,6 +7092,12 @@ export default function Home() {
       msg += `\n\nUsing your saved prices: ${data.priceMemoryApplied.materials || 0} material(s)`;
       if (data.priceMemoryApplied.laborRate) msg += ' + labor rate';
     }
+    if (liveMeta) {
+      msg +=
+        liveMeta.status === 'fallback'
+          ? `\n\n${liveMeta.note}`
+          : `\n\nLive online prices for ${liveMeta.liveCount} of ${liveMeta.searchedCount} materials. Labor uses built-in regional pricing.`;
+    }
     msg += `\n\nMaterials + Labor breakdown is shown under the line (toggles turned on).`;
     showMessage(msg);
   };
@@ -7115,6 +7143,11 @@ export default function Home() {
           priceMemory: normalizeAiPriceMemory(profile.aiPriceMemory),
           facts: options?.facts || undefined,
           templateId: options?.templateId || undefined,
+          // Live Home Depot / Lowe's material prices (labor stays built-in) only when the
+          // Profile setting is on; the server re-checks it. Photo quotes stay built-in.
+          liveMaterials:
+            liveMaterialPricesEnabled(profile) &&
+            !(options?.fromPhoto || options?.imageBase64 || options?.imageUrl),
         }),
       });
 
@@ -7623,6 +7656,8 @@ export default function Home() {
       unit: String(m?.unit || '').trim(),
       unitPrice,
       total,
+      // Keep live price source (store / link / date checked) — editor only
+      ...pickMaterialSourceFields(m),
     };
   };
 
@@ -7652,7 +7687,7 @@ export default function Home() {
       getItemMaterials(item),
       item.laborBreakdown || null
     );
-    const materials = stored.materials.map(normalizeBreakdownMaterial);
+    const materials = carryMaterialSources(getItemMaterials(item), stored.materials).map(normalizeBreakdownMaterial);
     const labor = stored.labor ? normalizeBreakdownLabor(stored.labor) : null;
     setBreakdownEditItemId(item.id);
     setBreakdownMaterials(materials.length ? materials : [emptyBreakdownMaterial()]);
@@ -7726,7 +7761,8 @@ export default function Home() {
       ? normalizeBreakdownLabor(breakdownLabor || emptyBreakdownLabor())
       : null;
     const stored = recalcBreakdownAsStored(rawMaterials, rawLabor);
-    const materials = stored.materials;
+    // Unchanged rows keep their live source; edited rows become your own prices
+    const materials = carryMaterialSources(rawMaterials, stored.materials);
     const labor = stored.labor;
     const builtUp = stored.builtUp;
 
@@ -15702,6 +15738,7 @@ export default function Home() {
                           >
                             {aiQuoteLoadingId === item.id ? '⏳ Getting quote...' : '💰 AI Price Quote (Online Data)'}
                           </Button>
+                          {liveMaterialPricesEnabled(profile) && <LivePricesButtonHint />}
 
                           <Button
                             size="sm"
@@ -15711,6 +15748,19 @@ export default function Home() {
                           >
                             ✏️ {hasItemBreakdown(item) || itemHasCostData(item) ? 'Edit Breakdown' : 'Add Breakdown'}
                           </Button>
+
+                          {(() => {
+                            // Editor only: live material prices (store + link) and built-in labor
+                            const liveMeta = normalizeLiveMaterialsMeta(item.liveMaterials);
+                            if (!liveMeta || !getItemMaterials(item).length) return null;
+                            return (
+                              <LiveMaterialsBreakdown
+                                meta={liveMeta}
+                                materials={getItemMaterials(item)}
+                                labor={item.laborBreakdown}
+                              />
+                            );
+                          })()}
 
                           {hasAnyBreakdownToggleOn() && (hasItemBreakdown(item) || itemHasCostData(item)) && (() => {
                             const preview = getVisibleBreakdownParts(item);
@@ -19060,6 +19110,26 @@ export default function Home() {
                         </label>
                       </div>
                     </div>
+
+                    <LiveMaterialPricesSetting
+                      checked={liveMaterialPricesEnabled(profile)}
+                      onChange={(checked) => {
+                        const nextProfile = { ...profileRef.current, liveMaterialPricesEnabled: checked };
+                        profileRef.current = nextProfile;
+                        setProfile(nextProfile);
+                        void saveProfileSettings(nextProfile, { quiet: true })
+                          .then(() => {
+                            showMessage(
+                              checked
+                                ? `✅ Live online material prices are on (${LIVE_PRICES_CREDITS_COPY.live} EA credits per AI Price Quote).`
+                                : `✅ Live online material prices are off (AI Price Quote uses built-in pricing, ${LIVE_PRICES_CREDITS_COPY.builtIn} EA credits).`
+                            );
+                          })
+                          .catch(() => {
+                            showMessage('Could not save this setting. Check your connection and try again.');
+                          });
+                      }}
+                    />
 
                     <div className="border rounded-xl p-4 space-y-4 bg-gray-50">
                       <div className="flex items-center justify-between gap-4">
