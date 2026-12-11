@@ -30,8 +30,12 @@ Already required and already set in production: `CRON_SECRET`, `RESEND_API_KEY`,
 
 * One Vercel cron, once a day (`30 14 * * *`, about 9:30 AM ET), `Authorization: Bearer $CRON_SECRET`.
 * Idempotent: `lifecycle_email_log` has `PRIMARY KEY (user_id, kind)`. A row is claimed before sending, and
-  Resend gets `Idempotency-Key: lifecycle/<kind>/<user id>`. Delivery is at-most-once: a failed send is
-  recorded (`status = 'failed'`, with the error) and not retried.
+  Resend gets `Idempotency-Key: lifecycle/<kind>/<user id>`. A send that Resend rejected is recorded
+  (`status = 'failed'`, with the error, `attempts` counted) and retried on the next daily run, up to 3 attempts in
+  total and only while the account is still inside that email's age window (retries use their own
+  `.../retry<N>` key and take over the failed row with a compare-and-set, so overlapping runs cannot both retry).
+  A claim whose outcome is unknown (`status = 'sending'`, for example a crash mid-send) is never retried, so nobody
+  is emailed twice.
 * Re-checks opt-out and first-send on a fresh read right before each send.
 * Hard cap of 100 emails per run.
 * Opt-out: every email has a signed "Unsubscribe" link plus `List-Unsubscribe` / `List-Unsubscribe-Post`
@@ -53,8 +57,21 @@ The address is the shared `COMPANY_POSTAL_ADDRESS` constant in `lib/company-addr
 ## 30-day inactivity alert to Nathan
 
 Already in the repo and not changed here: `/api/cron/inactivity-digest` (daily, 15:00 UTC) emails
-`admin@estimateace.com` (and `nwfesnak@gmail.com`) a list of accounts that newly crossed 30 days inactive, once per
+`admin@estimateace.com` and `nwfesnak@gmail.com` a list of accounts that newly crossed 30 days inactive, once per
 inactivity streak. It never deletes anything. See `supabase/inactivity-digest-2026-11.sql`.
+
+## Postal address
+
+Every email ends with the EstimateAce business mailing address from `lib/company-address.ts` (the virtual
+mailbox, never a home address), in both the HTML and plain-text versions.
+
+## Test-send (owner inbox only)
+
+`POST /api/cron/lifecycle-emails/test-send?kind=day1|day3|digest|all` with `Authorization: Bearer $CRON_SECRET`.
+It can only ever email `nwfesnak@gmail.com` (hardcoded in `LIFECYCLE_TEST_RECIPIENT`; a `to=` for anything else
+is rejected with 400 before anything is built). It sends sample content only (a made-up account, a sample unsubscribe
+link, a digest listing two made-up accounts), subjects start with `[TEST] `, it never touches the database, and it
+works whatever `LIFECYCLE_EMAILS_MODE` is, so it can never reach a real user. It does not need the migration.
 
 ## Test
 
