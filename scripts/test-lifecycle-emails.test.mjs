@@ -288,6 +288,24 @@ test('copy rules: invoices not PDF, no promo/trial talk, unsubscribe link, from 
   assert.equal(L.LIFECYCLE_POLICY.from, 'EstimateAce <admin@estimateace.com>');
 });
 
+test('copy: day-1 and day-3 point to both AI buttons and the in-app Video Tutorials', () => {
+  for (const kind of L.LIFECYCLE_KINDS) {
+    const m = L.buildLifecycleEmail(kind, { name: 'Pat Example', userId: U1, appUrl: 'https://app.estimateace.com' });
+    assert.ok(m.text.includes('"🤖 Grok AI" to help write and explain the line description'), kind);
+    assert.ok(m.text.includes('"💰 AI Price Quote (Online Data)" to help price the line'), kind);
+    assert.doesNotMatch(m.text + m.html, /accurate/i, kind);
+    assert.ok(m.text.includes('Open Profile, tap "🎥 Video Tutorials"'), kind);
+    assert.ok(m.html.includes('&quot;🤖 Grok AI&quot; to help write and explain the line description'), kind);
+    assert.ok(m.html.includes('&quot;💰 AI Price Quote (Online Data)&quot; to help price the line'), kind);
+    assert.ok(m.html.includes('Open Profile, tap &quot;🎥 Video Tutorials&quot;'), kind);
+  }
+  // The labels match the app UI exactly.
+  const page = readFileSync(path.join(root, 'app/page.tsx'), 'utf8');
+  assert.ok(page.includes(": '🤖 Grok AI'}"), 'Grok AI button label');
+  assert.ok(page.includes(": '💰 AI Price Quote (Online Data)'}"), 'AI Price Quote button label');
+  assert.ok(/data-testid="video-tutorials-tab"[\s\S]{0,400}🎥 Video Tutorials/.test(page), 'Video Tutorials tab label');
+});
+
 test('copy: HTML and text footers include the EstimateAce postal address; home-address city is absent', () => {
   const address = '631 Brawley School Rd, Ste 300 #1178, Mooresville, NC 28117';
   const homeCity = ['Law', 'ton'].join('');

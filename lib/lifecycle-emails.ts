@@ -206,6 +206,8 @@ const COPY: Record<LifecycleKind, Copy> = {
     ],
     outro: [
       'You do not need to fill in every field. A short description and a total is enough, and you can add quantities and extra detail later.',
+      'Two AI buttons under each line description can help. Tap "🤖 Grok AI" to help write and explain the line description, or tap "💰 AI Price Quote (Online Data)" to help price the line.',
+      'Want a full breakdown of every feature? Open Profile, tap "🎥 Video Tutorials", and watch the videos in the app.',
       'Stuck on anything? Just reply to this email and we will help.',
     ],
     button: 'Start your first estimate',
@@ -221,7 +223,11 @@ const COPY: Record<LifecycleKind, Copy> = {
       'Send it from your phone, right at the job site, while the work is fresh in your client\u2019s mind.',
       'When the job is done, turn the estimate into an invoice and send it the same way.',
     ],
-    outro: ['Questions? Just reply to this email.'],
+    outro: [
+      'Two AI buttons under each line description can help. Tap "🤖 Grok AI" to help write and explain the line description, or tap "💰 AI Price Quote (Online Data)" to help price the line.',
+      'Want a full breakdown of every feature? Open Profile, tap "🎥 Video Tutorials", and watch the videos in the app.',
+      'Questions? Just reply to this email.',
+    ],
     button: 'Open EstimateAce',
   },
 };
