@@ -22,6 +22,7 @@ export type RecurringPlanRow = {
   interval: 'week' | 'month' | 'year';
   description: string;
   status: string;
+  stripeSubscriptionId?: string | null;
   lastPaymentAt: string | null;
   clientApprovedAt?: string | null;
   approvalEmailSentAt?: string | null;
@@ -278,7 +279,7 @@ export function RecurringServicesPanel({
             : p
         )
       );
-      showMessage('✅ Plan updated.');
+      showMessage(`✅ ${json.message || 'Plan updated.'}`);
       closeForm();
       await loadPlans();
     } catch (e: any) {
@@ -677,6 +678,14 @@ export function RecurringServicesPanel({
             {editingPlanId && (
               <p className="text-xs font-mono text-gray-400">Plan id: {editingPlanId}</p>
             )}
+            {editingPlanId &&
+              plans.find((p) => p.id === editingPlanId)?.stripeSubscriptionId && (
+                <p className="text-xs rounded-md bg-amber-50 border border-amber-200 text-amber-900 px-3 py-2">
+                  This client is already subscribed. If you change the amount or schedule, their
+                  subscription is updated too, starting with their next billing date. Nothing is
+                  charged or refunded for the current period.
+                </p>
+              )}
 
             <div>
               <label className="block text-sm font-semibold mb-1">Service name *</label>
@@ -955,7 +964,7 @@ export function RecurringServicesPanel({
                                   p.status
                                 )}`}
                               >
-                                {p.status || 'draft'}
+                                {p.status === 'past_due' ? 'Payment past due' : p.status || 'draft'}
                               </span>
                             </div>
                             <p className="text-sm text-gray-600 mt-1">

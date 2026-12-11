@@ -13,6 +13,7 @@ import {
 } from '@/lib/job-payments';
 import { createClientActionToken, verifyClientActionToken } from '@/lib/client-action-token';
 import { todayDateKey } from '@/lib/local-date';
+import { syncSubscriptionToPlan, type SubscriptionSyncResult } from '@/lib/recurring-stripe-sync';
 
 export type RecurringInterval = 'week' | 'month' | 'year';
 export type RecurringStatus =
@@ -42,6 +43,9 @@ export type RecurringPlan = {
   status: RecurringStatus;
   stripeSubscriptionId: string | null;
   stripeCustomerId: string | null;
+  /** Current Stripe Price ids on the client's subscription (set when an edit re-prices it) */
+  stripePriceId?: string | null;
+  stripeFeePriceId?: string | null;
   lastPaymentAt: string | null;
   /** When client tapped Approve on the email / subscribe page */
   clientApprovedAt: string | null;
@@ -129,6 +133,8 @@ function rowToPlan(row: any): RecurringPlan {
     status: (r.status || 'draft') as RecurringStatus,
     stripeSubscriptionId: r.stripeSubscriptionId || null,
     stripeCustomerId: r.stripeCustomerId || null,
+    stripePriceId: r.stripePriceId || null,
+    stripeFeePriceId: r.stripeFeePriceId || null,
     lastPaymentAt: r.lastPaymentAt || null,
     clientApprovedAt: r.clientApprovedAt || null,
     approvalEmailSentAt: r.approvalEmailSentAt || null,
@@ -162,6 +168,10 @@ function planToRow(plan: Partial<RecurringPlan> & { id: string; user_id: string 
         plan.stripeCustomerId !== undefined
           ? plan.stripeCustomerId
           : prev.stripeCustomerId ?? null,
+      stripePriceId:
+        plan.stripePriceId !== undefined ? plan.stripePriceId : prev.stripePriceId ?? null,
+      stripeFeePriceId:
+        plan.stripeFeePriceId !== undefined ? plan.stripeFeePriceId : prev.stripeFeePriceId ?? null,
       lastPaymentAt:
         plan.lastPaymentAt !== undefined ? plan.lastPaymentAt : prev.lastPaymentAt ?? null,
       clientApprovedAt:
@@ -368,11 +378,78 @@ export async function createRecurringPlan(
   return { ok: true, plan };
 }
 
+/** What an edit did to the client's live Stripe subscription (only set when it was re-priced). */
+export type RecurringBillingSync = Extract<SubscriptionSyncResult, { ok: true; changed: true }>;
+
+/**
+ * Before saving an edit to amount / schedule / name on a plan that already has a Stripe
+ * subscription, push the change to Stripe. Failure blocks the local save.
+ */
+async function syncStripeSubscriptionForEdit(
+  ownerUserId: string,
+  current: RecurringPlan,
+  merged: Partial<RecurringPlan>
+): Promise<SubscriptionSyncResult> {
+  const subId = current.stripeSubscriptionId;
+  if (!subId || current.status === 'canceled' || merged.status === 'canceled') {
+    return { ok: true, changed: false, reason: 'no_billing_change' };
+  }
+  const after = {
+    amount: Number(merged.amount ?? current.amount),
+    interval: (merged.interval || current.interval) as RecurringInterval,
+    serviceName: String(merged.serviceName ?? current.serviceName),
+  };
+  // The edit form re-sends every field, so skip Stripe entirely when billing values are unchanged.
+  if (
+    Math.round(after.amount * 100) === Math.round(current.amount * 100) &&
+    after.interval === current.interval &&
+    after.serviceName.trim() === current.serviceName.trim()
+  ) {
+    return { ok: true, changed: false, reason: 'no_billing_change' };
+  }
+  const stripe = getStripe();
+  if (!stripe) {
+    return {
+      ok: false,
+      error: "Could not update the client's Stripe subscription: Stripe is not configured. Nothing was changed.",
+    };
+  }
+  try {
+    return await withPlanSubscriptionAccount(ownerUserId, (opts) =>
+      syncSubscriptionToPlan(
+        stripe,
+        {
+          planId: current.id,
+          subscriptionId: subId,
+          before: {
+            amount: current.amount,
+            interval: current.interval,
+            serviceName: current.serviceName,
+          },
+          after,
+        },
+        opts
+      )
+    );
+  } catch (e: unknown) {
+    console.error('recurring subscription sync failed:', (e as Error)?.message);
+    return {
+      ok: false,
+      error:
+        "Could not update the client's Stripe subscription: " +
+        String((e as Error)?.message || 'unknown error').slice(0, 200) +
+        '. Nothing was changed.',
+    };
+  }
+}
+
 export async function updateRecurringPlan(
   ownerUserId: string,
   planId: string,
   patch: Partial<RecurringPlan>
-): Promise<{ ok: true; plan: RecurringPlan } | { ok: false; error: string }> {
+): Promise<
+  { ok: true; plan: RecurringPlan; billingSync?: RecurringBillingSync } | { ok: false; error: string }
+> {
   const admin = getSupabaseAdmin();
   if (!admin) return { ok: false, error: 'Server missing SUPABASE_SERVICE_ROLE_KEY' };
 
@@ -405,6 +482,22 @@ export async function updateRecurringPlan(
   // Never wipe amount to 0 on partial patches
   if (patch.amount == null) merged.amount = current.amount;
   if (patch.clientEmail === undefined) merged.clientEmail = current.clientEmail;
+
+  // Edits to amount / schedule / name must reach the client's live Stripe subscription first.
+  // If Stripe refuses, nothing is saved locally, so the app never shows a price the client
+  // is not actually being charged.
+  let billingSync: RecurringBillingSync | undefined;
+  const billingFieldsInPatch =
+    patch.amount !== undefined || patch.interval !== undefined || patch.serviceName !== undefined;
+  if (billingFieldsInPatch && current.stripeSubscriptionId) {
+    const sync = await syncStripeSubscriptionForEdit(ownerUserId, current, merged);
+    if (!sync.ok) return { ok: false, error: sync.error };
+    if (sync.changed) {
+      billingSync = sync;
+      merged.stripePriceId = sync.priceId;
+      merged.stripeFeePriceId = sync.feePriceId;
+    }
+  }
 
   const fullRow = planToRow(merged, rowExisting);
 
@@ -485,9 +578,27 @@ export async function updateRecurringPlan(
   const plan = await getRecurringPlan(ownerUserId, planId);
   if (!plan) {
     // Return merged view even if reload filter fails
-    return { ok: true, plan: { ...current, ...merged, id: planId, user_id: ownerUserId } as RecurringPlan };
+    return {
+      ok: true,
+      plan: { ...current, ...merged, id: planId, user_id: ownerUserId } as RecurringPlan,
+      billingSync,
+    };
   }
-  return { ok: true, plan };
+  return { ok: true, plan, billingSync };
+}
+
+/**
+ * Status change for a recurring plan after an invoice event, or null for no change.
+ * payment_failed: active -> past_due. paid: past_due -> active. Anything else is left alone
+ * (paused, canceled, draft...) so a late invoice event can't undo an owner's action.
+ */
+export function nextStatusAfterInvoiceEvent(
+  eventType: string,
+  status: string | undefined | null
+): 'past_due' | 'active' | null {
+  if (eventType === 'invoice.payment_failed' && status === 'active') return 'past_due';
+  if (eventType === 'invoice.paid' && status === 'past_due') return 'active';
+  return null;
 }
 
 export function buildRecurringClientLink(
@@ -783,7 +894,7 @@ export async function markClientApprovedRecurring(
   if (plan.status === 'canceled') {
     return { ok: false, error: 'This plan was canceled. Contact your contractor.' };
   }
-  if (plan.status === 'active') {
+  if (plan.status === 'active' || plan.status === 'past_due') {
     return { ok: true, plan };
   }
 
@@ -1039,7 +1150,10 @@ export async function sendRecurringApprovalEmail(input: {
   }
 
   await updateRecurringPlan(input.ownerUserId, input.planId, {
-    status: fresh.status === 'active' || fresh.status === 'approved' ? fresh.status : 'link_sent',
+    status:
+      fresh.status === 'active' || fresh.status === 'past_due' || fresh.status === 'approved'
+        ? fresh.status
+        : 'link_sent',
     approvalEmailSentAt: new Date().toISOString(),
     ...(hasEmail ? { clientEmail: to } : {}),
     ...(hasPhone ? { clientPhone: phoneRaw } : {}),

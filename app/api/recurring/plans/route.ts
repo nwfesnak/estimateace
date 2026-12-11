@@ -12,6 +12,7 @@ import {
   pauseClientRecurringPayments,
   resumeClientRecurringPayments,
   buildRecurringClientLink,
+  intervalLabel,
   type RecurringInterval,
 } from '@/lib/recurring-services';
 import { enforceAppAccess } from '@/lib/billing-access';
@@ -281,10 +282,26 @@ export async function PATCH(request: NextRequest) {
 
     const result = await updateRecurringPlan(ownerId, id, patch);
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
+    const sync = result.billingSync;
+    let message = 'Plan updated.';
+    if (sync) {
+      const when = sync.effectiveAt
+        ? new Date(sync.effectiveAt).toLocaleDateString('en-US', {
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric',
+            timeZone: 'UTC',
+          })
+        : 'their next billing date';
+      message = `Plan updated. The client's subscription now bills $${result.plan.amount.toFixed(2)} ${intervalLabel(
+        result.plan.interval
+      )}, starting ${when}. The current period is not changed or refunded.`;
+    }
     return NextResponse.json({
       ok: true,
       plan: result.plan,
-      message: 'Plan updated.',
+      message,
+      billingUpdated: !!sync,
     });
   } catch (e: unknown) {
     console.error('recurring/plans PATCH:', e);

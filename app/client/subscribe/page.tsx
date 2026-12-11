@@ -37,7 +37,7 @@ function SubscribeInner() {
     const json = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(json.error || 'Could not load this service plan.');
     setPlan(json.plan);
-    if (json.plan?.clientApprovedAt || json.plan?.status === 'approved' || json.plan?.status === 'active') {
+    if (json.plan?.clientApprovedAt || json.plan?.status === 'approved' || json.plan?.status === 'active' || json.plan?.status === 'past_due') {
       setApprovedLocal(true);
     }
   };
@@ -69,8 +69,9 @@ function SubscribeInner() {
     !!plan?.clientApprovedAt ||
     plan?.status === 'approved' ||
     plan?.status === 'active' ||
+    plan?.status === 'past_due' ||
     subscribed === '1';
-  const isActive = plan?.status === 'active' || subscribed === '1';
+  const isActive = plan?.status === 'active' || plan?.status === 'past_due' || subscribed === '1';
 
   const approve = async () => {
     if (!token) return;
