@@ -35,10 +35,13 @@ CREATE TABLE IF NOT EXISTS public.lifecycle_email_log (
   status     TEXT        NOT NULL DEFAULT 'sending' CHECK (status IN ('sending', 'sent', 'failed')),
   email_id   TEXT,
   error      TEXT,
+  attempts   INTEGER     NOT NULL DEFAULT 1,   -- sends attempted so far; failed rows are retried up to 3
   claimed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   sent_at    TIMESTAMPTZ,
   PRIMARY KEY (user_id, kind)
 );
+
+ALTER TABLE public.lifecycle_email_log ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 1;
 
 ALTER TABLE public.lifecycle_email_log ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.lifecycle_email_log FROM anon, authenticated;
