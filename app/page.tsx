@@ -102,6 +102,8 @@ import {
 } from '@/lib/blank-estimate';
 import { firstInvoiceReminderDays, invoiceReminderHint } from '@/lib/invoice-reminders';
 import { InvoiceNotificationControls } from '@/components/InvoiceNotificationControls';
+import { ArchiveListToggle, ArchivedListPanel } from '@/components/ArchiveListToggle';
+import { filterArchivedForList, type ArchiveListTab } from '@/lib/archive-list-filter';
 import type { InvoiceNotificationStateMap } from '@/lib/invoice-notification-state';
 import {
   isOptionalLine,
@@ -1906,6 +1908,9 @@ export default function Home() {
   const [firstGuideIsSample, setFirstGuideIsSample] = useState(false);
   const [firstGuideBusy, setFirstGuideBusy] = useState(false);
   const [archivesList, setArchivesList] = useState<any[]>([]);
+  /** "Active | Archived" toggle on the Estimates and Invoices lists */
+  const [estimatesListTab, setEstimatesListTab] = useState<ArchiveListTab>('active');
+  const [invoicesListTab, setInvoicesListTab] = useState<ArchiveListTab>('active');
   const [isSendModalOpen, setIsSendModalOpen] = useState(false);
   const [sendDocBusy, setSendDocBusy] = useState(false);
   /** What media to attach when emailing estimate/invoice to the client */
@@ -13572,6 +13577,16 @@ export default function Home() {
     [savedEstimatesList, archivesList]
   );
 
+  /** Archived tab on the Estimates / Invoices lists (from archive-est). */
+  const archivedEstimatesForList = useMemo(
+    () => filterArchivedForList(archivesList, 'estimates'),
+    [archivesList]
+  );
+  const archivedInvoicesForList = useMemo(
+    () => filterArchivedForList(archivesList, 'invoices'),
+    [archivesList]
+  );
+
   const outstandingInvoices = savedEstimatesList.filter(
     (est) => isOpenInvoiceDoc(est) && (est.paymentStatus === 'pending' || !est.paymentStatus)
   );
@@ -14958,6 +14973,27 @@ export default function Home() {
           {view === 'estimatesList' && (
             <div className="w-full max-w-full min-w-0">
               <Button variant="outline" onClick={goToDashboard} className="mb-6">← Back to {t('dashboard')}</Button>
+              <ArchiveListToggle
+                kind="estimates"
+                tab={estimatesListTab}
+                archivedCount={archivedEstimatesForList.length}
+                onChange={(tab) => {
+                  setEstimatesListTab(tab);
+                  setSelectedIds([]);
+                  if (tab === 'archived') void refreshArchivesList();
+                }}
+              />
+              {estimatesListTab === 'archived' && (
+                <ArchivedListPanel
+                  kind="estimates"
+                  rows={archivedEstimatesForList}
+                  canUnarchive={!currentCrew}
+                  onOpen={(row) => void openDocumentFromList(row)}
+                  onUnarchive={(row) => void retrieveArchive(row)}
+                />
+              )}
+              {estimatesListTab === 'active' && (
+              <>
               <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-4">
                 <h2 className="text-2xl sm:text-3xl font-semibold">All {t('estimates')}</h2>
                 {filteredEstimatesList.length > 0 && (
@@ -15128,12 +15164,35 @@ export default function Home() {
                   </div>
                 ))}
               </div>
+              </>
+              )}
             </div>
           )}
 
           {view === 'invoicesList' && (
             <div>
               <Button variant="outline" onClick={goToDashboard} className="mb-6">← Back to {t('dashboard')}</Button>
+              <ArchiveListToggle
+                kind="invoices"
+                tab={invoicesListTab}
+                archivedCount={archivedInvoicesForList.length}
+                onChange={(tab) => {
+                  setInvoicesListTab(tab);
+                  setSelectedIds([]);
+                  if (tab === 'archived') void refreshArchivesList();
+                }}
+              />
+              {invoicesListTab === 'archived' && (
+                <ArchivedListPanel
+                  kind="invoices"
+                  rows={archivedInvoicesForList}
+                  canUnarchive={!currentCrew}
+                  onOpen={(row) => void openDocumentFromList(row)}
+                  onUnarchive={(row) => void retrieveArchive(row)}
+                />
+              )}
+              {invoicesListTab === 'active' && (
+              <>
               <div className="flex justify-between items-center mb-4">
                 <h2 className="text-3xl font-semibold">Open {t('invoices')}</h2>
                 {openInvoicesList.length > 0 && (
@@ -15239,6 +15298,8 @@ export default function Home() {
                   </div>
                 ))}
               </div>
+              </>
+              )}
             </div>
           )}
 
