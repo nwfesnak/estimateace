@@ -21,6 +21,7 @@ import {
   AI_FEATURE_ORDER,
   AI_MONTHLY_CREDITS,
   AI_TRIAL_RAMP,
+  LIVE_QUOTE_CREDITS,
   creditCost,
   formatCredits,
   formatResetDate,
@@ -251,7 +252,7 @@ export function AiUsageMeter({
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-xs text-slate-500">Failed AI requests are refunded automatically.</p>
+          <p className="mt-2 text-xs text-slate-500">Failed AI requests are refunded automatically. If live material prices can&apos;t be found, the extra {LIVE_QUOTE_CREDITS.searchExtra} credits come back and the quote uses built-in pricing.</p>
         </details>
 
         {usage.receptionist?.active && (
