@@ -115,18 +115,29 @@ function fakeDeps({ candidates = [], log = [], sendOk = true, fresh } = {}) {
       listCandidates: async () => candidates,
       listLog: async () => [...rows],
       recheck: async (id) => (fresh ? fresh(id) : { optedOut: false, sentDocument: false }),
-      claim: async (id, kind) => {
-        if (rows.some((r) => r.user_id === id && r.kind === kind)) return 'already';
-        rows.push({ user_id: id, kind });
+      claim: async (id, kind, prior = 0) => {
+        const row = rows.find((r) => r.user_id === id && r.kind === kind);
+        if (prior > 0) {
+          if (!row || row.status !== 'failed' || row.attempts !== prior) return 'already';
+          row.status = 'sending';
+          row.attempts = prior + 1;
+          calls.push(['claim', id, kind, prior]);
+          return 'claimed';
+        }
+        if (row) return 'already';
+        rows.push({ user_id: id, kind, status: 'sending', attempts: 1 });
         calls.push(['claim', id, kind]);
         return 'claimed';
       },
       send: async (to, mail, key) => {
         calls.push(['send', to, mail.subject, key]);
-        return sendOk ? { ok: true, id: 'em_1' } : { ok: false, error: 'resend down' };
+        const ok = typeof sendOk === 'function' ? sendOk() : sendOk;
+        return ok ? { ok: true, id: 'em_1' } : { ok: false, error: 'resend down' };
       },
       recordResult: async (id, kind, res) => {
         calls.push(['record', id, kind, res.ok]);
+        const row = rows.find((r) => r.user_id === id && r.kind === kind);
+        if (row) row.status = res.ok ? 'sent' : 'failed';
       },
     },
   };
@@ -206,15 +217,47 @@ test('runner no-backfill: old accounts and missing start date send nothing, even
   assert.deepEqual(noStart.calls, []);
 });
 
-test('runner: failed send is recorded as failed and not retried', async () => {
-  const f = fakeDeps({ candidates: [cand(30)], sendOk: false });
+test('runner: failed send is recorded as failed, then retried on the next run, then sent once', async () => {
+  let ok = false;
+  const f = fakeDeps({ candidates: [cand(30)], sendOk: () => ok });
   const r1 = await R.runLifecycleEmails(f.deps, { mode: 'send', startAt: START });
   assert.equal(r1.failed, 1);
+  assert.equal(r1.retries, 0);
   assert.match(r1.errors[0], /resend down/);
   assert.deepEqual(f.calls.at(-1), ['record', U1, 'day1_first_estimate', false]);
+  ok = true;
   const r2 = await R.runLifecycleEmails(f.deps, { mode: 'send', startAt: START });
-  assert.equal(r2.planned, 0);
-  assert.equal(f.calls.filter((c) => c[0] === 'send').length, 1);
+  assert.equal(r2.planned, 1);
+  assert.equal(r2.retries, 1);
+  assert.equal(r2.sent, 1);
+  const sends = f.calls.filter((c) => c[0] === 'send');
+  assert.equal(sends.length, 2);
+  assert.equal(sends[0][3], `lifecycle/day1_first_estimate/${U1}`);
+  assert.equal(sends[1][3], `lifecycle/day1_first_estimate/${U1}/retry1`, 'a retry gets its own idempotency key');
+  // once sent, never again
+  const r3 = await R.runLifecycleEmails(f.deps, { mode: 'send', startAt: START });
+  assert.equal(r3.planned, 0);
+  assert.equal(f.calls.filter((c) => c[0] === 'send').length, 2);
+});
+
+test('runner: retries stop after the attempt cap', async () => {
+  const f = fakeDeps({ candidates: [cand(30)], sendOk: false });
+  for (let i = 0; i < 6; i++) await R.runLifecycleEmails(f.deps, { mode: 'send', startAt: START });
+  assert.equal(f.calls.filter((c) => c[0] === 'send').length, L.LIFECYCLE_POLICY.maxAttempts);
+  assert.equal(L.LIFECYCLE_POLICY.maxAttempts, 3);
+});
+
+test('select: retry rules (failed with attempts left only; sending, sent and exhausted rows are final)', () => {
+  const sel = (row) => L.selectLifecycleSends([cand(30)], [{ user_id: U1, kind: 'day1_first_estimate', ...row }], NOW, START);
+  assert.equal(sel({ status: 'failed', attempts: 1 })[0].priorAttempts, 1);
+  assert.equal(sel({ status: 'failed', attempts: 2 })[0].priorAttempts, 2);
+  assert.equal(sel({ status: 'failed', attempts: 3 }).length, 0);
+  assert.equal(sel({ status: 'sending', attempts: 1 }).length, 0, 'unknown outcome is never retried');
+  assert.equal(sel({ status: 'sent', attempts: 1 }).length, 0);
+  assert.equal(sel({}).length, 0, 'a row with no status (old shape) is final');
+  // a retry still respects opt-out and skip-after-send
+  const optedOut = L.selectLifecycleSends([cand(30, { lifecycle_opted_out_at: ageH(1) })], [{ user_id: U1, kind: 'day1_first_estimate', status: 'failed', attempts: 1 }], NOW, START);
+  assert.equal(optedOut.length, 0);
 });
 
 test('runner: per-run cap', async () => {
@@ -243,6 +286,24 @@ test('copy rules: invoices not PDF, no promo/trial talk, unsubscribe link, from 
   assert.match(L.buildLifecycleEmail('day3_tip', { userId: U1 }).text, /invoice/i);
   assert.match(L.buildLifecycleEmail('day1_first_estimate', { name: '', userId: U1 }).text, /^Hi there,/);
   assert.equal(L.LIFECYCLE_POLICY.from, 'EstimateAce <admin@estimateace.com>');
+});
+
+test('copy: day-1 and day-3 point to both AI buttons and the in-app Video Tutorials', () => {
+  for (const kind of L.LIFECYCLE_KINDS) {
+    const m = L.buildLifecycleEmail(kind, { name: 'Pat Example', userId: U1, appUrl: 'https://app.estimateace.com' });
+    assert.ok(m.text.includes('"🤖 Grok AI" to help write and explain the line description'), kind);
+    assert.ok(m.text.includes('"💰 AI Price Quote (Online Data)" to help price the line'), kind);
+    assert.doesNotMatch(m.text + m.html, /accurate/i, kind);
+    assert.ok(m.text.includes('Open Profile, tap "🎥 Video Tutorials"'), kind);
+    assert.ok(m.html.includes('&quot;🤖 Grok AI&quot; to help write and explain the line description'), kind);
+    assert.ok(m.html.includes('&quot;💰 AI Price Quote (Online Data)&quot; to help price the line'), kind);
+    assert.ok(m.html.includes('Open Profile, tap &quot;🎥 Video Tutorials&quot;'), kind);
+  }
+  // The labels match the app UI exactly.
+  const page = readFileSync(path.join(root, 'app/page.tsx'), 'utf8');
+  assert.ok(page.includes(": '🤖 Grok AI'}"), 'Grok AI button label');
+  assert.ok(page.includes(": '💰 AI Price Quote (Online Data)'}"), 'AI Price Quote button label');
+  assert.ok(/data-testid="video-tutorials-tab"[\s\S]{0,400}🎥 Video Tutorials/.test(page), 'Video Tutorials tab label');
 });
 
 test('copy: HTML and text footers include the EstimateAce postal address; home-address city is absent', () => {
@@ -394,6 +455,78 @@ test('deps + cron never delete, and the migration is additive only', () => {
   assert.doesNotMatch(sql, /DROP\s+(TABLE|COLUMN)|DELETE\s+FROM|TRUNCATE/i);
   assert.match(sql, /PRIMARY KEY \(user_id, kind\)/);
   assert.match(sql, /GRANT EXECUTE ON FUNCTION public\.lifecycle_email_candidates\(TIMESTAMPTZ, INTEGER\) TO service_role/);
+});
+
+// ---- guarded test-send ----------------------------------------------------
+const TS = await jiti.import(path.join(root, 'lib/lifecycle-test-send.ts'));
+
+test('test-send: only the owner address is allowed, anything else is rejected before building or sending', async () => {
+  assert.equal(L.LIFECYCLE_TEST_RECIPIENT, 'nwfesnak@gmail.com');
+  assert.equal(TS.isAllowedTestRecipient('nwfesnak@gmail.com'), true);
+  assert.equal(TS.isAllowedTestRecipient('  NWFesnak@Gmail.com '), true);
+  for (const bad of ['pat@example.com', 'admin@estimateace.com', 'nwfesnak@gmail.com.evil.com', 'x@gmail.com,nwfesnak@gmail.com', 'nwfesnak+a@gmail.com', 'a@b.co\nbcc: c@d.co']) {
+    assert.equal(TS.isAllowedTestRecipient(bad), false, bad);
+    const calls = [];
+    await assert.rejects(
+      TS.sendLifecycleTestEmails({ kinds: ['day1_first_estimate'], to: bad, send: async (...a) => (calls.push(a), { ok: true }) }),
+      /owner address/
+    );
+    assert.equal(calls.length, 0, 'nothing sent for ' + bad);
+  }
+});
+
+test('test-send: sends each sample email to the owner only, marked TEST, with no database access', async () => {
+  const sent = [];
+  const res = await TS.sendLifecycleTestEmails({
+    kinds: ['day1_first_estimate', 'day3_tip', 'inactivity_digest'],
+    send: async (to, subject, text, o) => (sent.push({ to, subject, text, o }), { ok: true, id: 'em_' + sent.length }),
+    now: NOW,
+    appUrl: 'https://app.estimateace.com',
+  });
+  assert.equal(res.length, 3);
+  assert.ok(res.every((r) => r.ok && /^em_/.test(r.id)));
+  assert.ok(sent.every((m) => m.to === 'nwfesnak@gmail.com'), 'every send goes to the owner address');
+  assert.ok(sent.every((m) => m.subject.startsWith('[TEST] ')));
+  assert.equal(sent[0].subject, '[TEST] Send your first estimate in 5 minutes');
+  assert.match(sent[1].subject, /^\[TEST\] A quick tip: keep estimates simple, then send invoices the same way$/);
+  assert.match(sent[2].subject, /^\[TEST\] EstimateAce: 2 accounts newly inactive for over 30 days$/);
+  assert.match(sent[2].o.html, /No accounts were deleted/);
+  assert.doesNotMatch(sent[2].text, /pat@example\.com/);
+  const src2 = src('lib/lifecycle-test-send.ts');
+  assert.doesNotMatch(src2, /getSupabaseAdmin|supabase|admin\.from\(|process\.env\.LIFECYCLE/);
+});
+
+test('test-send route: needs CRON_SECRET, rejects other recipients and unknown kinds, ignores send mode', async () => {
+  const { NextRequest } = await jiti.import('next/server');
+  const req = (qs, auth) =>
+    new NextRequest('https://app.estimateace.com/api/cron/lifecycle-emails/test-send' + qs, { method: 'POST', headers: auth ? { authorization: auth } : {} });
+  delete process.env.CRON_SECRET;
+  assert.equal((await TS.handleLifecycleTestSend(req('', 'Bearer x'))).status, 503);
+  process.env.CRON_SECRET = 'cron-secret';
+  assert.equal((await TS.handleLifecycleTestSend(req(''))).status, 401);
+  assert.equal((await TS.handleLifecycleTestSend(req('', 'Bearer wrong'))).status, 401);
+  assert.equal((await TS.handleLifecycleTestSend(req('?to=pat@example.com', 'Bearer cron-secret'))).status, 400);
+  assert.equal((await TS.handleLifecycleTestSend(req('?kind=nope', 'Bearer cron-secret'))).status, 400);
+  const routeSrc = src('app/api/cron/lifecycle-emails/test-send/route.ts');
+  assert.match(routeSrc, /export async function POST/);
+  assert.doesNotMatch(routeSrc, /export async function GET/);
+});
+
+test('inactivity digest: emails the owner, never deletes (no lifecycle code path can delete either)', async () => {
+  const D = await jiti.import(path.join(root, 'lib/inactivity-digest.ts'));
+  assert.ok(D.INACTIVITY_DIGEST_POLICY.recipients.includes('nwfesnak@gmail.com'));
+  assert.equal(D.INACTIVITY_DIGEST_POLICY.afterDays, 30);
+  const mail = D.buildInactivityDigestEmail([{ user_id: U1, full_name: 'Pat', company: 'X', email: 'pat@example.com', last_active_at: ageH(24 * 40) }], NOW);
+  assert.match(mail.text, /No accounts were deleted/);
+  for (const f of ['lib/lifecycle-test-send.ts', 'lib/lifecycle-emails.ts', 'lib/inactivity-digest-runner.ts', 'lib/inactivity-digest-deps.ts']) {
+    assert.doesNotMatch(src(f), /\.delete\(|deleteUser|purgeClosedAccount/, f);
+  }
+});
+
+test('migration adds the attempts column used for retries (additive)', () => {
+  const sql = src('supabase/lifecycle-emails-2026-12.sql');
+  assert.match(sql, /ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 1/);
+  assert.match(src('lib/lifecycle-emails-deps.ts'), /\.eq\('status', 'failed'\)\s*\.eq\('attempts', priorAttempts\)/);
 });
 
 test('send helper forwards List-Unsubscribe headers to Resend', () => {

@@ -101,6 +101,11 @@ export const TUTORIAL_VIDEOS: TutorialVideo[] = [
     url: 'https://youtube.com/shorts/ibL4ox7nAok',
     description: 'Invite crew members and choose which tabs each person can see.',
   },
+  {
+    title: 'Set Up Recurring Payments in EstimateAce',
+    url: 'https://youtube.com/shorts/NS-yu72bhw0',
+    description: 'Set up recurring payments for repeat customers.',
+  },
 ];
 
 /** Host + path key used to de-dupe catalog URLs against admin-added links. */

@@ -7,7 +7,10 @@
  *    opted out or sent an estimate since the list was read), (2) claim a (user, kind) row in
  *    lifecycle_email_log (unique, so a replay or a parallel run can never send twice),
  *    (3) send through Resend with a stable Idempotency-Key, (4) record the result.
- *    Delivery is at-most-once: a failed send is recorded and not retried.
+ *    A send that Resend rejected is recorded as failed and retried on a later daily run
+ *    (up to LIFECYCLE_POLICY.maxAttempts, only while the account is still in the email's
+ *    window). A claim whose outcome is unknown (crash mid-send) is never retried, so nobody
+ *    can be emailed twice.
  *
  * This runner never deletes or changes account data.
  */
@@ -29,7 +32,8 @@ export type LifecycleEmailsDeps = {
   listLog: (userIds: string[]) => Promise<LifecycleLogRow[]>;
   /** Fresh read just before sending. Must fail closed (return null) when unsure. */
   recheck: (userId: string) => Promise<{ optedOut: boolean; sentDocument: boolean } | null>;
-  claim: (userId: string, kind: LifecycleKind) => Promise<LifecycleClaim>;
+  /** priorAttempts is 0 for a first send; N to take over a failed row that has N attempts. */
+  claim: (userId: string, kind: LifecycleKind, priorAttempts: number) => Promise<LifecycleClaim>;
   send: (
     to: string,
     mail: { subject: string; text: string; html: string; unsubscribeUrl: string },
@@ -51,6 +55,8 @@ export type LifecycleReport = {
   sent: number;
   failed: number;
   skipped: number;
+  /** Of the planned sends, how many were retries of an earlier failed attempt. */
+  retries: number;
   capped: boolean;
   errors: string[];
   /** Masked: short id + kind only, never an email address. */
@@ -72,6 +78,7 @@ export async function runLifecycleEmails(
     sent: 0,
     failed: 0,
     skipped: 0,
+    retries: 0,
     capped: false,
     errors: [],
     plan: [],
@@ -89,17 +96,18 @@ export async function runLifecycleEmails(
     report.capped = true;
   }
   report.planned = plan.length;
+  report.retries = plan.filter((p) => p.priorAttempts > 0).length;
   report.plan = plan.map((p) => ({ user: short(p.candidate.user_id), kind: p.kind }));
 
   if (opts.mode !== 'send') return report;
 
-  for (const { candidate, kind } of plan) {
+  for (const { candidate, kind, priorAttempts } of plan) {
     const fresh = await deps.recheck(candidate.user_id);
     if (!fresh || fresh.optedOut || fresh.sentDocument) {
       report.skipped++;
       continue;
     }
-    const claim = await deps.claim(candidate.user_id, kind);
+    const claim = await deps.claim(candidate.user_id, kind, priorAttempts);
     if (claim !== 'claimed') {
       report.skipped++;
       continue;
@@ -111,7 +119,10 @@ export async function runLifecycleEmails(
     });
     let result: { ok: boolean; id?: string; error?: string };
     try {
-      result = await deps.send(String(candidate.email), mail, `lifecycle/${kind}/${candidate.user_id}`);
+      // First attempt keeps the original key; a retry gets its own so Resend does not replay
+      // the earlier rejection.
+      const key = `lifecycle/${kind}/${candidate.user_id}${priorAttempts ? `/retry${priorAttempts}` : ''}`;
+      result = await deps.send(String(candidate.email), mail, key);
     } catch (e) {
       result = { ok: false, error: e instanceof Error ? e.message : 'send threw' };
     }

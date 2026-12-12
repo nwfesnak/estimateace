@@ -61,10 +61,11 @@ const EXPECTED = [
   ['Accept PayPal, Venmo, Zelle & Checks in EstimateAce', 'https://youtube.com/shorts/2qmELYKWfdY', 'Add your PayPal, Venmo, Zelle, and check details to the customer payment page.'],
   ['Set Up the EstimateAce AI Receptionist', 'https://youtube.com/shorts/itAeAxF3f50', 'Turn on the AI Receptionist to answer calls and capture new leads.'],
   ['Add Crew Members & Set Their Access in EstimateAce', 'https://youtube.com/shorts/ibL4ox7nAok', 'Invite crew members and choose which tabs each person can see.'],
+  ['Set Up Recurring Payments in EstimateAce', 'https://youtube.com/shorts/NS-yu72bhw0', 'Set up recurring payments for repeat customers.'],
 ];
 
-test('catalog has the 18 Estimate Instruction videos in order with unique https YouTube URLs', () => {
-  assert.equal(TUTORIAL_VIDEOS.length, 18);
+test('catalog has the 19 Estimate Instruction videos in order with unique https YouTube URLs', () => {
+  assert.equal(TUTORIAL_VIDEOS.length, 19);
   assert.equal(TUTORIAL_VIDEOS.length, EXPECTED.length);
 
   const titles = new Set();
@@ -94,15 +95,10 @@ test('catalog has the 18 Estimate Instruction videos in order with unique https 
   });
 });
 
-test('recurring-payments video is omitted until it has a URL', () => {
-  assert.equal(
-    TUTORIAL_VIDEOS.some((video) => /recurring payments/i.test(video.title)),
-    false
-  );
-  assert.equal(
-    TUTORIAL_VIDEOS.some((video) => video.title === 'Set Up Recurring Payments in EstimateAce'),
-    false
-  );
+test('recurring-payments video is listed last, now that it has a public URL', () => {
+  const last = TUTORIAL_VIDEOS[TUTORIAL_VIDEOS.length - 1];
+  assert.equal(last.title, 'Set Up Recurring Payments in EstimateAce');
+  assert.equal(last.url, 'https://youtube.com/shorts/NS-yu72bhw0');
 });
 
 test('www and bare youtube hosts share a de-dupe key', () => {
@@ -136,4 +132,45 @@ test('deleted YouTube video ids never appear in the catalog or the panel', () =>
     assert.equal(catalogSource.includes(id), false, `deleted id in lib/tutorial-videos.ts: ${id}`);
     assert.equal(panelSource.includes(id), false, `deleted id in panel: ${id}`);
   }
+});
+
+test('every built-in Shorts video resolves to a YouTube thumbnail URL', () => {
+  const { tutorialThumbnailUrl } = loadTsModule('lib/platform-tutorials.ts');
+  for (const video of TUTORIAL_VIDEOS) {
+    const id = new URL(video.url).pathname.split('/').filter(Boolean)[1];
+    assert.equal(
+      tutorialThumbnailUrl(video.url),
+      `https://img.youtube.com/vi/${id}/hqdefault.jpg`,
+      `thumbnail for ${video.title}`
+    );
+  }
+});
+
+test('CSP img-src allows the tutorial thumbnail hosts (blank thumbnails fix)', async () => {
+  const { tutorialThumbnailUrl } = loadTsModule('lib/platform-tutorials.ts');
+  const { default: nextConfig } = await import('../next.config.mjs');
+  const rules = await nextConfig.headers();
+  const csp = rules
+    .flatMap((rule) => rule.headers)
+    .find((h) => h.key === 'Content-Security-Policy').value;
+  const imgSrc = csp
+    .split(';')
+    .map((d) => d.trim())
+    .find((d) => d.startsWith('img-src '));
+  assert.ok(imgSrc, 'img-src directive present');
+  const allowed = imgSrc.split(/\s+/).slice(1);
+
+  const thumbnailHosts = new Set(
+    [
+      ...TUTORIAL_VIDEOS.map((video) => tutorialThumbnailUrl(video.url)),
+      tutorialThumbnailUrl('https://vimeo.com/123456789'),
+    ]
+      .filter(Boolean)
+      .map((thumb) => new URL(thumb).origin)
+  );
+  assert.ok(thumbnailHosts.has('https://img.youtube.com'));
+  for (const origin of thumbnailHosts) {
+    assert.ok(allowed.includes(origin), `CSP img-src is missing ${origin}`);
+  }
+  assert.ok(allowed.includes('https://i.ytimg.com'), 'CSP img-src is missing https://i.ytimg.com');
 });

@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
   applyLineEdit,
+  hasUsableMeasurements,
   photoEstimateErrorMessage,
   PHOTO_ESTIMATE_LIMITS,
   TRADE_PRICING_DEFAULTS,
@@ -19,7 +20,7 @@ import {
   type RoomMeasurements,
 } from '@/lib/photo-estimate';
 import { compressPhotoForUpload, looksLikeImageFile, perPhotoBudget } from '@/lib/photo-compress';
-import { isRoomScanAvailable, manualMeasurements, scanRoom, scanToMeasurements } from '@/lib/room-scan';
+import { describeScanFailure, isRoomScanAvailable, manualMeasurements, scanRoom, scanToMeasurements } from '@/lib/room-scan';
 
 type Location = { address?: string; city?: string; state?: string; zipCode?: string };
 
@@ -166,10 +167,13 @@ export function PhotoEstimateModal(props: Props) {
     setScanning(true);
     setError(null);
     try {
-      setMeasure(scanToMeasurements(await scanRoom()));
+      const m = scanToMeasurements(await scanRoom());
+      if (!hasUsableMeasurements(m)) throw new Error('The scan did not find any walls. Try again, pointing the phone at each wall.');
+      setMeasure(m);
     } catch (e) {
-      const code = (e as { code?: string })?.code;
-      if (code !== 'CANCELED') setError(e instanceof Error ? e.message : 'Room scan failed.');
+      // Cancel, timeout and errors leave the current measurements as they were.
+      const failure = describeScanFailure(e);
+      if (failure.kind !== 'canceled') setError(failure.message);
     } finally {
       setScanning(false);
     }
@@ -191,8 +195,11 @@ export function PhotoEstimateModal(props: Props) {
     setMeasure(m);
   };
 
+  // Photos and/or room measurements (a LiDAR scan or typed length x width) can build an estimate.
+  const canBuild = photos.length > 0 || hasUsableMeasurements(measure);
+
   const generate = async () => {
-    if (!photos.length || busy) return;
+    if (!canBuild || busy) return;
     setBusy(true);
     setError(null);
     setResult(null);
@@ -321,7 +328,7 @@ export function PhotoEstimateModal(props: Props) {
             <>
               <div>
                 <p className="text-sm text-gray-600 mb-2">
-                  Add 1–{PHOTO_ESTIMATE_LIMITS.maxPhotos} photos of the job. AI writes the line items with materials and labor; you review everything before it&apos;s added.
+                  Add 1–{PHOTO_ESTIMATE_LIMITS.maxPhotos} photos of the job, or just scan or type the room measurements below. AI writes the line items with materials and labor; you review everything before it&apos;s added.
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {photos.map((p, i) => (
@@ -525,7 +532,7 @@ export function PhotoEstimateModal(props: Props) {
               <Button
                 type="button"
                 onClick={() => void generate()}
-                disabled={!photos.length || busy || adding}
+                disabled={!canBuild || busy || adding}
                 className="w-full bg-emerald-600 py-6 text-base font-semibold text-white hover:bg-emerald-700"
               >
                 {busy
@@ -534,7 +541,9 @@ export function PhotoEstimateModal(props: Props) {
                     ? 'Adding photos…'
                     : photos.length
                       ? `Build estimate from ${photos.length} photo${photos.length === 1 ? '' : 's'}`
-                      : 'Add a photo to start'}
+                      : canBuild
+                        ? 'Build estimate from room measurements'
+                        : 'Add a photo or room measurements'}
               </Button>
               <p className="text-center text-[11px] text-slate-500">Uses {photos.length || 1} of your daily AI requests.</p>
             </>

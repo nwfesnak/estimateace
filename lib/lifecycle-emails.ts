@@ -30,7 +30,18 @@ export const LIFECYCLE_POLICY = {
   } as Record<LifecycleKind, { fromHours: number; toHours: number }>,
   /** Hard cap per daily run, a seatbelt against a bad start date. */
   maxPerRun: 100,
+  /**
+   * A send that Resend rejected is retried on later daily runs (while the account is still
+   * inside the email's age window), up to this many attempts in total, then given up on.
+   */
+  maxAttempts: 3,
 } as const;
+
+/**
+ * The only address the test-send path can ever email. Hardcoded on purpose: it is not read
+ * from env or from the request, so no input can widen it.
+ */
+export const LIFECYCLE_TEST_RECIPIENT = 'nwfesnak@gmail.com';
 
 const HOUR = 60 * 60 * 1000;
 
@@ -61,9 +72,28 @@ export type LifecycleCandidate = {
   lifecycle_opted_out_at?: string | null;
 };
 
-export type LifecycleLogRow = { user_id: string; kind: string };
+export type LifecycleLogRow = {
+  user_id: string;
+  kind: string;
+  /** 'sending' (claimed, outcome unknown: never retried), 'sent', or 'failed' (Resend rejected it). */
+  status?: string | null;
+  /** How many sends have been attempted so far (1 after the first). */
+  attempts?: number | null;
+};
 
-export type LifecyclePlanItem = { candidate: LifecycleCandidate; kind: LifecycleKind };
+export type LifecyclePlanItem = {
+  candidate: LifecycleCandidate;
+  kind: LifecycleKind;
+  /** 0 for a first send; N when this is a retry after N failed attempts. */
+  priorAttempts: number;
+};
+
+/** A failed row with attempts left is retried; anything else in the log is final. */
+export function isRetryableLogRow(r: LifecycleLogRow): boolean {
+  if (r.status !== 'failed') return false;
+  const attempts = Number(r.attempts ?? 1);
+  return Number.isFinite(attempts) && attempts >= 1 && attempts < LIFECYCLE_POLICY.maxAttempts;
+}
 
 function ms(v: string | null | undefined): number {
   const t = v ? new Date(v).getTime() : NaN;
@@ -101,7 +131,15 @@ export function selectLifecycleSends(
   now: Date,
   startAt: Date | null
 ): LifecyclePlanItem[] {
-  const done = new Set(log.map((r) => `${r.user_id}:${r.kind}`));
+  // Rows that are final (sent, in flight, or out of attempts) block a repeat; a failed row
+  // with attempts left does not, and carries its attempt count into the plan.
+  const done = new Set<string>();
+  const retry = new Map<string, number>();
+  for (const r of log) {
+    const key = `${r.user_id}:${r.kind}`;
+    if (isRetryableLogRow(r)) retry.set(key, Number(r.attempts ?? 1));
+    else done.add(key);
+  }
   const seen = new Set<string>();
   const out: LifecyclePlanItem[] = [];
   for (const c of candidates) {
@@ -109,8 +147,9 @@ export function selectLifecycleSends(
     seen.add(c.user_id);
     const kind = dueLifecycleKind(c, now, startAt);
     if (!kind) continue;
-    if (done.has(`${c.user_id}:${kind}`)) continue;
-    out.push({ candidate: c, kind });
+    const key = `${c.user_id}:${kind}`;
+    if (done.has(key)) continue;
+    out.push({ candidate: c, kind, priorAttempts: retry.get(key) ?? 0 });
   }
   return out;
 }
@@ -167,6 +206,8 @@ const COPY: Record<LifecycleKind, Copy> = {
     ],
     outro: [
       'You do not need to fill in every field. A short description and a total is enough, and you can add quantities and extra detail later.',
+      'Two AI buttons under each line description can help. Tap "🤖 Grok AI" to help write and explain the line description, or tap "💰 AI Price Quote (Online Data)" to help price the line.',
+      'Want a full breakdown of every feature? Open Profile, tap "🎥 Video Tutorials", and watch the videos in the app.',
       'Stuck on anything? Just reply to this email and we will help.',
     ],
     button: 'Start your first estimate',
@@ -182,14 +223,18 @@ const COPY: Record<LifecycleKind, Copy> = {
       'Send it from your phone, right at the job site, while the work is fresh in your client\u2019s mind.',
       'When the job is done, turn the estimate into an invoice and send it the same way.',
     ],
-    outro: ['Questions? Just reply to this email.'],
+    outro: [
+      'Two AI buttons under each line description can help. Tap "🤖 Grok AI" to help write and explain the line description, or tap "💰 AI Price Quote (Online Data)" to help price the line.',
+      'Want a full breakdown of every feature? Open Profile, tap "🎥 Video Tutorials", and watch the videos in the app.',
+      'Questions? Just reply to this email.',
+    ],
     button: 'Open EstimateAce',
   },
 };
 
 export function buildLifecycleEmail(
   kind: LifecycleKind,
-  input: { name?: string | null; userId: string; appUrl?: string }
+  input: { name?: string | null; userId: string; appUrl?: string; test?: boolean }
 ): { subject: string; text: string; html: string; unsubscribeUrl: string } {
   const copy = COPY[kind];
   const appUrl = (input.appUrl || lifecycleAppUrl()).replace(/\/$/, '');
@@ -198,7 +243,12 @@ export function buildLifecycleEmail(
   const footer =
     'You are receiving this because you created an EstimateAce account. Not interested in these tips?';
 
+  const testNotice = input.test
+    ? 'TEST SEND: this copy went only to the EstimateAce owner for review. The unsubscribe link below belongs to a sample account.'
+    : '';
+
   const text = [
+    ...(testNotice ? [testNotice, ''] : []),
     `Hi ${who},`,
     '',
     ...copy.intro.flatMap((p) => [p, '']),
@@ -221,6 +271,7 @@ export function buildLifecycleEmail(
         <div style="font-size:22px;font-weight:800;letter-spacing:-0.02em">EstimateAce</div>
       </div>
       <div style="border:1px solid #e2e8f0;border-top:0;padding:24px;border-radius:0 0 12px 12px;background:#fff">
+        ${testNotice ? `<p style="margin:0 0 16px;padding:10px 12px;background:#fef3c7;color:#92400e;border-radius:8px;font-size:13px">${escapeHtml(testNotice)}</p>` : ''}
         <p style="margin:0 0 16px">Hi ${escapeHtml(who)},</p>
         ${copy.intro.map((p) => `<p style="margin:0 0 16px">${escapeHtml(p)}</p>`).join('\n        ')}
         ${copy.stepsTitle ? `<p style="margin:0 0 8px;font-weight:700">${escapeHtml(copy.stepsTitle)}</p>` : ''}
@@ -242,5 +293,5 @@ export function buildLifecycleEmail(
     </div>
   `.trim();
 
-  return { subject: copy.subject, text, html, unsubscribeUrl };
+  return { subject: input.test ? `[TEST] ${copy.subject}` : copy.subject, text, html, unsubscribeUrl };
 }

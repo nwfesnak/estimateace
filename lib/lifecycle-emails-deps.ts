@@ -28,7 +28,7 @@ export function buildLifecycleEmailsDeps(admin: SupabaseClient): LifecycleEmails
       for (let i = 0; i < userIds.length; i += CHUNK) {
         const { data, error } = await admin
           .from('lifecycle_email_log')
-          .select('user_id, kind')
+          .select('user_id, kind, status, attempts')
           .in('user_id', userIds.slice(i, i + CHUNK));
         if (error) throw new Error(`log: ${error.message}`);
         rows.push(...((data || []) as LifecycleLogRow[]));
@@ -47,8 +47,32 @@ export function buildLifecycleEmailsDeps(admin: SupabaseClient): LifecycleEmails
       return { optedOut: Boolean(row.lifecycle_opted_out_at), sentDocument: Boolean(row.first_document_sent_at) };
     },
 
-    claim: async (userId, kind) => {
-      const { error } = await admin.from('lifecycle_email_log').insert({ user_id: userId, kind, status: 'sending' });
+    claim: async (userId, kind, priorAttempts) => {
+      if (priorAttempts > 0) {
+        // Retry of a failed send: take over the row only if it is still the same failed
+        // attempt, so two overlapping runs can never both retry.
+        const { data, error: takeErr } = await admin
+          .from('lifecycle_email_log')
+          .update({
+            status: 'sending',
+            attempts: priorAttempts + 1,
+            claimed_at: new Date().toISOString(),
+            error: null,
+          })
+          .eq('user_id', userId)
+          .eq('kind', kind)
+          .eq('status', 'failed')
+          .eq('attempts', priorAttempts)
+          .select('user_id');
+        if (takeErr) {
+          console.warn('lifecycle retry claim failed:', takeErr.message);
+          return 'unavailable';
+        }
+        return Array.isArray(data) && data.length > 0 ? 'claimed' : 'already';
+      }
+      const { error } = await admin
+        .from('lifecycle_email_log')
+        .insert({ user_id: userId, kind, status: 'sending', attempts: 1 });
       if (!error) return 'claimed';
       if ((error as { code?: string }).code === '23505') return 'already';
       console.warn('lifecycle claim failed:', error.message);
