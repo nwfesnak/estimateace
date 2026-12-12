@@ -15,6 +15,7 @@ const R = await jiti.import(path.join(root, 'lib/lifecycle-emails-runner.ts'));
 const T = await jiti.import(path.join(root, 'lib/lifecycle-unsubscribe-token.ts'));
 const O = await jiti.import(path.join(root, 'lib/lifecycle-optout.ts'));
 const CT = await jiti.import(path.join(root, 'lib/client-action-token.ts'));
+const TS = await jiti.import(path.join(root, 'lib/lifecycle-test-send.ts'));
 const src = (p) => readFileSync(path.join(root, p), 'utf8');
 
 const HOUR = 3600000;
@@ -46,7 +47,8 @@ test('day-1 window: due from 24h, not before', () => {
 test('day-3 window: due from 72h until 120h, then nothing', () => {
   assert.equal(L.dueLifecycleKind(cand(72), NOW, START), 'day3_tip');
   assert.equal(L.dueLifecycleKind(cand(119), NOW, START), 'day3_tip');
-  assert.equal(L.dueLifecycleKind(cand(120), NOW, START), null);
+  // the day-3 tip ends at 120h; the day-5 onboarding follow-up takes over (see the onboarding series tests)
+  assert.equal(L.dueLifecycleKind(cand(120), NOW, START), 'day5_getting_paid');
   assert.equal(L.dueLifecycleKind(cand(400), NOW, START), null);
 });
 
@@ -289,7 +291,7 @@ test('copy rules: invoices not PDF, no promo/trial talk, unsubscribe link, from 
 });
 
 test('copy: day-1 and day-3 point to both AI buttons and the in-app Video Tutorials', () => {
-  for (const kind of L.LIFECYCLE_KINDS) {
+  for (const kind of ['day1_first_estimate', 'day3_tip']) {
     const m = L.buildLifecycleEmail(kind, { name: 'Pat Example', userId: U1, appUrl: 'https://app.estimateace.com' });
     assert.ok(m.text.includes('"🤖 Grok AI" to help write and explain the line description'), kind);
     assert.ok(m.text.includes('"💰 AI Price Quote (Online Data)" to help price the line'), kind);
@@ -317,6 +319,164 @@ test('copy: HTML and text footers include the EstimateAce postal address; home-a
     assert.match(m.html, new RegExp(address.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
     assert.doesNotMatch(m.text + m.html, new RegExp(homeCity, 'i'));
   }
+});
+
+// ---- onboarding series: day-5 "getting paid" and day-7 "next steps" video follow-ups -------
+const PLAYLIST = 'https://www.youtube.com/playlist?list=PLYeS4MSVJuuc';
+const SERIES = {
+  day5_getting_paid: {
+    subject: 'Getting paid: your estimates list and client payments',
+    videos: ['2mSdmVICOqY', 'vnHHeP94G8Q', '1EQXtmyYoZo'],
+    hours: [120, 168],
+  },
+  day7_next_steps: {
+    subject: 'Next steps: scheduling, recurring charges, and crew',
+    videos: ['atPYW90umsc', 'ldjrrrc2pUw', 'ok1uBUKJcIo'],
+    hours: [168, 240],
+  },
+};
+
+test('onboarding series: kinds are registered in send order and windows follow on without overlap', () => {
+  assert.deepEqual([...L.LIFECYCLE_KINDS], ['day1_first_estimate', 'day3_tip', 'day5_getting_paid', 'day7_next_steps']);
+  let prevTo = 0;
+  for (const k of L.LIFECYCLE_KINDS) {
+    const w = L.LIFECYCLE_POLICY.windows[k];
+    assert.ok(w.fromHours >= prevTo, k + ' must start at or after the previous window ends');
+    assert.ok(w.toHours > w.fromHours, k);
+    prevTo = w.toHours;
+  }
+  // existing windows are unchanged
+  assert.deepEqual(L.LIFECYCLE_POLICY.windows.day1_first_estimate, { fromHours: 24, toHours: 72 });
+  assert.deepEqual(L.LIFECYCLE_POLICY.windows.day3_tip, { fromHours: 72, toHours: 120 });
+});
+
+test('onboarding series: day-5 and day-7 schedule (one kind per age, none outside the windows)', () => {
+  assert.equal(L.dueLifecycleKind(cand(119), NOW, START), 'day3_tip');
+  assert.equal(L.dueLifecycleKind(cand(120), NOW, START), 'day5_getting_paid');
+  assert.equal(L.dueLifecycleKind(cand(167), NOW, START), 'day5_getting_paid');
+  assert.equal(L.dueLifecycleKind(cand(168), NOW, START), 'day7_next_steps');
+  assert.equal(L.dueLifecycleKind(cand(239), NOW, START), 'day7_next_steps');
+  assert.equal(L.dueLifecycleKind(cand(240), NOW, START), null);
+  // the candidate query must reach the end of the day-7 window
+  const deps = src('lib/lifecycle-emails-deps.ts');
+  const m = deps.match(/p_max_age_hours:\s*(\d+)/);
+  assert.ok(m && Number(m[1]) >= L.LIFECYCLE_POLICY.windows.day7_next_steps.toHours, 'p_max_age_hours covers the day-7 window');
+});
+
+test('onboarding series: same gating as the existing emails (opt-out, sent a document, no-backfill, bad email)', () => {
+  for (const hours of [130, 200]) {
+    assert.equal(L.dueLifecycleKind(cand(hours, { lifecycle_opted_out_at: ageH(1) }), NOW, START), null);
+    assert.equal(L.dueLifecycleKind(cand(hours, { first_document_sent_at: ageH(1) }), NOW, START), null);
+    assert.equal(L.dueLifecycleKind(cand(hours, { email: 'nope' }), NOW, START), null);
+    assert.equal(L.dueLifecycleKind(cand(hours), NOW, null), null);
+    assert.equal(L.dueLifecycleKind(cand(hours), NOW, new Date(NOW.getTime())), null);
+  }
+});
+
+test('onboarding series: mode gating, only exactly "send" sends; dry-run plans but never claims or sends', async () => {
+  assert.equal(L.lifecycleModeFromEnv(undefined), 'dry-run');
+  assert.equal(L.lifecycleModeFromEnv(''), 'dry-run');
+  assert.equal(L.lifecycleModeFromEnv('true'), 'dry-run');
+  assert.equal(L.lifecycleModeFromEnv('send'), 'send');
+  const f = fakeDeps({ candidates: [cand(130), cand(200, { user_id: U2 })] });
+  const rep = await R.runLifecycleEmails(f.deps, { mode: 'dry-run', startAt: START });
+  assert.deepEqual(rep.plan.map((p) => p.kind).sort(), ['day5_getting_paid', 'day7_next_steps']);
+  assert.equal(rep.sent, 0);
+  assert.equal(f.calls.length, 0, 'dry-run makes no claim, send or write');
+});
+
+test('onboarding series: each email is sent once per user (logged kinds are never re-planned; a second run sends nothing)', async () => {
+  const log = [{ user_id: U1, kind: 'day5_getting_paid', status: 'sent', attempts: 1 }];
+  assert.equal(L.selectLifecycleSends([cand(130)], log, NOW, START).length, 0);
+  for (const status of ['sending', 'sent']) {
+    const l = [{ user_id: U1, kind: 'day7_next_steps', status, attempts: 1 }];
+    assert.equal(L.selectLifecycleSends([cand(200)], l, NOW, START).length, 0, status);
+  }
+  const f = fakeDeps({ candidates: [cand(130), cand(200, { user_id: U2 })] });
+  const first = await R.runLifecycleEmails(f.deps, { mode: 'send', startAt: START });
+  assert.equal(first.sent, 2);
+  const sends = f.calls.filter((c) => c[0] === 'send');
+  assert.deepEqual(sends.map((c) => c[2]).sort(), [SERIES.day5_getting_paid.subject, SERIES.day7_next_steps.subject].sort());
+  assert.ok(sends.some((c) => c[3] === 'lifecycle/day5_getting_paid/' + U1));
+  assert.ok(sends.some((c) => c[3] === 'lifecycle/day7_next_steps/' + U2));
+  const second = await R.runLifecycleEmails(f.deps, { mode: 'send', startAt: START });
+  assert.equal(second.sent, 0);
+  assert.equal(f.calls.filter((c) => c[0] === 'send').length, 2, 'no extra send on the second run');
+  // one email per user per run: a user inside one window is never planned for two kinds
+  assert.equal(L.selectLifecycleSends([cand(130), cand(130)], [], NOW, START).length, 1);
+});
+
+test('onboarding series: a user who got the day-3 tip still gets day 5, then day 7 (each exactly once)', async () => {
+  const f = fakeDeps({ candidates: [cand(130)], log: [
+    { user_id: U1, kind: 'day1_first_estimate', status: 'sent', attempts: 1 },
+    { user_id: U1, kind: 'day3_tip', status: 'sent', attempts: 1 },
+  ] });
+  assert.equal((await R.runLifecycleEmails(f.deps, { mode: 'send', startAt: START })).sent, 1);
+  assert.equal(f.calls.filter((c) => c[0] === 'send')[0][2], SERIES.day5_getting_paid.subject);
+});
+
+test('onboarding series: exact subjects, videos in order, playlist link, signed unsubscribe, postal address, no button', () => {
+  for (const [kind, spec] of Object.entries(SERIES)) {
+    const m = L.buildLifecycleEmail(kind, { name: 'Pat Example', userId: U1, appUrl: 'https://app.estimateace.com' });
+    assert.equal(m.subject, spec.subject, kind);
+    assert.match(m.text, /^Hi Pat,/);
+    let at = -1;
+    for (const id of spec.videos) {
+      const i = m.text.indexOf('https://youtu.be/' + id);
+      assert.ok(i > at, kind + ' video ' + id + ' present and in order');
+      at = i;
+      assert.ok(m.html.includes('href="https://youtu.be/' + id + '"'), kind + ' html link ' + id);
+    }
+    assert.ok(m.text.includes(PLAYLIST), kind);
+    assert.ok(m.html.includes('href="' + PLAYLIST + '"'), kind);
+    assert.ok(m.text.includes('Video Tutorials page in the app (Profile, then Video Tutorials)'), kind);
+    assert.match(m.text, /Questions\? Just reply to this email\.\n\nThe EstimateAce team/);
+    assert.match(m.text, /Unsubscribe: https:\/\/app\.estimateace\.com\/api\/lifecycle\/unsubscribe\?t=/);
+    assert.match(m.html, /href="https:\/\/app\.estimateace\.com\/api\/lifecycle\/unsubscribe\?t=/);
+    assert.match(m.text, /EstimateAce\n631 Brawley School Rd, Ste 300 #1178, Mooresville, NC 28117/);
+    assert.match(m.html, /631 Brawley School Rd, Ste 300 #1178, Mooresville, NC 28117/);
+    assert.doesNotMatch(m.text + m.html, /pdf/i, kind);
+    assert.doesNotMatch(m.html, /display:inline-block;background:#059669/, 'plain video email has no CTA button');
+    assert.match(m.html, /display:none[^>]*>[^<]{20,}</, 'hidden preview text');
+  }
+  assert.ok(L.buildLifecycleEmail('day5_getting_paid', { userId: U1 }).text.includes('Optional: Reports, Part 1, Profit: see your paid invoices by month'));
+  assert.ok(L.buildLifecycleEmail('day7_next_steps', { userId: U1 }).text.includes("When you're ready for more"));
+});
+
+test('onboarding series: every linked video and the playlist exist in the in-app tutorial list', async () => {
+  const TV = await jiti.import(path.join(root, 'lib/tutorial-videos.ts'));
+  const OV = await jiti.import(path.join(root, 'lib/onboarding-email-videos.ts'));
+  const inApp = new Set(TV.TUTORIAL_SECTIONS.flatMap((s) => s.videos.map((v) => v.url)));
+  for (const list of [OV.WELCOME_VIDEOS, OV.GETTING_PAID_VIDEOS, OV.NEXT_STEPS_VIDEOS]) {
+    for (const v of list) assert.ok(inApp.has(v.url), v.url);
+  }
+  assert.equal(OV.TUTORIAL_PLAYLIST_URL, PLAYLIST);
+  assert.equal(TV.TUTORIAL_PLAYLIST_URL, PLAYLIST);
+});
+
+test('onboarding series: migration widens the kind check only (no data change) and the runner fails closed without it', () => {
+  const sql = src('supabase/lifecycle-emails-onboarding-series-2026-12.sql');
+  assert.match(sql, /NOT APPLIED/);
+  assert.match(sql, /CHECK \(kind IN \('day1_first_estimate', 'day3_tip', 'day5_getting_paid', 'day7_next_steps'\)\)/);
+  const code = sql.split('\n').filter((l) => !l.trim().startsWith('--')).join('\n');
+  assert.doesNotMatch(code, /DROP\s+(TABLE|COLUMN)|DELETE\s+FROM|TRUNCATE|UPDATE\s|INSERT\s/i);
+  // a rejected claim insert (check violation) is 'unavailable', which the runner treats as skip
+  const deps = src('lib/lifecycle-emails-deps.ts');
+  assert.match(deps, /return 'unavailable';/);
+});
+
+test('onboarding series: test-send knows the new kinds and still only emails the owner', async () => {
+  const sent = [];
+  const res = await TS.sendLifecycleTestEmails({
+    kinds: TS.parseTestKinds('day5').concat(TS.parseTestKinds('day7')),
+    send: async (to, subject, text, o) => (sent.push({ to, subject }), { ok: true, id: 'em_x' }),
+    now: NOW,
+    appUrl: 'https://app.estimateace.com',
+  });
+  assert.equal(res.length, 2);
+  assert.ok(sent.every((m) => m.to === 'nwfesnak@gmail.com'));
+  assert.deepEqual(sent.map((m) => m.subject), ['[TEST] ' + SERIES.day5_getting_paid.subject, '[TEST] ' + SERIES.day7_next_steps.subject]);
+  assert.ok(TS.parseTestKinds('all').includes('day5_getting_paid') && TS.parseTestKinds('all').includes('day7_next_steps'));
 });
 
 test('copy: user-supplied name is HTML-escaped', () => {
@@ -458,7 +618,6 @@ test('deps + cron never delete, and the migration is additive only', () => {
 });
 
 // ---- guarded test-send ----------------------------------------------------
-const TS = await jiti.import(path.join(root, 'lib/lifecycle-test-send.ts'));
 
 test('test-send: only the owner address is allowed, anything else is rejected before building or sending', async () => {
   assert.equal(L.LIFECYCLE_TEST_RECIPIENT, 'nwfesnak@gmail.com');

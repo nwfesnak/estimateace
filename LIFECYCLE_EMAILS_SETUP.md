@@ -1,12 +1,19 @@
-# Lifecycle emails (day-1 nudge, day-3 tip)
+# Lifecycle emails (day-1 nudge, day-3 tip, day-5 and day-7 video follow-ups)
 
-Two onboarding emails for brand-new accounts, sent from `EstimateAce <admin@estimateace.com>` through the
+Four onboarding emails for brand-new accounts, sent from `EstimateAce <admin@estimateace.com>` through the
 existing Resend helper (`sendEmailNotification`). **Off by default.**
 
 | Email | Sent | Skipped when |
 |-------|------|--------------|
 | `day1_first_estimate` "Send your first estimate in 5 minutes" | account age 24h to 72h | account has sent any estimate/invoice, opted out, created before the start date |
 | `day3_tip` "A quick tip: keep estimates simple, then send invoices the same way" | account age 72h to 120h | same |
+| `day5_getting_paid` "Getting paid: your estimates list and client payments" | account age 120h to 168h | same |
+| `day7_next_steps` "Next steps: scheduling, recurring charges, and crew" | account age 168h to 240h | same |
+
+The day-5 and day-7 emails are the video follow-ups from the onboarding series (copy approved by Nathan
+2026-12-12). They need `supabase/lifecycle-emails-onboarding-series-2026-12.sql` applied first (it widens the
+`lifecycle_email_log.kind` check); without it they cannot be claimed and are never sent. Windows never overlap, so
+nobody gets two lifecycle emails in one run.
 
 Only the exact value `send` turns sending on. Anything else is a dry run (nothing is sent or written; the cron
 response and log list who WOULD get what, as short ids, never email addresses).

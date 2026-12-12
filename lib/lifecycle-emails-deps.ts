@@ -17,7 +17,8 @@ export function buildLifecycleEmailsDeps(admin: SupabaseClient): LifecycleEmails
     listCandidates: async (startAt) => {
       const { data, error } = await admin.rpc('lifecycle_email_candidates', {
         p_start_at: startAt.toISOString(),
-        p_max_age_hours: 168,
+        // Covers the longest email window (day 7 follow-up: up to 240h).
+        p_max_age_hours: 240,
       });
       if (error) throw new Error(`candidates: ${error.message}`);
       return (data || []) as LifecycleCandidate[];

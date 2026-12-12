@@ -132,11 +132,12 @@ test('SMS copy: link, description, STOP, ASCII, <= 160 chars, no street address'
 
 test('email copy: subject, plain text, html, link, from/reply-to, postal address', () => {
   const m = W0.buildWelcomeEmail({ name: 'Pat Smith', company: 'Pat <b>Roofing</b>' });
-  assert.equal(m.subject, 'Welcome to EstimateAce: your quick tutorial videos');
+  assert.equal(m.subject, 'Welcome to EstimateAce: 3 videos to get you started');
   assert.match(m.text, /^Hi Pat,/);
-  assert.ok(m.text.includes('https://www.youtube.com/@EstimateAce'));
-  assert.match(m.text, /build estimates, send them for approval, turn them into invoices, and get paid/);
-  assert.ok(m.html.includes('href="https://www.youtube.com/@EstimateAce"'));
+  assertStarterVideos(m.text, m.html);
+  assert.match(m.text, /Ready to start\? Log in here:\nhttps:\/\/app\.estimateace\.com/);
+  assert.match(m.text, /Questions\? Just reply to this email\./);
+  assert.match(m.html, /display:none[^>]*>A quick tour of the Dashboard, your first estimate, and setting up your business info\./);
   // company name is HTML-escaped
   assert.ok(!m.html.includes('<b>Roofing</b>'));
   assert.ok(m.html.includes('Pat &lt;b&gt;Roofing&lt;/b&gt;'));
@@ -147,8 +148,34 @@ test('email copy: subject, plain text, html, link, from/reply-to, postal address
   assert.doesNotMatch(m.text + m.html, new RegExp(['Law', 'ton'].join(''), 'i'));
   // no name falls back to "there", never the email local part
   assert.match(W0.buildWelcomeEmail({}).text, /^Hi there,/);
-  assertHomeScreenCopy(m.text, m.html);
+  // the approved welcome copy replaced the home-screen section in the standard welcome only
+  assert.doesNotMatch(m.text + m.html, /Put EstimateAce on your home screen/);
 });
+
+const PLAYLIST = 'https://www.youtube.com/playlist?list=PLYeS4MSVJuuc';
+const STARTER_IDS = ['TMFlCe29sh8', 'hCRRkJeMANE', 'XQDxBknVDUU'];
+
+/** The shared starter-videos block (Dashboard, New Estimate Part 1, Profile Part 1, playlist, in-app line). */
+function assertStarterVideos(text, html) {
+  assert.ok(text.includes('To help you get going, here are 3 short videos to watch in this order:'));
+  let at = -1;
+  for (const id of STARTER_IDS) {
+    const i = text.indexOf('https://youtu.be/' + id);
+    assert.ok(i > at, 'text video ' + id + ' in order');
+    at = i;
+    assert.ok(html.includes('href="https://youtu.be/' + id + '"'), 'html link ' + id);
+  }
+  assert.ok(text.includes('1. Dashboard: a tour of your home screen'));
+  assert.ok(text.includes("2. New Estimate, Part 1: the top of the estimate and your client's details"));
+  assert.ok(text.includes('3. Profile, Part 1: set up your business info'));
+  assert.ok(text.indexOf(PLAYLIST) > at, 'playlist after the videos');
+  assert.ok(html.includes('href="' + PLAYLIST + '"'));
+  assert.ok(text.includes("Want to see them all? Here's the full playlist of 20 tutorials:"));
+  const line = 'You can also find all the tutorials on the Video Tutorials page in the app. Tap Profile in the bottom menu, then open the Video Tutorials tab.';
+  assert.ok(text.indexOf(line) > text.indexOf(PLAYLIST), 'in-app line after the playlist');
+  assert.ok(html.includes(line));
+  assert.doesNotMatch(text + html, /youtube\.com\/@EstimateAce/, 'no channel link in the welcome emails');
+}
 
 test('phone + email: both sent; email uses admin@ from / reply-to / idempotency key; SMS to E.164', async () => {
   const { W, calls } = setup();
@@ -165,7 +192,7 @@ test('phone + email: both sent; email uses admin@ from / reply-to / idempotency 
   assert.equal(calls.email[0].opts.from, 'EstimateAce <admin@estimateace.com>');
   assert.equal(calls.email[0].opts.replyTo, 'admin@estimateace.com');
   assert.equal(calls.email[0].opts.idempotencyKey, 'welcome:u1');
-  assert.ok(calls.email[0].opts.html.includes('youtube.com/@EstimateAce'));
+  assert.ok(calls.email[0].opts.html.includes('https://youtu.be/TMFlCe29sh8'));
   assert.equal(calls.sms.length, 1);
   assert.equal(calls.sms[0].phone, '+17045550123');
   assert.equal(calls.sms[0].body, W.buildWelcomeSms());
@@ -342,10 +369,8 @@ test('promo=6mo path sends the 6-month welcome (not the tutorial-only one)', asy
   assert.match(m.html, /#059669/);
   assert.ok(!m.html.includes('<b>Roofing</b>'));
   assert.ok(m.html.includes('Pat &lt;b&gt;Roofing&lt;/b&gt;'));
-  assert.match(m.text, /Here are our quick tutorial videos on YouTube\. They show you how to build estimates, send them for approval, turn them into invoices, and get paid:/);
-  assert.ok(m.text.includes('https://www.youtube.com/@EstimateAce'));
-  assert.ok(m.html.includes('href="https://www.youtube.com/@EstimateAce"'));
-  assert.match(m.html, /Watch the tutorial videos/);
+  assertStarterVideos(m.text, m.html);
+  assert.doesNotMatch(m.html, /Watch the tutorial videos/);
   assertHomeScreenCopy(m.text, m.html);
   assert.match(m.text, /EstimateAce\n631 Brawley School Rd, Ste 300 #1178, Mooresville, NC 28117/);
   assert.match(m.html, /EstimateAce<br>631 Brawley School Rd, Ste 300 #1178, Mooresville, NC 28117/);
@@ -361,8 +386,8 @@ test('promo=6mo path sends the 6-month welcome (not the tutorial-only one)', asy
   assert.equal(calls.email[0].subject, 'Welcome to EstimateAce: your 6 months are free');
   assert.match(calls.email[0].text, /6 months \(180 days\)/);
   assert.ok(calls.email[0].opts.html.includes('https://app.estimateace.com/contact'));
-  assert.ok(calls.email[0].text.includes('https://www.youtube.com/@EstimateAce'));
-  assert.ok(calls.email[0].opts.html.includes('Watch the tutorial videos'));
+  assert.ok(calls.email[0].text.includes('https://youtu.be/TMFlCe29sh8'));
+  assert.ok(calls.email[0].opts.html.includes('https://www.youtube.com/playlist?list=PLYeS4MSVJuuc'));
   assert.equal(calls.sms.length, 0);
 });
 
@@ -370,12 +395,12 @@ test('non-promo path does not send the 6-month welcome', async () => {
   for (const promo of [undefined, null, '', 'standard', '2mo', '2months']) {
     const { W, calls } = setup();
     const m = W.buildWelcomeEmail({ name: 'Pat', promo });
-    assert.equal(m.subject, 'Welcome to EstimateAce: your quick tutorial videos');
+    assert.equal(m.subject, 'Welcome to EstimateAce: 3 videos to get you started');
     assert.doesNotMatch(m.text, /6 months \(180 days\)/);
     assert.doesNotMatch(m.subject, /6 months are free/);
     const r = await W.sendWelcomeOnboarding({ email: 'pat@example.com', name: 'Pat', promo });
     assert.equal(r.email.ok, true);
-    assert.equal(calls.email[0].subject, 'Welcome to EstimateAce: your quick tutorial videos');
+    assert.equal(calls.email[0].subject, 'Welcome to EstimateAce: 3 videos to get you started');
     assert.doesNotMatch(calls.email[0].text, /no card required/i);
   }
 });
@@ -396,15 +421,45 @@ test('promo=6mo never sends twice (same atomic marker as the regular welcome)', 
   assert.equal(calls.email.length, 1);
 });
 
-test('home-screen section is shared, short, and in both welcome emails', () => {
+test('home-screen section is shared, short, and in the 6-month welcome email', () => {
   const section = W0.buildHomeScreenSection('https://app.estimateace.com');
   assertHomeScreenCopy(section.text, section.html);
+  const promo = W0.buildWelcomeEmail({ name: 'Pat', promo: '6mo' });
+  assert.ok(promo.text.includes(section.text));
+  assert.ok(promo.html.includes(section.html));
+});
+
+test('starter-videos block is one shared helper used by both welcome emails', () => {
+  const block = W0.buildStarterVideosBlock();
+  assertStarterVideos(block.text.join('\n'), block.html);
   const generic = W0.buildWelcomeEmail({ name: 'Pat' });
   const promo = W0.buildWelcomeEmail({ name: 'Pat', promo: '6mo' });
-  assert.ok(generic.text.includes(section.text));
-  assert.ok(promo.text.includes(section.text));
-  assert.ok(generic.html.includes(section.html));
-  assert.ok(promo.html.includes(section.html));
+  for (const m of [generic, promo]) {
+    assert.ok(m.text.includes(block.text.join('\n')));
+    assert.ok(m.html.includes(block.html));
+    assertStarterVideos(m.text, m.html);
+  }
+});
+
+test('6-month welcome: only the YouTube channel link + button were replaced; everything else is unchanged', () => {
+  const m = W0.buildWelcomeEmail({ name: 'Pat Smith', company: 'Pat <b>Roofing</b>', promo: '6mo' });
+  assert.equal(m.subject, 'Welcome to EstimateAce: your 6 months are free');
+  assertStarterVideos(m.text, m.html);
+  assert.doesNotMatch(m.text + m.html, /Watch the tutorial videos|Here are our quick tutorial videos on YouTube/);
+  assert.ok(m.text.includes('You get 6 months (180 days) of EstimateAce membership free, with no card required.'));
+  assert.ok(m.text.includes('The AI Receptionist and extra crew seats are billed separately if you choose to add them.'));
+  assert.ok(m.text.includes('After 6 months, it is $29.99/month or $249/year — and only if you choose to stay.'));
+  assert.ok(m.html.includes('<strong>$29.99/month</strong> or <strong>$249/year</strong>'));
+  assert.ok(m.text.includes('Questions? Send them through Contact Us in the app (Profile → Billing / Contact Us):\nhttps://app.estimateace.com/contact'));
+  assert.ok(m.html.includes('Open Contact Us'));
+  assert.ok(m.text.includes('Log in to get started:\nhttps://app.estimateace.com'));
+  assert.ok(m.text.includes('Put EstimateAce on your home screen'));
+  assert.ok(m.html.includes('Put EstimateAce on your home screen'));
+  assert.ok(m.text.includes('You are receiving this one-time welcome email because you created an EstimateAce account with the 6-month free offer.'));
+  assert.match(m.text, /EstimateAce\n631 Brawley School Rd, Ste 300 #1178, Mooresville, NC 28117/);
+  assert.ok(m.html.includes('Pat &lt;b&gt;Roofing&lt;/b&gt;'));
+  assert.ok(m.text.indexOf('$249/year') < m.text.indexOf('https://youtu.be/TMFlCe29sh8'));
+  assert.ok(m.text.indexOf('Tap Profile in the bottom menu') < m.text.indexOf('Questions? Send them through Contact Us'));
 });
 
 test('6-month promo signups get the welcome email but NO welcome text (Nathan, 2026-12-01 5:03 PM ET)', async () => {
