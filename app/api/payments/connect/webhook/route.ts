@@ -10,6 +10,7 @@ import {
 import {
   getRecurringPlan,
   markRecurringActiveFromCheckout,
+  nextStatusAfterInvoiceEvent,
   updateRecurringPlan,
 } from '@/lib/recurring-services';
 import { verifyConnectEventOwner } from '@/lib/connect-account-guard';
@@ -141,6 +142,9 @@ export async function POST(request: NextRequest) {
         const ids = recurringIds(sub);
         if (!ids) break;
         if (!(await eventIsFromOwnersAccount(event, ids.ownerId, 'recurring_invoice'))) break;
+        // Never resurrect a paused / canceled / not-yet-subscribed plan from an invoice event.
+        const current = await getRecurringPlan(ids.ownerId, ids.planId);
+        const stateAfterInvoice = nextStatusAfterInvoiceEvent(event.type, current?.status);
         if (event.type === 'invoice.paid') {
           const paidAt = invoice.status_transitions?.paid_at
             ? new Date(invoice.status_transitions.paid_at * 1000).toISOString()
@@ -148,10 +152,21 @@ export async function POST(request: NextRequest) {
           const r = await updateRecurringPlan(ids.ownerId, ids.planId, {
             lastPaymentAt: paidAt,
             stripeSubscriptionId: sub.id,
+            // Paid after a failed charge: clear "Payment past due"
+            ...(stateAfterInvoice ? { status: stateAfterInvoice } : {}),
           });
           if (!r.ok) console.error('connect webhook recurring invoice.paid:', r.error);
         } else {
           console.warn('connect webhook: client recurring payment failed', ids.planId, invoice.id);
+          // A late redelivery for an invoice that has since been paid must not flag the plan.
+          if (stateAfterInvoice && invoice.status !== 'paid') {
+            const r = await updateRecurringPlan(ids.ownerId, ids.planId, { status: stateAfterInvoice });
+            if (!r.ok) {
+              console.error('connect webhook recurring invoice.payment_failed:', r.error);
+              // Retry: Stripe re-sends on 500 and this write is idempotent.
+              throw new Error(`could not mark plan past due: ${r.error}`);
+            }
+          }
         }
         break;
       }

@@ -175,3 +175,17 @@ function uniqueStrings(value: unknown): string[] {
   }
   return out;
 }
+
+/**
+ * Dashboard Invoices card blurb. Mirrors the Profile "Automatic invoice reminders"
+ * choice (default every 2 days): 0 = only when Send is clicked, else every 2, 4, or 6 days.
+ */
+export function invoiceDashboardReminderText(intervalDays?: unknown): string {
+  const days = firstInvoiceReminderDays(intervalDays);
+  const tail =
+    'A card payment that logs itself stops the reminders. For cash, Venmo, Zelle, or check, mark the invoice paid when you receive the money.';
+  if (days === 0) {
+    return `After an invoice is sent, the client gets the invoice email and text. Automatic follow-up reminders are off, so another reminder goes out only when you click Send. ${tail}`;
+  }
+  return `After an invoice is sent, the client gets a reminder email and text every ${days} days. ${tail}`;
+}

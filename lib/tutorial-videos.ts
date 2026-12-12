@@ -76,7 +76,7 @@ export const TUTORIAL_SECTIONS: TutorialSection[] = [
     title: 'Recurring Charges',
     videos: [
       video(17, 'EstimateAce Tutorial 17: Recurring Charges Part 1, Setup', 'ldjrrrc2pUw'),
-      video(18, 'EstimateAce Tutorial 18: Recurring Charges Part 2, Managing Plans', 'Guf1Em0iBm0'),
+      video(18, 'EstimateAce Tutorial 18: Recurring Charges Part 2, Managing Plans', 'LHZnoOAp2os'),
     ],
   },
   {
