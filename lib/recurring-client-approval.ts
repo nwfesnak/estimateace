@@ -23,6 +23,7 @@ export function isPlanApproved(
     !!plan?.clientApprovedAt ||
     plan?.status === 'approved' ||
     plan?.status === 'active' ||
+    plan?.status === 'past_due' ||
     opts.subscribed === '1'
   );
 }

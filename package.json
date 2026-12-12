@@ -72,7 +72,8 @@
     "test:line-item-columns": "node --test scripts/test-line-item-columns.test.mjs",
     "test:trial-landing": "node --test scripts/test-trial-landing.test.mjs",
     "test:first-estimate-guide": "node --test scripts/test-first-estimate-guide.test.mjs",
-    "test:recurring-sync": "node --test scripts/test-recurring-subscription-sync.test.mjs"
+    "test:recurring-sync": "node --test scripts/test-recurring-subscription-sync.test.mjs",
+    "test:recurring-approval-fee": "node --test scripts/test-recurring-approval-fee.test.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.2",
