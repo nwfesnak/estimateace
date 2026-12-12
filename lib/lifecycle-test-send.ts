@@ -1,12 +1,12 @@
 /**
- * Safe test-send for the lifecycle emails (day-1, day-3) and the 30-day inactivity digest.
+ * Safe test-send for the lifecycle emails (day-1, day-3, day-5, day-7) and the 30-day inactivity digest.
  *
  * It can ONLY email one address, LIFECYCLE_TEST_RECIPIENT (hardcoded, the owner's inbox).
  * Any other recipient is rejected before anything is built or sent. It never reads or writes
  * the database, never looks up a real account, and works whatever LIFECYCLE_EMAILS_MODE is,
  * so it can never email a real user. Sample data only.
  *
- * Route: POST /api/cron/lifecycle-emails/test-send?kind=day1|day3|digest|all
+ * Route: POST /api/cron/lifecycle-emails/test-send?kind=day1|day3|day5|day7|digest|all
  * (Authorization: Bearer $CRON_SECRET).
  */
 import { timingSafeEqual } from 'crypto';
@@ -25,6 +25,8 @@ export type LifecycleTestKind = LifecycleKind | 'inactivity_digest';
 export const LIFECYCLE_TEST_KINDS: readonly LifecycleTestKind[] = [
   'day1_first_estimate',
   'day3_tip',
+  'day5_getting_paid',
+  'day7_next_steps',
   'inactivity_digest',
 ];
 
@@ -33,6 +35,10 @@ const KIND_ALIASES: Record<string, LifecycleTestKind[]> = {
   day1_first_estimate: ['day1_first_estimate'],
   day3: ['day3_tip'],
   day3_tip: ['day3_tip'],
+  day5: ['day5_getting_paid'],
+  day5_getting_paid: ['day5_getting_paid'],
+  day7: ['day7_next_steps'],
+  day7_next_steps: ['day7_next_steps'],
   digest: ['inactivity_digest'],
   inactivity_digest: ['inactivity_digest'],
   all: [...LIFECYCLE_TEST_KINDS],
@@ -161,7 +167,7 @@ export async function handleLifecycleTestSend(request: NextRequest): Promise<Nex
   }
   const kinds = parseTestKinds(request.nextUrl.searchParams.get('kind'));
   if (!kinds) {
-    return NextResponse.json({ error: 'kind must be day1, day3, digest, or all.' }, { status: 400 });
+    return NextResponse.json({ error: 'kind must be day1, day3, day5, day7, digest, or all.' }, { status: 400 });
   }
   const results = await sendLifecycleTestEmails({ kinds, to });
   return NextResponse.json({

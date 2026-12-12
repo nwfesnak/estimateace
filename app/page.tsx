@@ -100,8 +100,10 @@ import {
   hasMeaningfulEstimateInput,
   shouldInsertNewDocument,
 } from '@/lib/blank-estimate';
-import { firstInvoiceReminderDays, invoiceReminderHint } from '@/lib/invoice-reminders';
+import { firstInvoiceReminderDays, invoiceDashboardReminderText, invoiceReminderHint } from '@/lib/invoice-reminders';
 import { InvoiceNotificationControls } from '@/components/InvoiceNotificationControls';
+import { ArchiveListToggle, ArchivedListPanel } from '@/components/ArchiveListToggle';
+import { filterArchivedForList, type ArchiveListTab } from '@/lib/archive-list-filter';
 import type { InvoiceNotificationStateMap } from '@/lib/invoice-notification-state';
 import {
   isOptionalLine,
@@ -200,6 +202,7 @@ import {
   publicNotifyStatus,
   readNotifyFromEstimate,
 } from '@/lib/appointment-confirm';
+import { mergeServerAppointmentsIntoLocal } from '@/lib/appointment-sync';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { getLineItemUnitOptions, LINE_ITEM_UNITS } from '@/lib/quote-units';
 import {
@@ -281,6 +284,7 @@ import {
   turnstileEnabled,
 } from '@/lib/turnstile';
 import { todayDateKey, parseDateOnly } from '@/lib/local-date';
+import { buildTaxReport, buildTaxReportCsv } from '@/lib/tax-report';
 import { addClosedJobKey, closedWorkAtMs, tightJobMatchClosesEstimate, type ClosedJobKeys } from '@/lib/closed-work-match';
 import {
   AI_RENDERING_DISCLAIMER,
@@ -1426,6 +1430,8 @@ export default function Home() {
   // Must be defined before profile cache helpers (used during render totals)
   const workspaceUserId: string =
     (currentCrew?.ownerUserId as string) || user?.id || '';
+  /** Crew set to "Limited": can view/edit work, but cannot message customers or delete (enforced server-side too). */
+  const crewLimited = !!currentCrew && currentCrew.role !== 'full';
   const canSeePricing = !currentCrew || currentCrew.canSeePricing !== false;
   const canSeeFinancials = !currentCrew || currentCrew.canSeeEstimatesAndFinancials !== false;
   const hasCrewTab = (tab: CrewTabKey): boolean =>
@@ -1907,6 +1913,9 @@ export default function Home() {
   const [firstGuideIsSample, setFirstGuideIsSample] = useState(false);
   const [firstGuideBusy, setFirstGuideBusy] = useState(false);
   const [archivesList, setArchivesList] = useState<any[]>([]);
+  /** "Active | Archived" toggle on the Estimates and Invoices lists */
+  const [estimatesListTab, setEstimatesListTab] = useState<ArchiveListTab>('active');
+  const [invoicesListTab, setInvoicesListTab] = useState<ArchiveListTab>('active');
   const [isSendModalOpen, setIsSendModalOpen] = useState(false);
   const [sendDocBusy, setSendDocBusy] = useState(false);
   /** What media to attach when emailing estimate/invoice to the client */
@@ -2159,6 +2168,7 @@ export default function Home() {
   /** overview = plan status; manage = crew + payment portal + delete account */
   const [billingPanel, setBillingPanel] = useState<'overview' | 'manage'>('overview');
   const [crewEmailInput, setCrewEmailInput] = useState('');
+  const [crewRemoveBusy, setCrewRemoveBusy] = useState<string | null>(null);
   const [crewInviteBusy, setCrewInviteBusy] = useState(false);
   /** $14.99/mo crew seat confirm popup before invite + Stripe */
   const [isCrewSeatConfirmOpen, setIsCrewSeatConfirmOpen] = useState(false);
@@ -3407,6 +3417,15 @@ export default function Home() {
     }
   }, [workspaceUserId]);
 
+  // The company calendar lives on the owner's account. Load it on sign-in so the owner and every
+  // crew login (with the Calendar tab) see the same appointments, whichever device saved them.
+  useEffect(() => {
+    if (!workspaceUserId || !supabase || !crewResolved) return;
+    if (currentCrew && !checkCrewHasTab(currentCrew.tabAccess, 'calendar')) return;
+    void loadServerAppointments();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workspaceUserId, crewResolved, supabase]);
+
   useEffect(() => {
     if (!isLaborModalOpen || !supabase || !workspaceUserId) return;
     let cancelled = false;
@@ -3434,7 +3453,8 @@ export default function Home() {
   }, [workspaceUserId, appointments.length, profile.appointmentReminderEnabled, profile.email, profile.phone]);
 
   useEffect(() => {
-    if (!workspaceUserId || !profile.appointmentReminderEnabled || !supabase) return;
+    // Owners only: the reminder goes to the owner's own phone/email, so crew devices must not trigger it.
+    if (!workspaceUserId || !profile.appointmentReminderEnabled || !supabase || currentCrew) return;
 
     const checkMorningReminder = async () => {
       const timeZone = 'America/New_York';
@@ -3466,7 +3486,7 @@ export default function Home() {
     void checkMorningReminder();
     const interval = window.setInterval(checkMorningReminder, 5 * 60 * 1000);
     return () => window.clearInterval(interval);
-  }, [workspaceUserId, profile.appointmentReminderEnabled, appointments.length, supabase]);
+  }, [workspaceUserId, profile.appointmentReminderEnabled, appointments.length, supabase, currentCrew]);
 
   const clearStoredAuth = async () => {
     setLoginError('');
@@ -10004,13 +10024,21 @@ export default function Home() {
     }
   };
 
-  const removeCrewMember = async (email: string, crewUserId?: string) => {
-    if (!supabase || currentCrew) return;
+  /**
+   * Removes a crew login on the server and resolves only once the server has answered.
+   * The row in the app is dropped by the caller after `ok`, never before. "Not found" counts as
+   * removed (the server confirms the login is already gone).
+   */
+  const removeCrewMember = async (
+    email: string,
+    crewUserId?: string
+  ): Promise<{ ok: true } | { ok: false; error: string }> => {
+    if (!supabase || currentCrew) return { ok: false, error: 'Only the account owner can remove crew.' };
     try {
       const { data: sessionData } = await supabase.auth.getSession();
       const token = sessionData.session?.access_token;
-      if (!token) return;
-      await fetch('/api/crew/remove', {
+      if (!token) return { ok: false, error: 'Please log in again, then try removing this crew member.' };
+      const res = await fetch('/api/crew/remove', {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${token}`,
@@ -10018,8 +10046,14 @@ export default function Home() {
         },
         body: JSON.stringify({ email, crewUserId }),
       });
+      if (res.ok || res.status === 404) return { ok: true };
+      const json = await res.json().catch(() => ({}));
+      return {
+        ok: false,
+        error: String((json as { error?: unknown })?.error || 'Could not remove this crew member. Try again.'),
+      };
     } catch {
-      /* still remove from local list */
+      return { ok: false, error: 'Network error. This crew member was not removed. Try again.' };
     }
   };
 
@@ -10170,7 +10204,8 @@ export default function Home() {
 
   const syncAppointmentsToServer = async (
     nextAppointments: typeof appointments,
-    nextProfile = profile
+    nextProfile = profile,
+    removedIds: string[] = []
   ) => {
     if (!user || !supabase) return;
     const { data: { session } } = await supabase.auth.getSession();
@@ -10185,6 +10220,7 @@ export default function Home() {
         },
         body: JSON.stringify({
           appointments: nextAppointments,
+          removedIds,
           profile: (() => {
             const snap = getSafeProfileSnapshot(nextProfile) as Record<string, unknown>;
             delete snap.paymentSettings;
@@ -10670,11 +10706,39 @@ export default function Home() {
     }
   };
 
-  const persistAppointments = (nextAppointments: typeof appointments) => {
+  const persistAppointments = (nextAppointments: typeof appointments, removedIds: string[] = []) => {
     setAppointments(nextAppointments);
     if (user?.id) {
       localStorage.setItem(`estimateace_appointments_${workspaceUserId}`, JSON.stringify(nextAppointments));
-      void syncAppointmentsToServer(nextAppointments, profile);
+      void syncAppointmentsToServer(nextAppointments, profile, removedIds);
+    }
+  };
+
+  /** Fold the owner's saved calendar (from the server) into this device's list. */
+  const loadServerAppointments = async () => {
+    if (!supabase || !workspaceUserId) return;
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return;
+      const res = await fetch('/api/appointments/sync', {
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      });
+      if (!res.ok) return;
+      const json = await res.json().catch(() => null);
+      if (!json || !Array.isArray(json.appointments)) return;
+      const removed: string[] = Array.isArray(json.removedIds) ? json.removedIds : [];
+      setAppointments((prev) => {
+        const next = mergeServerAppointmentsIntoLocal(prev, json.appointments, removed);
+        if (JSON.stringify(next) === JSON.stringify(prev)) return prev;
+        try {
+          localStorage.setItem(`estimateace_appointments_${workspaceUserId}`, JSON.stringify(next));
+        } catch {
+          /* ignore */
+        }
+        return next;
+      });
+    } catch {
+      /* the local calendar still works offline */
     }
   };
 
@@ -10760,6 +10824,7 @@ export default function Home() {
       showMessage(CREW_TAB_DENIED_MESSAGE);
       return;
     }
+    void loadServerAppointments();
     const rows = await refreshSavedList();
     if (rows && rows.length) applyConfirmationsFromEstimates(rows);
     resetAppointmentForm();
@@ -10790,6 +10855,10 @@ export default function Home() {
   };
 
   const deleteAppointment = (appt: (typeof appointments)[0]) => {
+    if (crewLimited) {
+      showMessage('Limited crew cannot delete appointments. Ask the account owner.');
+      return;
+    }
     const label = appt.jobName || appt.invoiceNumber || 'this appointment';
     const when = appt.datetime
       ? new Date(appt.datetime).toLocaleString(
@@ -10804,7 +10873,7 @@ export default function Home() {
     ) {
       return;
     }
-    persistAppointments(appointments.filter((a) => a.id !== appt.id));
+    persistAppointments(appointments.filter((a) => a.id !== appt.id), [appt.id]);
     if (editingAppointmentId === appt.id) {
       resetAppointmentForm();
     }
@@ -13582,6 +13651,16 @@ export default function Home() {
     [savedEstimatesList, archivesList]
   );
 
+  /** Archived tab on the Estimates / Invoices lists (from archive-est). */
+  const archivedEstimatesForList = useMemo(
+    () => filterArchivedForList(archivesList, 'estimates'),
+    [archivesList]
+  );
+  const archivedInvoicesForList = useMemo(
+    () => filterArchivedForList(archivesList, 'invoices'),
+    [archivesList]
+  );
+
   const outstandingInvoices = savedEstimatesList.filter(
     (est) => isOpenInvoiceDoc(est) && (est.paymentStatus === 'pending' || !est.paymentStatus)
   );
@@ -13675,70 +13754,19 @@ export default function Home() {
     })
     .reduce((sum, doc) => sum + calculateGrandTotal(doc), 0);
 
-  const totalSalesTaxCollected = allDocs
-    .filter(doc => {
-      if (!doc.date) return false;
-      const docDate = parseDateOnly(doc.date);
-      if (!docDate) return false;
-      return docDate.getFullYear() === currentYear &&
-             (doc.documentType === 'invoice' || doc.invoiceNumber?.startsWith('INV')) &&
-             doc.paymentStatus === 'paid';
-    })
-    .reduce((sum, doc) => sum + (doc.taxAmount || 0), 0);
-  const totalTaxDeductibleReceipts = allDocs
-    .filter(doc => {
-      if (!doc.date) return false;
-      const docDate = parseDateOnly(doc.date);
-      if (!docDate) return false;
-      return docDate.getFullYear() === currentYear &&
-             (doc.documentType === 'invoice' || doc.invoiceNumber?.startsWith('INV')) &&
-             doc.paymentStatus === 'paid';
-    })
-    .reduce((sum, doc) => {
-      return sum + (doc.receiptDetails || []).reduce((s: number, r: any) => s + (r.amount || 0), 0);
-    }, 0);
-  const netTaxableProfit = allDocs
-    .filter(doc => {
-      if (!doc.date) return false;
-      const docDate = parseDateOnly(doc.date);
-      if (!docDate) return false;
-      return docDate.getFullYear() === currentYear &&
-             (doc.documentType === 'invoice' || doc.invoiceNumber?.startsWith('INV')) &&
-             doc.paymentStatus === 'paid';
-    })
-    .reduce((sum, doc) => {
-      const gross = calculateGrandTotal(doc);
-      const receipts = (doc.receiptDetails || []).reduce((s: number, r: any) => s + (r.amount || 0), 0);
-      const labor = doc.laborAmount || 0;
-      return sum + (gross - receipts - labor);
-    }, 0);
-
-  const quarterlyTaxData = [1,2,3,4].map(q => {
-    const start = new Date(currentYear, (q-1)*3, 1);
-    const end = new Date(currentYear, q*3, 0);
-    const filtered = allDocs.filter(doc => {
-      if (!doc.date) return false;
-      const d = parseDateOnly(doc.date);
-      if (!d) return false;
-      return d >= start && d <= end &&
-             (doc.documentType === 'invoice' || doc.invoiceNumber?.startsWith('INV')) &&
-             doc.paymentStatus === 'paid';
-    });
-    const tax = filtered.reduce((sum, doc) => sum + (doc.taxAmount || 0), 0);
-    const receipts = filtered.reduce((sum, doc) => {
-      return sum + (doc.receiptDetails || []).reduce((s: number, r: any) => s + (r.amount || 0), 0);
-    }, 0);
-    return { quarter: `Q${q}`, taxCollected: tax, expenses: receipts };
-  });
+  // Reports → Tax tab: cash basis (amount actually paid). Definitions in lib/tax-report.ts.
+  const taxReport = useMemo(
+    () => buildTaxReport(savedEstimatesList, archivesList, currentYear, calculateGrandTotal),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [savedEstimatesList, archivesList, currentYear]
+  );
+  const totalSalesTaxCollected = taxReport.totalSalesTaxCollected;
+  const totalTaxDeductibleReceipts = taxReport.totalTaxDeductibleReceipts;
+  const netTaxableProfit = taxReport.netTaxableProfit;
+  const quarterlyTaxData = taxReport.quarters;
 
   const exportTaxReport = () => {
-    let csv = 'Quarter,Tax Collected,Tax Deductible Receipts,Net Taxable Profit\n';
-    quarterlyTaxData.forEach(q => {
-      csv += `Q${q.quarter},${q.taxCollected.toFixed(2)},${q.expenses.toFixed(2)},${(q.taxCollected - q.expenses).toFixed(2)}\n`;
-    });
-    csv += `\nTotal Sales Tax Collected,${totalSalesTaxCollected.toFixed(2)}\n`;
-    csv += `Total Tax Deductible Receipts,${totalTaxDeductibleReceipts.toFixed(2)}\n`;
-    csv += `Net Taxable Profit,${netTaxableProfit.toFixed(2)}\n`;
+    const csv = buildTaxReportCsv(taxReport);
 
     const blob = new Blob([csv], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
@@ -14314,7 +14342,7 @@ export default function Home() {
         {currentCrew && (
           <div className="shrink-0 bg-blue-100 text-blue-800 text-xs p-2 text-center">
             Logged in as crew: {currentCrew.email}
-            {currentCrew.role === 'limited' ? ' (limited access)' : ''}
+            {crewLimited ? ' (Limited access: can’t message customers or delete)' : ' (Full access)'}
           </div>
         )}
         <div className="shrink-0 bg-white border-b px-4 py-2 flex justify-between items-center no-print sticky top-0 z-20 shadow-sm">
@@ -14803,7 +14831,7 @@ export default function Home() {
                     💰 {t('invoices')}
                   </h3>
                   <p className="text-sm text-gray-500 mb-4">
-                    After an invoice is sent, the client gets a reminder email and text every 2 days. A card payment that logs itself stops the reminders. For cash, Venmo, Zelle, or check, mark the invoice paid when you receive the money.
+                    {invoiceDashboardReminderText(profile.invoiceReminderDays)}
                   </p>
                   <div className="overflow-x-auto">
                     <Table>
@@ -14968,6 +14996,27 @@ export default function Home() {
           {view === 'estimatesList' && (
             <div className="w-full max-w-full min-w-0">
               <Button variant="outline" onClick={goToDashboard} className="mb-6">← Back to {t('dashboard')}</Button>
+              <ArchiveListToggle
+                kind="estimates"
+                tab={estimatesListTab}
+                archivedCount={archivedEstimatesForList.length}
+                onChange={(tab) => {
+                  setEstimatesListTab(tab);
+                  setSelectedIds([]);
+                  if (tab === 'archived') void refreshArchivesList();
+                }}
+              />
+              {estimatesListTab === 'archived' && (
+                <ArchivedListPanel
+                  kind="estimates"
+                  rows={archivedEstimatesForList}
+                  canUnarchive={!currentCrew}
+                  onOpen={(row) => void openDocumentFromList(row)}
+                  onUnarchive={(row) => void retrieveArchive(row)}
+                />
+              )}
+              {estimatesListTab === 'active' && (
+              <>
               <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-4">
                 <h2 className="text-2xl sm:text-3xl font-semibold">All {t('estimates')}</h2>
                 {filteredEstimatesList.length > 0 && (
@@ -15138,12 +15187,35 @@ export default function Home() {
                   </div>
                 ))}
               </div>
+              </>
+              )}
             </div>
           )}
 
           {view === 'invoicesList' && (
             <div>
               <Button variant="outline" onClick={goToDashboard} className="mb-6">← Back to {t('dashboard')}</Button>
+              <ArchiveListToggle
+                kind="invoices"
+                tab={invoicesListTab}
+                archivedCount={archivedInvoicesForList.length}
+                onChange={(tab) => {
+                  setInvoicesListTab(tab);
+                  setSelectedIds([]);
+                  if (tab === 'archived') void refreshArchivesList();
+                }}
+              />
+              {invoicesListTab === 'archived' && (
+                <ArchivedListPanel
+                  kind="invoices"
+                  rows={archivedInvoicesForList}
+                  canUnarchive={!currentCrew}
+                  onOpen={(row) => void openDocumentFromList(row)}
+                  onUnarchive={(row) => void retrieveArchive(row)}
+                />
+              )}
+              {invoicesListTab === 'active' && (
+              <>
               <div className="flex justify-between items-center mb-4">
                 <h2 className="text-3xl font-semibold">Open {t('invoices')}</h2>
                 {openInvoicesList.length > 0 && (
@@ -15249,6 +15321,8 @@ export default function Home() {
                   </div>
                 ))}
               </div>
+              </>
+              )}
             </div>
           )}
 
@@ -18165,6 +18239,14 @@ export default function Home() {
                                       </span>
                                     ) : null}
                                   </div>
+                                  <p
+                                    className="text-[11px] text-gray-500 mt-1 max-w-xl"
+                                    data-testid={`crew-role-help-${crew.email}`}
+                                  >
+                                    {crew.role === 'full'
+                                      ? 'Full: can also text/email customers, send estimate and invoice links, cancel or delete recurring plans, and delete appointments. Only you can delete documents.'
+                                      : 'Limited: can view and edit work and schedule appointments. Cannot text/email customers, send estimate or invoice links, cancel or delete recurring plans, or delete appointments.'}
+                                  </p>
                                 </div>
                                 <div className="flex flex-wrap items-center gap-4">
                                   {(crew as any).needsSeatPayment && !nativeApp && (
@@ -18184,10 +18266,12 @@ export default function Home() {
                                     </Button>
                                   )}
                                   <div className="flex items-center gap-2 text-sm">
-                                    <span>Full</span>
+                                    <span className={crew.role === 'full' ? 'text-gray-500' : 'font-semibold'}>Limited</span>
                                     <label className="relative inline-flex items-center cursor-pointer">
                                       <input
                                         type="checkbox"
+                                        data-testid={`crew-role-toggle-${crew.email}`}
+                                        aria-label={`Full access for ${crew.email}`}
                                         checked={crew.role === 'full'}
                                         onChange={() => {
                                           const nextRole =
@@ -18205,7 +18289,7 @@ export default function Home() {
                                       />
                                       <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-[#10b981] rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#10b981]" />
                                     </label>
-                                    <span>Limited</span>
+                                    <span className={crew.role === 'full' ? 'font-semibold' : 'text-gray-500'}>Full</span>
                                   </div>
                                   <label className="flex items-center gap-1 cursor-pointer text-xs">
                                     <input
@@ -18250,20 +18334,35 @@ export default function Home() {
                                   <Button
                                     variant="destructive"
                                     size="sm"
-                                    onClick={() => {
+                                    data-testid={`crew-delete-${crew.email}`}
+                                    disabled={crewRemoveBusy === crew.email}
+                                    onClick={async () => {
+                                      if (crewRemoveBusy) return;
                                       if (!confirm(`Remove crew member ${crew.email}? They will no longer be able to log in.`))
                                         return;
-                                      void removeCrewMember(
+                                      // Wait for the server. Keep the row (and show why) if it fails.
+                                      setCrewRemoveBusy(crew.email);
+                                      const result = await removeCrewMember(
                                         crew.email,
                                         (crew as any).userId as string | undefined
                                       );
-                                      const updated = profile.teammates.filter((_, i) => i !== index);
-                                      setProfile((prev) => ({ ...prev, teammates: updated }));
+                                      setCrewRemoveBusy(null);
+                                      if (!result.ok) {
+                                        showMessage(`⚠️ ${result.error}`);
+                                        return;
+                                      }
+                                      const gone = String(crew.email || '').trim().toLowerCase();
+                                      setProfile((prev) => ({
+                                        ...prev,
+                                        teammates: (prev.teammates || []).filter(
+                                          (t) => String(t.email || '').trim().toLowerCase() !== gone
+                                        ),
+                                      }));
                                       setTimeout(() => saveToDB(), 100);
                                       showMessage('Crew member removed');
                                     }}
                                   >
-                                    Delete
+                                    {crewRemoveBusy === crew.email ? 'Removing…' : 'Delete'}
                                   </Button>
                                 </div>
                               </div>
@@ -20462,7 +20561,7 @@ export default function Home() {
                           <CardContent className="p-6">
                             <h4 className="text-sm font-semibold text-gray-500">TOTAL SALES TAX COLLECTED</h4>
                             <div className="text-5xl font-bold text-[#10b981] mt-3">${totalSalesTaxCollected.toFixed(2)}</div>
-                            <p className="text-xs text-gray-500 mt-1">Year to Date</p>
+                            <p className="text-xs text-gray-500 mt-1">Year to date, on payments received</p>
                           </CardContent>
                         </Card>
 
@@ -20478,7 +20577,7 @@ export default function Home() {
                           <CardContent className="p-6">
                             <h4 className="text-sm font-semibold text-gray-500">NET TAXABLE PROFIT</h4>
                             <div className="text-5xl font-bold text-[#1e293b] mt-3">${netTaxableProfit.toFixed(2)}</div>
-                            <p className="text-xs text-gray-500 mt-1">After expenses &amp; labor</p>
+                            <p className="text-xs text-gray-500 mt-1">Income received (${taxReport.totalIncome.toFixed(2)}) minus expenses &amp; labor, year to date</p>
                           </CardContent>
                         </Card>
                       </div>
@@ -20490,8 +20589,10 @@ export default function Home() {
                             <TableHeader>
                               <TableRow>
                                 <TableHead>Quarter</TableHead>
+                                <TableHead className="text-right">Income Received</TableHead>
                                 <TableHead className="text-right">Tax Collected</TableHead>
                                 <TableHead className="text-right">Deductible Expenses</TableHead>
+                                {taxReport.totalLabor > 0 && <TableHead className="text-right">Labor</TableHead>}
                                 <TableHead className="text-right">Net Taxable</TableHead>
                               </TableRow>
                             </TableHeader>
@@ -20499,13 +20600,30 @@ export default function Home() {
                               {quarterlyTaxData.map(q => (
                                 <TableRow key={q.quarter}>
                                   <TableCell className="font-medium">{q.quarter}</TableCell>
+                                  <TableCell className="text-right">${q.income.toFixed(2)}</TableCell>
                                   <TableCell className="text-right">${q.taxCollected.toFixed(2)}</TableCell>
                                   <TableCell className="text-right">${q.expenses.toFixed(2)}</TableCell>
-                                  <TableCell className="text-right font-semibold">${(q.taxCollected - q.expenses).toFixed(2)}</TableCell>
+                                  {taxReport.totalLabor > 0 && <TableCell className="text-right">${q.labor.toFixed(2)}</TableCell>}
+                                  <TableCell className="text-right font-semibold">${q.netTaxable.toFixed(2)}</TableCell>
                                 </TableRow>
                               ))}
+                              <TableRow className="bg-slate-50">
+                                <TableCell className="font-semibold">Year to date</TableCell>
+                                <TableCell className="text-right font-semibold">${taxReport.totalIncome.toFixed(2)}</TableCell>
+                                <TableCell className="text-right font-semibold">${totalSalesTaxCollected.toFixed(2)}</TableCell>
+                                <TableCell className="text-right font-semibold">${totalTaxDeductibleReceipts.toFixed(2)}</TableCell>
+                                {taxReport.totalLabor > 0 && (
+                                  <TableCell className="text-right font-semibold">${taxReport.totalLabor.toFixed(2)}</TableCell>
+                                )}
+                                <TableCell className="text-right font-semibold">${netTaxableProfit.toFixed(2)}</TableCell>
+                              </TableRow>
                             </TableBody>
                           </Table>
+                          <p className="text-xs text-gray-500 mt-3">
+                            Cash basis: Income Received is the amount actually paid on each invoice (deposits and partial payments included).
+                            Net Taxable = Income Received − Deductible Expenses{taxReport.totalLabor > 0 ? ' − Labor' : ''}.
+                            Sales tax collected is listed separately and is not part of Net Taxable.
+                          </p>
                         </CardContent>
                     </Card>
 
@@ -22945,6 +23063,7 @@ export default function Home() {
                           >
                             {t('edit')}
                           </Button>
+                          {!crewLimited && (
                           <Button
                             type="button"
                             variant="outline"
@@ -22956,6 +23075,7 @@ export default function Home() {
                           >
                             ✕ Delete
                           </Button>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -23112,6 +23232,11 @@ export default function Home() {
                 {notifyPreviewLoading ? (
                   <p className="text-[11px] text-slate-500 mt-1">Checking text and email availability…</p>
                 ) : null}
+                {crewLimited && (
+                  <p className="text-[11px] text-amber-800 mt-2" data-testid="crew-limited-notify-note">
+                    Limited crew can schedule, but only Full crew can text or email customers. Use Schedule only.
+                  </p>
+                )}
                 <p className="text-[11px] text-slate-500 mt-2">
                   The sent message includes a unique Confirm link. You&apos;ll see a green check mark on the calendar and the job when the customer confirms.
                 </p>
@@ -23147,6 +23272,7 @@ export default function Home() {
               data-testid="schedule-and-notify"
               className="w-full sm:w-auto bg-[#10b981] hover:bg-[#0d9668] text-white"
               disabled={
+                crewLimited ||
                 schedulingAppointment ||
                 !notifyPreview ||
                 !(
@@ -23154,6 +23280,7 @@ export default function Home() {
                   (notifySmsChecked && notifyPreview.canSms)
                 )
               }
+              title={crewLimited ? 'Limited crew can schedule, but only Full crew can text or email customers.' : undefined}
               onClick={() => void confirmScheduleAppointment('notify')}
             >
               {schedulingAppointment ? 'Sending…' : 'Schedule & notify'}
