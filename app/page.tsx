@@ -150,6 +150,7 @@ import {
   resolveJobSettingsFromDoc,
   type JobSettingsSnapshot,
 } from '@/lib/job-settings-snapshot';
+import { keepStoredFeeSetting, applyLiveFeeSetting } from '@/lib/company-fee-setting';
 import {
   effectiveLineItemColumns,
   hasLineItemColumns,
@@ -10207,7 +10208,10 @@ export default function Home() {
     }
   };
 
-  const upsertUserSettingsProfile = async (nextProfile: typeof profile) => {
+  const upsertUserSettingsProfile = async (
+    nextProfile: typeof profile,
+    feeOptions?: { writeFee?: boolean }
+  ) => {
     if (!workspaceUserId || !supabase) return;
     // Workspace settings are owner-only (enforced in the database); crew sessions skip.
     if (currentCrew) return;
@@ -10324,7 +10328,8 @@ export default function Home() {
       jobName: '__settings__',
       documentType: 'settings',
       items: [],
-      profile: profileWithMileage,
+      // Only the card-fee controls may change chargeCCFee; other saves keep the stored value.
+      profile: keepStoredFeeSetting(profileWithMileage, existing, feeOptions),
       updated_at: new Date().toISOString(),
     });
     if (settingsError) {
@@ -10356,12 +10361,17 @@ export default function Home() {
     });
   };
 
-  const saveProfileSettings = async (nextProfile: typeof profile, options?: { quiet?: boolean }) => {
+  const saveProfileSettings = async (
+    nextProfileArg: typeof profile,
+    options?: { quiet?: boolean; writeFee?: boolean }
+  ) => {
     if (currentCrew) {
       if (!options?.quiet) showMessage(CREW_COMPANY_PROFILE_WRITE_DENIED);
       return;
     }
     const run = async () => {
+    // A save that is not about the card fee must not carry an older copy of the fee switch.
+    const nextProfile = applyLiveFeeSetting(nextProfileArg, profileRef.current, options);
     // An existing estimate is open: remember which per-estimate settings were just changed
     // so "Save Estimate" can write them onto that estimate (instead of keeping the old snapshot).
     if (loadedDocNumberRef.current && !freshDocumentRef.current) {
@@ -10420,7 +10430,7 @@ export default function Home() {
         ? Math.max(0, Number(nextProfile.ccFeePercentage))
         : 3,
     });
-    await upsertUserSettingsProfile(nextProfile);
+    await upsertUserSettingsProfile(nextProfile, options);
     // Changing global defaults in Profile must never mutate previously saved jobs.
     if (freshDocumentRef.current && !loadedDocNumberRef.current) {
       setJobSettings(buildNewJobSettingsSnapshot(nextProfile, lineItemColumnsAccountRef.current));
@@ -10514,7 +10524,7 @@ export default function Home() {
   };
 
   const saveProfile = async () => {
-    await saveProfileSettings(profile);
+    await saveProfileSettings(profile, { writeFee: true });
     lastSavedCompanyFingerprintRef.current = companyProfileFingerprint;
     setProfileAutoSaveLabel('Saved');
     const applied = await applyProfileSettingsToOpenEstimate(profile);
@@ -19548,7 +19558,7 @@ export default function Home() {
                             const nextProfile = { ...profileRef.current, chargeCCFee };
                             profileRef.current = nextProfile;
                             setProfile(nextProfile);
-                            void saveProfileSettings(nextProfile, { quiet: true })
+                            void saveProfileSettings(nextProfile, { quiet: true, writeFee: true })
                               .then(() => {
                                 showMessage(
                                   chargeCCFee
@@ -19594,7 +19604,7 @@ export default function Home() {
                             }}
                             onBlur={() => {
                               paymentSettingsTouchedRef.current = true;
-                              void saveProfileSettings(profileRef.current, { quiet: true });
+                              void saveProfileSettings(profileRef.current, { quiet: true, writeFee: true });
                             }}
                             className="w-20 text-right"
                           />
