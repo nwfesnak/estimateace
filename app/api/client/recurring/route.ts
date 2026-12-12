@@ -5,8 +5,10 @@ import {
   intervalLabel,
   markClientApprovedRecurring,
   money,
+  ownerChargesProcessingFee,
   verifyRecurringToken,
 } from '@/lib/recurring-services';
+import { recurringFeeView } from '@/lib/recurring-fee';
 
 /** Public: load recurring plan by client token */
 export async function GET(request: NextRequest) {
@@ -22,6 +24,13 @@ export async function GET(request: NextRequest) {
     if (!plan) {
       return NextResponse.json({ error: 'This service plan was not found.' }, { status: 404 });
     }
+
+    // Card fee the client will be charged on top of the plan amount: only when the owner turned the fee on,
+    // and only before card setup (an active subscription already has whatever fee line it was created with).
+    const pending = plan.status !== 'active' && plan.status !== 'past_due' && plan.status !== 'canceled';
+    const processingFee = pending
+      ? recurringFeeView(plan.amount, await ownerChargesProcessingFee(uid))
+      : null;
 
     return NextResponse.json({
       ok: true,
@@ -40,6 +49,7 @@ export async function GET(request: NextRequest) {
         companyEmail: plan.companyEmail || '',
         address: [plan.address, plan.city, plan.state, plan.zipCode].filter(Boolean).join(', '),
         amountLabel: money(plan.amount),
+        processingFee,
       },
       note: 'You are approving/paying your contractor for a recurring service — not EstimateAce software.',
     });

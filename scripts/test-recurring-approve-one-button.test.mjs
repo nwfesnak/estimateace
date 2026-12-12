@@ -93,6 +93,7 @@ test('which button the approval step shows', () => {
   assert.equal(approvalStepView({ isApproved: true, isActive: true }), 'active');
   assert.equal(isPlanApproved({ clientApprovedAt: '2026-12-01T00:00:00Z', status: 'approved' }), true);
   assert.equal(isPlanApproved({ status: 'link_sent' }), false);
+  assert.equal(isPlanApproved({ status: 'past_due' }), true, 'a plan that went past due was approved');
   assert.equal(isPlanApproved({ status: 'link_sent' }, { subscribed: '1' }), true);
 });
 
