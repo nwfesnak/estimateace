@@ -76,7 +76,12 @@ export async function POST(request: NextRequest) {
       console.warn('crew remove: seat billing cleanup', e);
     }
 
-    await admin.from('crew_members').delete().eq('id', row.id);
+    // Only report success once the crew login is really gone (the app waits for this answer).
+    const { error: deleteErr } = await admin.from('crew_members').delete().eq('id', row.id);
+    if (deleteErr) {
+      console.error('crew remove: delete row', deleteErr);
+      return NextResponse.json({ error: 'Could not remove this crew member. Try again.' }, { status: 500 });
+    }
 
     // Delete auth user if they were created as crew-only
     try {

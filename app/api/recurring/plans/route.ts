@@ -18,7 +18,7 @@ import {
 import { enforceAppAccess } from '@/lib/billing-access';
 import { getRestrictedCrewAccess } from '@/lib/crew-access';
 import { maskMoneyDeep } from '@/lib/crew-redaction';
-import { requireWorkspaceOwner } from '@/lib/workspace';
+import { crewLimitedDeniedResponse, requireWorkspaceOwner } from '@/lib/workspace';
 
 /**
  * Seat-aware workspace owner. Inactive crew are already refused by enforceAppAccess;
@@ -130,6 +130,10 @@ export async function PATCH(request: NextRequest) {
     }
     // Treat missing action as field update (edit plan)
     const action = String(body.action || 'update').trim().toLowerCase() || 'update';
+    // Canceling or deleting a client's plan is Full-access only (Limited crew can add and edit plans).
+    if ((action === 'cancel' || action === 'delete') && !ws.isFullRole) {
+      return crewLimitedDeniedResponse();
+    }
     const id = String(body.id || body.planId || body.archiveId || '').trim();
 
     // restore: REC-* plans restore in place; INV-REC-* legacy archive rows still supported
