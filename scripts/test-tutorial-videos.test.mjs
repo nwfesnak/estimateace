@@ -1,4 +1,4 @@
-// Run: npm run test:tutorial-videos — built-in Profile tab tutorial catalog.
+// Run: npm run test:tutorial-videos — built-in Profile tab tutorial catalog (long-form tutorials).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
@@ -39,51 +39,188 @@ function loadTsModule(relPath, mocks = {}) {
   return mod.exports;
 }
 
-const { TUTORIAL_VIDEOS, tutorialVideoUrlKey } = loadTsModule('lib/tutorial-videos.ts');
+const { TUTORIAL_VIDEOS, TUTORIAL_SECTIONS, TUTORIAL_PLAYLIST_URL, tutorialVideoUrlKey } =
+  loadTsModule('lib/tutorial-videos.ts');
 const src = (p) => readFileSync(path.join(root, p), 'utf8');
 
-const EXPECTED = [
-  ['EstimateAce Dashboard Tour in 45 Seconds', 'https://youtube.com/shorts/XVE3O8CMKPw', 'Leads, active estimates, unpaid invoices, and year-to-date sales at a glance.'],
-  ['EstimateAce Estimates Tab: Search & Manage Quotes', 'https://youtube.com/shorts/-TZKQlvcYn8', 'Search, open, approve, and archive active quotes.'],
-  ["EstimateAce Invoices Tab: Collect What's Due", 'https://youtube.com/shorts/7OWgOuCD6kI', 'Send, collect, or convert open invoices back to an estimate.'],
-  ['Start a New Estimate in EstimateAce', 'https://youtube.com/shorts/a6Sij1lE-gc', 'Customer details, line items, photos, and a running total.'],
-  ['EstimateAce Reports: Profit, Tax & CSV', 'https://youtube.com/shorts/6Unca45yfkQ', 'Paid work, open invoices, archives, recurring plans, tax totals, and CSV export.'],
-  ['Schedule Jobs on the EstimateAce Calendar', 'https://youtube.com/shorts/DXei2FdDGQ0', "Book a visit from an estimate and review the month's appointments."],
-  ['EstimateAce Profile: Company, Billing & Payments', 'https://youtube.com/shorts/T7-I-wUBUtI', 'Company info, billing, crew, and customer payment methods.'],
-  ['Build an AI Estimate from Job Photos', 'https://youtube.com/shorts/gGBBss66zqM', 'Upload photos and measurements, and AI drafts the line items.'],
-  ['Add Line Items & Quick Lines in EstimateAce', 'https://youtube.com/shorts/bfbMQYh8Fpo', 'Add lines by hand, or use Quick Lines for repeat work.'],
-  ['Send an Estimate & Get Customer Approval', 'https://youtube.com/shorts/EZOgXPuQPmo', 'Preview and send a quote, and the customer approves it from their phone.'],
-  ['Convert an Estimate to an Invoice & Get Paid', 'https://youtube.com/shorts/-l6NTpYyLcs', 'Turn an approved estimate into an invoice with a payment page.'],
-  ['Schedule a Job from an EstimateAce Quote', 'https://youtube.com/shorts/Sg3rACDfO4A', 'Schedule a visit from an estimate and save it to the calendar.'],
-  ['Before & After AI Renderings in EstimateAce', 'https://youtube.com/shorts/PltGbhu1ctY', 'Link a site photo to a line and generate a before-and-after rendering.'],
-  ['Collect a Deposit on Approved Estimates in EstimateAce', 'https://youtube.com/shorts/UdQUO_EMfwk', 'Set a default deposit, see it on approved estimates, and let customers pay it on their approval page.'],
-  ['Set Up Stripe Connect to Get Paid by Card in EstimateAce', 'https://youtube.com/shorts/3obkzNHyKyQ', 'Connect Stripe so customers can pay invoices and deposits by card.'],
-  ['Accept PayPal, Venmo, Zelle & Checks in EstimateAce', 'https://youtube.com/shorts/2qmELYKWfdY', 'Add your PayPal, Venmo, Zelle, and check details to the customer payment page.'],
-  ['Set Up the EstimateAce AI Receptionist', 'https://youtube.com/shorts/itAeAxF3f50', 'Turn on the AI Receptionist to answer calls and capture new leads.'],
-  ['Add Crew Members & Set Their Access in EstimateAce', 'https://youtube.com/shorts/ibL4ox7nAok', 'Invite crew members and choose which tabs each person can see.'],
-  ['Set Up Recurring Payments in EstimateAce', 'https://youtube.com/shorts/NS-yu72bhw0', 'Set up recurring payments for repeat customers.'],
+// [section, [[number, exact YouTube title, url], ...]] in watch order.
+const EXPECTED_SECTIONS = [
+  [
+    "Dashboard",
+    [
+      [
+        1,
+        "EstimateAce Tutorial 1: Dashboard Walkthrough",
+        "https://youtu.be/TMFlCe29sh8"
+      ]
+    ]
+  ],
+  [
+    "New Estimate",
+    [
+      [
+        2,
+        "EstimateAce Tutorial 2: New Estimate Part 1, Header and Client",
+        "https://youtu.be/hCRRkJeMANE"
+      ],
+      [
+        3,
+        "EstimateAce Tutorial 3: New Estimate Part 2, Line Items",
+        "https://youtu.be/xGc1Luu9FxY"
+      ],
+      [
+        4,
+        "EstimateAce Tutorial 4: New Estimate Part 3, Totals and Buttons",
+        "https://youtu.be/lCksKQg38qM"
+      ],
+      [
+        5,
+        "EstimateAce Tutorial 5: New Estimate Part 4, Photos and Terms",
+        "https://youtu.be/cwcnKUrlSK4"
+      ]
+    ]
+  ],
+  [
+    "Estimates",
+    [
+      [
+        6,
+        "EstimateAce Tutorial 6: Estimates List",
+        "https://youtu.be/2mSdmVICOqY"
+      ]
+    ]
+  ],
+  [
+    "Calendar",
+    [
+      [
+        7,
+        "EstimateAce Tutorial 7: Calendar Part 1, Scheduling Appointments",
+        "https://youtu.be/atPYW90umsc"
+      ],
+      [
+        8,
+        "EstimateAce Tutorial 8: Calendar Part 2, Managing Appointments",
+        "https://youtu.be/gKkQ5XsxetM"
+      ]
+    ]
+  ],
+  [
+    "Reports",
+    [
+      [
+        9,
+        "EstimateAce Tutorial 9: Reports Part 1, Profit",
+        "https://youtu.be/1EQXtmyYoZo"
+      ],
+      [
+        10,
+        "EstimateAce Tutorial 10: Reports Part 2, Invoices, Archives and Recurring",
+        "https://youtu.be/XH4Mv9YzyLU"
+      ],
+      [
+        11,
+        "EstimateAce Tutorial 11: Reports Part 3, Tax",
+        "https://youtu.be/Eq2VRE4GfQY"
+      ]
+    ]
+  ],
+  [
+    "Profile",
+    [
+      [
+        12,
+        "EstimateAce Tutorial 12: Profile Part 1",
+        "https://youtu.be/XQDxBknVDUU"
+      ],
+      [
+        13,
+        "EstimateAce Tutorial 13: Profile Part 2",
+        "https://youtu.be/AWLhpGgKxcY"
+      ],
+      [
+        14,
+        "EstimateAce Tutorial 14: Profile Part 3",
+        "https://youtu.be/KAk8mNavnOg"
+      ],
+      [
+        15,
+        "EstimateAce Tutorial 15: Profile Part 4, Client Payments",
+        "https://youtu.be/vnHHeP94G8Q"
+      ],
+      [
+        16,
+        "EstimateAce Tutorial 16: Profile Part 5",
+        "https://youtu.be/m9KXthu24NY"
+      ]
+    ]
+  ],
+  [
+    "Recurring Charges",
+    [
+      [
+        17,
+        "EstimateAce Tutorial 17: Recurring Charges Part 1, Setup",
+        "https://youtu.be/ldjrrrc2pUw"
+      ],
+      [
+        18,
+        "EstimateAce Tutorial 18: Recurring Charges Part 2, Managing Plans",
+        "https://youtu.be/Guf1Em0iBm0"
+      ]
+    ]
+  ],
+  [
+    "Crew",
+    [
+      [
+        19,
+        "EstimateAce Tutorial 19: Crew Members Part 1, Adding Crew and Login",
+        "https://youtu.be/ok1uBUKJcIo"
+      ],
+      [
+        20,
+        "EstimateAce Tutorial 20: Crew Members Part 2, Permissions and Removing Crew",
+        "https://youtu.be/23YX7E7vAag"
+      ]
+    ]
+  ]
 ];
+const EXPECTED = EXPECTED_SECTIONS.flatMap(([, videos]) => videos);
 
-test('catalog has the 19 Estimate Instruction videos in order with unique https YouTube URLs', () => {
-  assert.equal(TUTORIAL_VIDEOS.length, 19);
-  assert.equal(TUTORIAL_VIDEOS.length, EXPECTED.length);
+test('catalog has the 20 long-form tutorials grouped by app section in watch order', () => {
+  assert.equal(TUTORIAL_VIDEOS.length, 20);
+  assert.equal(EXPECTED.length, 20);
+  assert.deepEqual(
+    TUTORIAL_SECTIONS.map((section) => section.title),
+    EXPECTED_SECTIONS.map(([title]) => title)
+  );
+  TUTORIAL_SECTIONS.forEach((section, index) => {
+    assert.deepEqual(
+      section.videos.map((video) => [video.number, video.title, video.url]),
+      EXPECTED_SECTIONS[index][1],
+      `section ${section.title}`
+    );
+  });
+  assert.deepEqual(
+    TUTORIAL_VIDEOS.map((video) => video.number),
+    Array.from({ length: 20 }, (_, i) => i + 1)
+  );
 
   const titles = new Set();
   const urls = new Set();
   const keys = new Set();
-
   TUTORIAL_VIDEOS.forEach((video, index) => {
-    const [title, url, description] = EXPECTED[index];
+    const [number, title, url] = EXPECTED[index];
+    assert.equal(video.number, number, `number at index ${index}`);
     assert.equal(video.title, title, `title at index ${index}`);
     assert.equal(video.url, url, `url at index ${index}`);
-    assert.equal(typeof video.description, 'string', `description missing at index ${index}`);
-    assert.ok(video.description.trim().length > 0, `empty description at index ${index}`);
-    assert.equal(video.description, description, `description at index ${index}`);
+    assert.match(video.title, new RegExp(`^EstimateAce Tutorial ${number}: `));
 
     const parsed = new URL(video.url);
     assert.equal(parsed.protocol, 'https:');
-    assert.match(parsed.hostname, /^(www\.)?youtube\.com$/i);
-    assert.match(parsed.pathname, /^\/shorts\/[\w-]{11}$/);
+    assert.equal(parsed.hostname, 'youtu.be');
+    assert.match(parsed.pathname, /^\/[\w-]{11}$/, `valid 11-char id for ${video.title}`);
 
     assert.equal(titles.has(video.title), false, `duplicate title: ${video.title}`);
     assert.equal(urls.has(video.url), false, `duplicate url: ${video.url}`);
@@ -95,31 +232,42 @@ test('catalog has the 19 Estimate Instruction videos in order with unique https 
   });
 });
 
-test('recurring-payments video is listed last, now that it has a public URL', () => {
-  const last = TUTORIAL_VIDEOS[TUTORIAL_VIDEOS.length - 1];
-  assert.equal(last.title, 'Set Up Recurring Payments in EstimateAce');
-  assert.equal(last.url, 'https://youtube.com/shorts/NS-yu72bhw0');
+test('no built-in tutorial, playlist link, catalog file, or panel points at a YouTube Short', () => {
+  for (const video of TUTORIAL_VIDEOS) {
+    assert.doesNotMatch(video.url, /\/shorts\//i, `shorts url: ${video.url}`);
+  }
+  assert.doesNotMatch(TUTORIAL_PLAYLIST_URL, /\/shorts\//i);
+  assert.doesNotMatch(src('lib/tutorial-videos.ts'), /\/shorts\//i);
+  assert.doesNotMatch(src('components/VideoTutorialsPanel.tsx'), /\/shorts\//i);
+});
+
+test('playlist link is the full EstimateAce Tutorials playlist', () => {
+  assert.equal(TUTORIAL_PLAYLIST_URL, 'https://www.youtube.com/playlist?list=PLYeS4MSVJuuc');
+  const panel = src('components/VideoTutorialsPanel.tsx');
+  assert.match(panel, /data-testid="tutorial-playlist-link"/);
+  assert.match(panel, /Watch the full playlist/);
 });
 
 test('www and bare youtube hosts share a de-dupe key', () => {
   assert.equal(
-    tutorialVideoUrlKey('https://youtube.com/shorts/XVE3O8CMKPw'),
-    tutorialVideoUrlKey('https://www.youtube.com/shorts/XVE3O8CMKPw/')
+    tutorialVideoUrlKey('https://youtube.com/watch?v=TMFlCe29sh8'),
+    tutorialVideoUrlKey('https://www.youtube.com/watch?v=TMFlCe29sh8/')
   );
 });
 
-test('Videos section lists catalog titles as external hyperlinks and opens them outside the native WebView', () => {
+test('Videos section lists sections of catalog titles as external hyperlinks and opens them outside the native WebView', () => {
   const panel = src('components/VideoTutorialsPanel.tsx');
   assert.match(panel, /from '@\/lib\/tutorial-videos'/);
-  assert.match(panel, /TUTORIAL_VIDEOS/);
+  assert.match(panel, /TUTORIAL_SECTIONS\.map/);
+  assert.match(panel, /section\.videos\.map/);
+  assert.match(panel, /data-testid="tutorial-section"/);
   assert.match(panel, /target="_blank"/);
   assert.match(panel, /rel="noopener noreferrer"/);
   assert.match(panel, /isNativeApp\(\)/);
   assert.match(panel, /openExternalUrl/);
   assert.match(panel, /data-testid="tutorial-video-list"/);
-  assert.match(panel, /video\.description/);
-  assert.match(panel, /text-sm text-gray-600/);
-  assert.doesNotMatch(panel, /Set Up Recurring Payments in EstimateAce/);
+  assert.match(panel, /aspect-video/, 'thumbnails stay 16:9');
+  assert.doesNotMatch(panel, /Short videos from EstimateAce/);
 });
 
 test('deleted YouTube video ids never appear in the catalog or the panel', () => {
@@ -134,10 +282,10 @@ test('deleted YouTube video ids never appear in the catalog or the panel', () =>
   }
 });
 
-test('every built-in Shorts video resolves to a YouTube thumbnail URL', () => {
+test('every built-in tutorial video resolves to a YouTube thumbnail URL', () => {
   const { tutorialThumbnailUrl } = loadTsModule('lib/platform-tutorials.ts');
   for (const video of TUTORIAL_VIDEOS) {
-    const id = new URL(video.url).pathname.split('/').filter(Boolean)[1];
+    const id = new URL(video.url).pathname.split('/').filter(Boolean)[0];
     assert.equal(
       tutorialThumbnailUrl(video.url),
       `https://img.youtube.com/vi/${id}/hqdefault.jpg`,
