@@ -216,7 +216,7 @@ const RECEPTIONIST_PROFILE_HIDDEN = [
   'aiReceptionistAddonActive',
   'aiReceptionistDashboardEnabled',
 ];
-const DASHBOARD_PROFILE_HIDDEN = ['emailLeadSummaries', 'emailLeadSummariesEnabled', 'monitoredEmail'];
+const DASHBOARD_PROFILE_HIDDEN = ['emailLeadSummaries', 'emailLeadSummariesEnabled', 'monitoredEmail', 'leadForwardExtraEmails'];
 
 function hiddenTabProfileKeys(a: CrewAccess): string[] {
   if (!a.tabAccess) return [];

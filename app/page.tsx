@@ -210,6 +210,7 @@ import {
 import { QuoteOfTheDay } from '@/components/QuoteOfTheDay';
 import LiveMaterialsBreakdown from '@/components/LiveMaterialsBreakdown';
 import { LiveMaterialPricesSetting, LivePricesButtonHint } from '@/components/LiveMaterialPricesSetting';
+import { ExtraLeadForwardEmails } from '@/components/ExtraLeadForwardEmails';
 import {
   LIVE_PRICES_CREDITS_COPY,
   carryMaterialSources,
@@ -19292,6 +19293,8 @@ export default function Home() {
                             mail is <strong>forwarded</strong> to this address.
                           </p>
                         </div>
+
+                        <ExtraLeadForwardEmails workspaceUserId={workspaceUserId} />
                       </div>
                     </div>
 
