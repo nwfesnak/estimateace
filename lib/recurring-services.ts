@@ -955,6 +955,86 @@ export async function markClientApprovedRecurring(
 }
 
 /**
+ * Subject, plain text, and HTML of the client recurring approval email.
+ * Pure (no DB or sending) so it can be previewed and tested.
+ */
+export function buildRecurringApprovalEmailContent(input: {
+  fresh: RecurringPlan;
+  company: string;
+  companyEmail: string;
+  companyPhone: string;
+  clientLink: string;
+}): { subject: string; text: string; html: string } {
+  const { fresh, company, companyEmail, companyPhone, clientLink } = input;
+  const interval = intervalLabel(fresh.interval);
+  const amt = money(fresh.amount);
+  const location = [fresh.address, fresh.city, fresh.state, fresh.zipCode]
+    .filter(Boolean)
+    .join(', ');
+
+  const escape = (s: string) =>
+    String(s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+  const subject = `${company}: please review and approve recurring ${fresh.serviceName} — ${amt} ${interval}`;
+
+  const text = [
+    `${company} is asking you to review and approve a recurring service charge.`,
+    '',
+    `Service: ${fresh.serviceName}`,
+    fresh.clientName ? `Client: ${fresh.clientName}` : '',
+    location ? `Address: ${location}` : '',
+    `Amount: ${amt} ${interval}`,
+    fresh.description ? `Details:\n${fresh.description}` : '',
+    '',
+    'Review and approve here:',
+    clientLink,
+    '',
+    companyPhone ? `Questions? Call ${companyPhone}` : '',
+    companyEmail ? `Email ${companyEmail}` : '',
+    '',
+    'This is a charge from your contractor for their service — not EstimateAce software.',
+  ]
+    .filter((l) => l !== '')
+    .join('\n');
+
+  const html = `<!DOCTYPE html>
+<html><body style="font-family:system-ui,Segoe UI,sans-serif;color:#0f172a;line-height:1.5;max-width:560px;margin:0 auto;padding:24px;">
+  <h1 style="font-size:22px;margin:0 0 8px;">Review and approve your recurring service</h1>
+  <p style="color:#64748b;margin:0 0 20px;">From <strong>${escape(company)}</strong></p>
+  <div style="background:#f0fdfa;border:2px solid #14b8a6;border-radius:16px;padding:20px;margin:16px 0;">
+    <p style="margin:0 0 6px;font-size:18px;font-weight:700;">${escape(fresh.serviceName)}</p>
+    ${fresh.clientName ? `<p style="margin:0 0 4px;color:#475569;">Client: ${escape(fresh.clientName)}</p>` : ''}
+    ${location ? `<p style="margin:0 0 4px;color:#475569;">${escape(location)}</p>` : ''}
+    <p style="margin:12px 0 0;font-size:24px;font-weight:800;color:#0f766e;">${escape(amt)} <span style="font-size:14px;font-weight:600;">${escape(interval)}</span></p>
+    ${
+      fresh.description
+        ? `<p style="margin:12px 0 0;font-size:13px;color:#334155;white-space:pre-wrap;">${escape(fresh.description.slice(0, 1500))}</p>`
+        : ''
+    }
+  </div>
+  <p style="font-size:14px;color:#334155;">By approving, you agree to this recurring service charge. You can set up a card on the next screen so payments run automatically.</p>
+  <div style="text-align:center;margin:28px 0;">
+    <a href="${escape(clientLink)}"
+       style="display:inline-block;background:#0f766e;color:#ffffff;text-decoration:none;font-weight:700;font-size:16px;padding:16px 32px;border-radius:12px;">
+      Review and approve
+    </a>
+  </div>
+  <p style="font-size:12px;color:#64748b;text-align:center;">Or open this link:<br/>
+    <a href="${escape(clientLink)}" style="color:#0f766e;word-break:break-all;">${escape(clientLink)}</a>
+  </p>
+  <p style="margin-top:24px;font-size:13px;color:#475569;">
+    Questions? ${companyPhone ? `Call ${escape(companyPhone)}` : ''}${companyPhone && companyEmail ? ' · ' : ''}${companyEmail ? `Email ${escape(companyEmail)}` : ''}
+  </p>
+  <p style="font-size:11px;color:#94a3b8;margin-top:28px;">This emails you about a service from your contractor — not an EstimateAce software subscription.</p>
+</body></html>`;
+  return { subject, text, html };
+}
+
+/**
  * Send client recurring approval via email + SMS (phone on file).
  * Uses Resend for email; Twilio for SMS when configured.
  */
@@ -1050,69 +1130,13 @@ export async function sendRecurringApprovalEmail(input: {
   const companyPhone = (input.companyPhone || fresh.companyPhone || '').trim();
   const interval = intervalLabel(fresh.interval);
   const amt = money(fresh.amount);
-  const location = [fresh.address, fresh.city, fresh.state, fresh.zipCode]
-    .filter(Boolean)
-    .join(', ');
-
-  const escape = (s: string) =>
-    String(s || '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-
-  const subject = `${company}: please approve recurring ${fresh.serviceName} — ${amt} ${interval}`;
-
-  const text = [
-    `${company} is asking you to approve a recurring service charge.`,
-    '',
-    `Service: ${fresh.serviceName}`,
-    fresh.clientName ? `Client: ${fresh.clientName}` : '',
-    location ? `Address: ${location}` : '',
-    `Amount: ${amt} ${interval}`,
-    fresh.description ? `Details:\n${fresh.description}` : '',
-    '',
-    'Approve and set up payment here:',
+  const { subject, text, html } = buildRecurringApprovalEmailContent({
+    fresh,
+    company,
+    companyEmail,
+    companyPhone,
     clientLink,
-    '',
-    companyPhone ? `Questions? Call ${companyPhone}` : '',
-    companyEmail ? `Email ${companyEmail}` : '',
-    '',
-    'This is a charge from your contractor for their service — not EstimateAce software.',
-  ]
-    .filter((l) => l !== '')
-    .join('\n');
-
-  const html = `<!DOCTYPE html>
-<html><body style="font-family:system-ui,Segoe UI,sans-serif;color:#0f172a;line-height:1.5;max-width:560px;margin:0 auto;padding:24px;">
-  <h1 style="font-size:22px;margin:0 0 8px;">Approve recurring charges</h1>
-  <p style="color:#64748b;margin:0 0 20px;">From <strong>${escape(company)}</strong></p>
-  <div style="background:#f0fdfa;border:2px solid #14b8a6;border-radius:16px;padding:20px;margin:16px 0;">
-    <p style="margin:0 0 6px;font-size:18px;font-weight:700;">${escape(fresh.serviceName)}</p>
-    ${fresh.clientName ? `<p style="margin:0 0 4px;color:#475569;">Client: ${escape(fresh.clientName)}</p>` : ''}
-    ${location ? `<p style="margin:0 0 4px;color:#475569;">${escape(location)}</p>` : ''}
-    <p style="margin:12px 0 0;font-size:24px;font-weight:800;color:#0f766e;">${escape(amt)} <span style="font-size:14px;font-weight:600;">${escape(interval)}</span></p>
-    ${
-      fresh.description
-        ? `<p style="margin:12px 0 0;font-size:13px;color:#334155;white-space:pre-wrap;">${escape(fresh.description.slice(0, 1500))}</p>`
-        : ''
-    }
-  </div>
-  <p style="font-size:14px;color:#334155;">By approving, you agree to this recurring service charge. You can set up a card on the next screen so payments run automatically.</p>
-  <div style="text-align:center;margin:28px 0;">
-    <a href="${escape(clientLink)}"
-       style="display:inline-block;background:#0f766e;color:#ffffff;text-decoration:none;font-weight:700;font-size:16px;padding:16px 32px;border-radius:12px;">
-      Review and approve
-    </a>
-  </div>
-  <p style="font-size:12px;color:#64748b;text-align:center;">Or open this link:<br/>
-    <a href="${escape(clientLink)}" style="color:#0f766e;word-break:break-all;">${escape(clientLink)}</a>
-  </p>
-  <p style="margin-top:24px;font-size:13px;color:#475569;">
-    Questions? ${companyPhone ? `Call ${escape(companyPhone)}` : ''}${companyPhone && companyEmail ? ' · ' : ''}${companyEmail ? `Email ${escape(companyEmail)}` : ''}
-  </p>
-  <p style="font-size:11px;color:#94a3b8;margin-top:28px;">This emails you about a service from your contractor — not an EstimateAce software subscription.</p>
-</body></html>`;
+  });
 
   const { sendEmailNotification, sendSmsNotification } = await import('@/lib/notifications');
   const replyTo =
