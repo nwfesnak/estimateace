@@ -13,6 +13,7 @@ import {
 } from '@/lib/job-payments';
 import { createClientActionToken, verifyClientActionToken } from '@/lib/client-action-token';
 import { todayDateKey } from '@/lib/local-date';
+import { syncSubscriptionToPlan, type SubscriptionSyncResult } from '@/lib/recurring-stripe-sync';
 
 export type RecurringInterval = 'week' | 'month' | 'year';
 export type RecurringStatus =
@@ -42,6 +43,9 @@ export type RecurringPlan = {
   status: RecurringStatus;
   stripeSubscriptionId: string | null;
   stripeCustomerId: string | null;
+  /** Current Stripe Price ids on the client's subscription (set when an edit re-prices it) */
+  stripePriceId?: string | null;
+  stripeFeePriceId?: string | null;
   lastPaymentAt: string | null;
   /** When client tapped Approve on the email / subscribe page */
   clientApprovedAt: string | null;
@@ -87,6 +91,42 @@ async function withPlanSubscriptionAccount<T>(
   }
 }
 
+/**
+ * Owner's "Charge customers a credit card processing fee" setting (chargeCCFee), read the same way
+ * app/api/client/checkout does: SETTINGS-<uid> row through resolveJobSettingsFromDoc. Off by default,
+ * and off when the setting can't be read (same as the one-off checkout).
+ */
+export async function ownerChargesProcessingFee(ownerUserId: string): Promise<boolean> {
+  try {
+    const admin = getSupabaseAdmin();
+    if (!admin) return false;
+    const { data: settingsRow } = await admin
+      .from('estimates')
+      .select('profile')
+      .eq('id', `SETTINGS-${ownerUserId}`)
+      .maybeSingle();
+    const sp = (settingsRow?.profile || {}) as Record<string, unknown>;
+    const { resolveJobSettingsFromDoc } = await import('@/lib/job-settings-snapshot');
+    return resolveJobSettingsFromDoc({}, sp).chargeCCFee === true;
+  } catch {
+    return false;
+  }
+}
+
+const STRIPE_NOT_CONFIGURED_ERROR = (what: string) =>
+  `Could not ${what}: Stripe is not configured on the server. Nothing was changed.`;
+
+function isMissingSubscriptionError(e: unknown): boolean {
+  const code = String((e as { code?: string })?.code || (e as { raw?: { code?: string } })?.raw?.code || '');
+  return code === 'resource_missing' || /no such subscription/i.test(String((e as Error)?.message || ''));
+}
+
+/** Owner-facing error when Stripe refuses a pause / resume / cancel. Nothing was saved locally. */
+function stripeActionError(what: string, e: unknown): string {
+  const msg = String((e as Error)?.message || 'unknown error').slice(0, 200);
+  return `Could not ${what}: Stripe said "${msg}". Nothing was changed, so the client's billing is the same as before. Try again in a moment.`;
+}
+
 function newRecurringId() {
   return `REC-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
 }
@@ -129,6 +169,8 @@ function rowToPlan(row: any): RecurringPlan {
     status: (r.status || 'draft') as RecurringStatus,
     stripeSubscriptionId: r.stripeSubscriptionId || null,
     stripeCustomerId: r.stripeCustomerId || null,
+    stripePriceId: r.stripePriceId || null,
+    stripeFeePriceId: r.stripeFeePriceId || null,
     lastPaymentAt: r.lastPaymentAt || null,
     clientApprovedAt: r.clientApprovedAt || null,
     approvalEmailSentAt: r.approvalEmailSentAt || null,
@@ -162,6 +204,10 @@ function planToRow(plan: Partial<RecurringPlan> & { id: string; user_id: string 
         plan.stripeCustomerId !== undefined
           ? plan.stripeCustomerId
           : prev.stripeCustomerId ?? null,
+      stripePriceId:
+        plan.stripePriceId !== undefined ? plan.stripePriceId : prev.stripePriceId ?? null,
+      stripeFeePriceId:
+        plan.stripeFeePriceId !== undefined ? plan.stripeFeePriceId : prev.stripeFeePriceId ?? null,
       lastPaymentAt:
         plan.lastPaymentAt !== undefined ? plan.lastPaymentAt : prev.lastPaymentAt ?? null,
       clientApprovedAt:
@@ -368,11 +414,80 @@ export async function createRecurringPlan(
   return { ok: true, plan };
 }
 
+/** What an edit did to the client's live Stripe subscription (only set when it was re-priced). */
+export type RecurringBillingSync = Extract<SubscriptionSyncResult, { ok: true; changed: true }>;
+
+/**
+ * Before saving an edit to amount / schedule / name on a plan that already has a Stripe
+ * subscription, push the change to Stripe. Failure blocks the local save.
+ */
+async function syncStripeSubscriptionForEdit(
+  ownerUserId: string,
+  current: RecurringPlan,
+  merged: Partial<RecurringPlan>
+): Promise<SubscriptionSyncResult> {
+  const subId = current.stripeSubscriptionId;
+  if (!subId || current.status === 'canceled' || merged.status === 'canceled') {
+    return { ok: true, changed: false, reason: 'no_billing_change' };
+  }
+  const after = {
+    amount: Number(merged.amount ?? current.amount),
+    interval: (merged.interval || current.interval) as RecurringInterval,
+    serviceName: String(merged.serviceName ?? current.serviceName),
+  };
+  // The edit form re-sends every field, so skip Stripe entirely when billing values are unchanged.
+  if (
+    Math.round(after.amount * 100) === Math.round(current.amount * 100) &&
+    after.interval === current.interval &&
+    after.serviceName.trim() === current.serviceName.trim()
+  ) {
+    return { ok: true, changed: false, reason: 'no_billing_change' };
+  }
+  const stripe = getStripe();
+  if (!stripe) {
+    return {
+      ok: false,
+      error: "Could not update the client's Stripe subscription: Stripe is not configured. Nothing was changed.",
+    };
+  }
+  const chargeProcessingFee = await ownerChargesProcessingFee(ownerUserId);
+  try {
+    return await withPlanSubscriptionAccount(ownerUserId, (opts) =>
+      syncSubscriptionToPlan(
+        stripe,
+        {
+          planId: current.id,
+          subscriptionId: subId,
+          before: {
+            amount: current.amount,
+            interval: current.interval,
+            serviceName: current.serviceName,
+          },
+          after,
+          chargeProcessingFee,
+        },
+        opts
+      )
+    );
+  } catch (e: unknown) {
+    console.error('recurring subscription sync failed:', (e as Error)?.message);
+    return {
+      ok: false,
+      error:
+        "Could not update the client's Stripe subscription: " +
+        String((e as Error)?.message || 'unknown error').slice(0, 200) +
+        '. Nothing was changed.',
+    };
+  }
+}
+
 export async function updateRecurringPlan(
   ownerUserId: string,
   planId: string,
   patch: Partial<RecurringPlan>
-): Promise<{ ok: true; plan: RecurringPlan } | { ok: false; error: string }> {
+): Promise<
+  { ok: true; plan: RecurringPlan; billingSync?: RecurringBillingSync } | { ok: false; error: string }
+> {
   const admin = getSupabaseAdmin();
   if (!admin) return { ok: false, error: 'Server missing SUPABASE_SERVICE_ROLE_KEY' };
 
@@ -405,6 +520,22 @@ export async function updateRecurringPlan(
   // Never wipe amount to 0 on partial patches
   if (patch.amount == null) merged.amount = current.amount;
   if (patch.clientEmail === undefined) merged.clientEmail = current.clientEmail;
+
+  // Edits to amount / schedule / name must reach the client's live Stripe subscription first.
+  // If Stripe refuses, nothing is saved locally, so the app never shows a price the client
+  // is not actually being charged.
+  let billingSync: RecurringBillingSync | undefined;
+  const billingFieldsInPatch =
+    patch.amount !== undefined || patch.interval !== undefined || patch.serviceName !== undefined;
+  if (billingFieldsInPatch && current.stripeSubscriptionId) {
+    const sync = await syncStripeSubscriptionForEdit(ownerUserId, current, merged);
+    if (!sync.ok) return { ok: false, error: sync.error };
+    if (sync.changed) {
+      billingSync = sync;
+      merged.stripePriceId = sync.priceId;
+      merged.stripeFeePriceId = sync.feePriceId;
+    }
+  }
 
   const fullRow = planToRow(merged, rowExisting);
 
@@ -485,9 +616,27 @@ export async function updateRecurringPlan(
   const plan = await getRecurringPlan(ownerUserId, planId);
   if (!plan) {
     // Return merged view even if reload filter fails
-    return { ok: true, plan: { ...current, ...merged, id: planId, user_id: ownerUserId } as RecurringPlan };
+    return {
+      ok: true,
+      plan: { ...current, ...merged, id: planId, user_id: ownerUserId } as RecurringPlan,
+      billingSync,
+    };
   }
-  return { ok: true, plan };
+  return { ok: true, plan, billingSync };
+}
+
+/**
+ * Status change for a recurring plan after an invoice event, or null for no change.
+ * payment_failed: active -> past_due. paid: past_due -> active. Anything else is left alone
+ * (paused, canceled, draft...) so a late invoice event can't undo an owner's action.
+ */
+export function nextStatusAfterInvoiceEvent(
+  eventType: string,
+  status: string | undefined | null
+): 'past_due' | 'active' | null {
+  if (eventType === 'invoice.payment_failed' && status === 'active') return 'past_due';
+  if (eventType === 'invoice.paid' && status === 'past_due') return 'active';
+  return null;
 }
 
 export function buildRecurringClientLink(
@@ -533,8 +682,10 @@ export async function createClientRecurringCheckout(input: {
   if (!plan) return { ok: false, error: 'Plan not found' };
   if (plan.amount < 0.5) return { ok: false, error: 'Plan amount must be at least $0.50' };
 
-  const { computeStripeCardFee } = await import('@/lib/stripe-fees');
-  const fee = computeStripeCardFee(plan.amount);
+  const { recurringCardFee } = await import('@/lib/recurring-fee');
+  // Fee line only when the owner opted in (Profile → Client payments), like one-off payments.
+  const chargeFees = await ownerChargesProcessingFee(input.ownerUserId);
+  const fee = recurringCardFee(plan.amount, chargeFees);
   const serviceCents = Math.round(plan.amount * 100);
   const feeCents = Math.round(fee.feeAmount * 100);
   const appUrl = getAppUrl(input.requestUrl);
@@ -783,7 +934,7 @@ export async function markClientApprovedRecurring(
   if (plan.status === 'canceled') {
     return { ok: false, error: 'This plan was canceled. Contact your contractor.' };
   }
-  if (plan.status === 'active') {
+  if (plan.status === 'active' || plan.status === 'past_due') {
     return { ok: true, plan };
   }
 
@@ -801,6 +952,86 @@ export async function markClientApprovedRecurring(
   }
 
   return updated;
+}
+
+/**
+ * Subject, plain text, and HTML of the client recurring approval email.
+ * Pure (no DB or sending) so it can be previewed and tested.
+ */
+export function buildRecurringApprovalEmailContent(input: {
+  fresh: RecurringPlan;
+  company: string;
+  companyEmail: string;
+  companyPhone: string;
+  clientLink: string;
+}): { subject: string; text: string; html: string } {
+  const { fresh, company, companyEmail, companyPhone, clientLink } = input;
+  const interval = intervalLabel(fresh.interval);
+  const amt = money(fresh.amount);
+  const location = [fresh.address, fresh.city, fresh.state, fresh.zipCode]
+    .filter(Boolean)
+    .join(', ');
+
+  const escape = (s: string) =>
+    String(s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+  const subject = `${company}: please review and approve recurring ${fresh.serviceName} — ${amt} ${interval}`;
+
+  const text = [
+    `${company} is asking you to review and approve a recurring service charge.`,
+    '',
+    `Service: ${fresh.serviceName}`,
+    fresh.clientName ? `Client: ${fresh.clientName}` : '',
+    location ? `Address: ${location}` : '',
+    `Amount: ${amt} ${interval}`,
+    fresh.description ? `Details:\n${fresh.description}` : '',
+    '',
+    'Review and approve here:',
+    clientLink,
+    '',
+    companyPhone ? `Questions? Call ${companyPhone}` : '',
+    companyEmail ? `Email ${companyEmail}` : '',
+    '',
+    'This is a charge from your contractor for their service — not EstimateAce software.',
+  ]
+    .filter((l) => l !== '')
+    .join('\n');
+
+  const html = `<!DOCTYPE html>
+<html><body style="font-family:system-ui,Segoe UI,sans-serif;color:#0f172a;line-height:1.5;max-width:560px;margin:0 auto;padding:24px;">
+  <h1 style="font-size:22px;margin:0 0 8px;">Review and approve your recurring service</h1>
+  <p style="color:#64748b;margin:0 0 20px;">From <strong>${escape(company)}</strong></p>
+  <div style="background:#f0fdfa;border:2px solid #14b8a6;border-radius:16px;padding:20px;margin:16px 0;">
+    <p style="margin:0 0 6px;font-size:18px;font-weight:700;">${escape(fresh.serviceName)}</p>
+    ${fresh.clientName ? `<p style="margin:0 0 4px;color:#475569;">Client: ${escape(fresh.clientName)}</p>` : ''}
+    ${location ? `<p style="margin:0 0 4px;color:#475569;">${escape(location)}</p>` : ''}
+    <p style="margin:12px 0 0;font-size:24px;font-weight:800;color:#0f766e;">${escape(amt)} <span style="font-size:14px;font-weight:600;">${escape(interval)}</span></p>
+    ${
+      fresh.description
+        ? `<p style="margin:12px 0 0;font-size:13px;color:#334155;white-space:pre-wrap;">${escape(fresh.description.slice(0, 1500))}</p>`
+        : ''
+    }
+  </div>
+  <p style="font-size:14px;color:#334155;">By approving, you agree to this recurring service charge. You can set up a card on the next screen so payments run automatically.</p>
+  <div style="text-align:center;margin:28px 0;">
+    <a href="${escape(clientLink)}"
+       style="display:inline-block;background:#0f766e;color:#ffffff;text-decoration:none;font-weight:700;font-size:16px;padding:16px 32px;border-radius:12px;">
+      Review and approve
+    </a>
+  </div>
+  <p style="font-size:12px;color:#64748b;text-align:center;">Or open this link:<br/>
+    <a href="${escape(clientLink)}" style="color:#0f766e;word-break:break-all;">${escape(clientLink)}</a>
+  </p>
+  <p style="margin-top:24px;font-size:13px;color:#475569;">
+    Questions? ${companyPhone ? `Call ${escape(companyPhone)}` : ''}${companyPhone && companyEmail ? ' · ' : ''}${companyEmail ? `Email ${escape(companyEmail)}` : ''}
+  </p>
+  <p style="font-size:11px;color:#94a3b8;margin-top:28px;">This emails you about a service from your contractor — not an EstimateAce software subscription.</p>
+</body></html>`;
+  return { subject, text, html };
 }
 
 /**
@@ -899,69 +1130,13 @@ export async function sendRecurringApprovalEmail(input: {
   const companyPhone = (input.companyPhone || fresh.companyPhone || '').trim();
   const interval = intervalLabel(fresh.interval);
   const amt = money(fresh.amount);
-  const location = [fresh.address, fresh.city, fresh.state, fresh.zipCode]
-    .filter(Boolean)
-    .join(', ');
-
-  const escape = (s: string) =>
-    String(s || '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-
-  const subject = `${company}: please approve recurring ${fresh.serviceName} — ${amt} ${interval}`;
-
-  const text = [
-    `${company} is asking you to approve a recurring service charge.`,
-    '',
-    `Service: ${fresh.serviceName}`,
-    fresh.clientName ? `Client: ${fresh.clientName}` : '',
-    location ? `Address: ${location}` : '',
-    `Amount: ${amt} ${interval}`,
-    fresh.description ? `Details:\n${fresh.description}` : '',
-    '',
-    'Approve and set up payment here:',
+  const { subject, text, html } = buildRecurringApprovalEmailContent({
+    fresh,
+    company,
+    companyEmail,
+    companyPhone,
     clientLink,
-    '',
-    companyPhone ? `Questions? Call ${companyPhone}` : '',
-    companyEmail ? `Email ${companyEmail}` : '',
-    '',
-    'This is a charge from your contractor for their service — not EstimateAce software.',
-  ]
-    .filter((l) => l !== '')
-    .join('\n');
-
-  const html = `<!DOCTYPE html>
-<html><body style="font-family:system-ui,Segoe UI,sans-serif;color:#0f172a;line-height:1.5;max-width:560px;margin:0 auto;padding:24px;">
-  <h1 style="font-size:22px;margin:0 0 8px;">Approve recurring charges</h1>
-  <p style="color:#64748b;margin:0 0 20px;">From <strong>${escape(company)}</strong></p>
-  <div style="background:#f0fdfa;border:2px solid #14b8a6;border-radius:16px;padding:20px;margin:16px 0;">
-    <p style="margin:0 0 6px;font-size:18px;font-weight:700;">${escape(fresh.serviceName)}</p>
-    ${fresh.clientName ? `<p style="margin:0 0 4px;color:#475569;">Client: ${escape(fresh.clientName)}</p>` : ''}
-    ${location ? `<p style="margin:0 0 4px;color:#475569;">${escape(location)}</p>` : ''}
-    <p style="margin:12px 0 0;font-size:24px;font-weight:800;color:#0f766e;">${escape(amt)} <span style="font-size:14px;font-weight:600;">${escape(interval)}</span></p>
-    ${
-      fresh.description
-        ? `<p style="margin:12px 0 0;font-size:13px;color:#334155;white-space:pre-wrap;">${escape(fresh.description.slice(0, 1500))}</p>`
-        : ''
-    }
-  </div>
-  <p style="font-size:14px;color:#334155;">By approving, you agree to this recurring service charge. You can set up a card on the next screen so payments run automatically.</p>
-  <div style="text-align:center;margin:28px 0;">
-    <a href="${escape(clientLink)}"
-       style="display:inline-block;background:#0f766e;color:#ffffff;text-decoration:none;font-weight:700;font-size:16px;padding:16px 32px;border-radius:12px;">
-      Review and approve
-    </a>
-  </div>
-  <p style="font-size:12px;color:#64748b;text-align:center;">Or open this link:<br/>
-    <a href="${escape(clientLink)}" style="color:#0f766e;word-break:break-all;">${escape(clientLink)}</a>
-  </p>
-  <p style="margin-top:24px;font-size:13px;color:#475569;">
-    Questions? ${companyPhone ? `Call ${escape(companyPhone)}` : ''}${companyPhone && companyEmail ? ' · ' : ''}${companyEmail ? `Email ${escape(companyEmail)}` : ''}
-  </p>
-  <p style="font-size:11px;color:#94a3b8;margin-top:28px;">This emails you about a service from your contractor — not an EstimateAce software subscription.</p>
-</body></html>`;
+  });
 
   const { sendEmailNotification, sendSmsNotification } = await import('@/lib/notifications');
   const replyTo =
@@ -1039,7 +1214,10 @@ export async function sendRecurringApprovalEmail(input: {
   }
 
   await updateRecurringPlan(input.ownerUserId, input.planId, {
-    status: fresh.status === 'active' || fresh.status === 'approved' ? fresh.status : 'link_sent',
+    status:
+      fresh.status === 'active' || fresh.status === 'past_due' || fresh.status === 'approved'
+        ? fresh.status
+        : 'link_sent',
     approvalEmailSentAt: new Date().toISOString(),
     ...(hasEmail ? { clientEmail: to } : {}),
     ...(hasPhone ? { clientPhone: phoneRaw } : {}),
@@ -1071,16 +1249,21 @@ export async function cancelClientRecurringSubscription(
     return { ok: true, plan };
   }
 
-  const stripe = getStripe();
-  if (stripe && plan.stripeSubscriptionId) {
+  // Stripe first. If it fails the client could still be charged, so change nothing locally.
+  if (plan.stripeSubscriptionId) {
+    const stripe = getStripe();
+    if (!stripe) return { ok: false, error: STRIPE_NOT_CONFIGURED_ERROR('cancel'), plan };
     const subId = plan.stripeSubscriptionId;
     try {
       await withPlanSubscriptionAccount(ownerUserId, (opts) =>
         stripe.subscriptions.cancel(subId, undefined, opts)
       );
-    } catch (e: any) {
-      console.warn('cancel subscription:', e?.message);
-      // Still mark canceled locally
+    } catch (e: unknown) {
+      // Already gone in Stripe (canceled there, or deleted) is the state we want.
+      if (!isMissingSubscriptionError(e)) {
+        console.error('cancel subscription failed:', (e as Error)?.message);
+        return { ok: false, error: stripeActionError('cancel', e), plan };
+      }
     }
   }
 
@@ -1196,20 +1379,18 @@ export async function pauseClientRecurringPayments(
     return { ok: true, plan }; // already off
   }
 
-  const stripe = getStripe();
-  if (stripe && plan.stripeSubscriptionId) {
+  // Stripe first; a failed pause means the client is still being charged, so change nothing locally.
+  if (plan.stripeSubscriptionId) {
+    const stripe = getStripe();
+    if (!stripe) return { ok: false, error: STRIPE_NOT_CONFIGURED_ERROR('turn payments off') };
     const subId = plan.stripeSubscriptionId;
     try {
       await withPlanSubscriptionAccount(ownerUserId, (opts) =>
-        stripe.subscriptions.update(
-          subId,
-          { pause_collection: { behavior: 'void' } },
-          opts
-        )
+        stripe.subscriptions.update(subId, { pause_collection: { behavior: 'void' } }, opts)
       );
-    } catch (e: any) {
-      console.warn('pause subscription:', e?.message);
-      // Still mark paused locally even if Stripe pause fails (draft plans have no sub)
+    } catch (e: unknown) {
+      console.error('pause subscription failed:', (e as Error)?.message);
+      return { ok: false, error: stripeActionError('turn payments off', e) };
     }
   }
 
@@ -1234,20 +1415,18 @@ export async function resumeClientRecurringPayments(
     };
   }
 
-  const stripe = getStripe();
-  if (stripe && plan.stripeSubscriptionId) {
+  if (plan.stripeSubscriptionId) {
+    const stripe = getStripe();
+    if (!stripe) return { ok: false, error: STRIPE_NOT_CONFIGURED_ERROR('turn payments back on') };
     const subId = plan.stripeSubscriptionId;
     try {
       // Empty string clears pause_collection in Stripe API
       await withPlanSubscriptionAccount(ownerUserId, (opts) =>
-        stripe.subscriptions.update(
-          subId,
-          { pause_collection: '' as any },
-          opts
-        )
+        stripe.subscriptions.update(subId, { pause_collection: '' as unknown as undefined }, opts)
       );
-    } catch (e: any) {
-      console.warn('resume subscription:', e?.message);
+    } catch (e: unknown) {
+      console.error('resume subscription failed:', (e as Error)?.message);
+      return { ok: false, error: stripeActionError('turn payments back on', e) };
     }
   }
 

@@ -100,8 +100,10 @@ import {
   hasMeaningfulEstimateInput,
   shouldInsertNewDocument,
 } from '@/lib/blank-estimate';
-import { firstInvoiceReminderDays, invoiceReminderHint } from '@/lib/invoice-reminders';
+import { firstInvoiceReminderDays, invoiceDashboardReminderText, invoiceReminderHint } from '@/lib/invoice-reminders';
 import { InvoiceNotificationControls } from '@/components/InvoiceNotificationControls';
+import { ArchiveListToggle, ArchivedListPanel } from '@/components/ArchiveListToggle';
+import { filterArchivedForList, type ArchiveListTab } from '@/lib/archive-list-filter';
 import type { InvoiceNotificationStateMap } from '@/lib/invoice-notification-state';
 import {
   isOptionalLine,
@@ -282,6 +284,7 @@ import {
   turnstileEnabled,
 } from '@/lib/turnstile';
 import { todayDateKey, parseDateOnly } from '@/lib/local-date';
+import { buildTaxReport, buildTaxReportCsv } from '@/lib/tax-report';
 import { addClosedJobKey, closedWorkAtMs, tightJobMatchClosesEstimate, type ClosedJobKeys } from '@/lib/closed-work-match';
 import {
   AI_RENDERING_DISCLAIMER,
@@ -1910,6 +1913,9 @@ export default function Home() {
   const [firstGuideIsSample, setFirstGuideIsSample] = useState(false);
   const [firstGuideBusy, setFirstGuideBusy] = useState(false);
   const [archivesList, setArchivesList] = useState<any[]>([]);
+  /** "Active | Archived" toggle on the Estimates and Invoices lists */
+  const [estimatesListTab, setEstimatesListTab] = useState<ArchiveListTab>('active');
+  const [invoicesListTab, setInvoicesListTab] = useState<ArchiveListTab>('active');
   const [isSendModalOpen, setIsSendModalOpen] = useState(false);
   const [sendDocBusy, setSendDocBusy] = useState(false);
   /** What media to attach when emailing estimate/invoice to the client */
@@ -13645,6 +13651,16 @@ export default function Home() {
     [savedEstimatesList, archivesList]
   );
 
+  /** Archived tab on the Estimates / Invoices lists (from archive-est). */
+  const archivedEstimatesForList = useMemo(
+    () => filterArchivedForList(archivesList, 'estimates'),
+    [archivesList]
+  );
+  const archivedInvoicesForList = useMemo(
+    () => filterArchivedForList(archivesList, 'invoices'),
+    [archivesList]
+  );
+
   const outstandingInvoices = savedEstimatesList.filter(
     (est) => isOpenInvoiceDoc(est) && (est.paymentStatus === 'pending' || !est.paymentStatus)
   );
@@ -13738,70 +13754,19 @@ export default function Home() {
     })
     .reduce((sum, doc) => sum + calculateGrandTotal(doc), 0);
 
-  const totalSalesTaxCollected = allDocs
-    .filter(doc => {
-      if (!doc.date) return false;
-      const docDate = parseDateOnly(doc.date);
-      if (!docDate) return false;
-      return docDate.getFullYear() === currentYear &&
-             (doc.documentType === 'invoice' || doc.invoiceNumber?.startsWith('INV')) &&
-             doc.paymentStatus === 'paid';
-    })
-    .reduce((sum, doc) => sum + (doc.taxAmount || 0), 0);
-  const totalTaxDeductibleReceipts = allDocs
-    .filter(doc => {
-      if (!doc.date) return false;
-      const docDate = parseDateOnly(doc.date);
-      if (!docDate) return false;
-      return docDate.getFullYear() === currentYear &&
-             (doc.documentType === 'invoice' || doc.invoiceNumber?.startsWith('INV')) &&
-             doc.paymentStatus === 'paid';
-    })
-    .reduce((sum, doc) => {
-      return sum + (doc.receiptDetails || []).reduce((s: number, r: any) => s + (r.amount || 0), 0);
-    }, 0);
-  const netTaxableProfit = allDocs
-    .filter(doc => {
-      if (!doc.date) return false;
-      const docDate = parseDateOnly(doc.date);
-      if (!docDate) return false;
-      return docDate.getFullYear() === currentYear &&
-             (doc.documentType === 'invoice' || doc.invoiceNumber?.startsWith('INV')) &&
-             doc.paymentStatus === 'paid';
-    })
-    .reduce((sum, doc) => {
-      const gross = calculateGrandTotal(doc);
-      const receipts = (doc.receiptDetails || []).reduce((s: number, r: any) => s + (r.amount || 0), 0);
-      const labor = doc.laborAmount || 0;
-      return sum + (gross - receipts - labor);
-    }, 0);
-
-  const quarterlyTaxData = [1,2,3,4].map(q => {
-    const start = new Date(currentYear, (q-1)*3, 1);
-    const end = new Date(currentYear, q*3, 0);
-    const filtered = allDocs.filter(doc => {
-      if (!doc.date) return false;
-      const d = parseDateOnly(doc.date);
-      if (!d) return false;
-      return d >= start && d <= end &&
-             (doc.documentType === 'invoice' || doc.invoiceNumber?.startsWith('INV')) &&
-             doc.paymentStatus === 'paid';
-    });
-    const tax = filtered.reduce((sum, doc) => sum + (doc.taxAmount || 0), 0);
-    const receipts = filtered.reduce((sum, doc) => {
-      return sum + (doc.receiptDetails || []).reduce((s: number, r: any) => s + (r.amount || 0), 0);
-    }, 0);
-    return { quarter: `Q${q}`, taxCollected: tax, expenses: receipts };
-  });
+  // Reports → Tax tab: cash basis (amount actually paid). Definitions in lib/tax-report.ts.
+  const taxReport = useMemo(
+    () => buildTaxReport(savedEstimatesList, archivesList, currentYear, calculateGrandTotal),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [savedEstimatesList, archivesList, currentYear]
+  );
+  const totalSalesTaxCollected = taxReport.totalSalesTaxCollected;
+  const totalTaxDeductibleReceipts = taxReport.totalTaxDeductibleReceipts;
+  const netTaxableProfit = taxReport.netTaxableProfit;
+  const quarterlyTaxData = taxReport.quarters;
 
   const exportTaxReport = () => {
-    let csv = 'Quarter,Tax Collected,Tax Deductible Receipts,Net Taxable Profit\n';
-    quarterlyTaxData.forEach(q => {
-      csv += `Q${q.quarter},${q.taxCollected.toFixed(2)},${q.expenses.toFixed(2)},${(q.taxCollected - q.expenses).toFixed(2)}\n`;
-    });
-    csv += `\nTotal Sales Tax Collected,${totalSalesTaxCollected.toFixed(2)}\n`;
-    csv += `Total Tax Deductible Receipts,${totalTaxDeductibleReceipts.toFixed(2)}\n`;
-    csv += `Net Taxable Profit,${netTaxableProfit.toFixed(2)}\n`;
+    const csv = buildTaxReportCsv(taxReport);
 
     const blob = new Blob([csv], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
@@ -14866,7 +14831,7 @@ export default function Home() {
                     💰 {t('invoices')}
                   </h3>
                   <p className="text-sm text-gray-500 mb-4">
-                    After an invoice is sent, the client gets a reminder email and text every 2 days. A card payment that logs itself stops the reminders. For cash, Venmo, Zelle, or check, mark the invoice paid when you receive the money.
+                    {invoiceDashboardReminderText(profile.invoiceReminderDays)}
                   </p>
                   <div className="overflow-x-auto">
                     <Table>
@@ -15031,6 +14996,27 @@ export default function Home() {
           {view === 'estimatesList' && (
             <div className="w-full max-w-full min-w-0">
               <Button variant="outline" onClick={goToDashboard} className="mb-6">← Back to {t('dashboard')}</Button>
+              <ArchiveListToggle
+                kind="estimates"
+                tab={estimatesListTab}
+                archivedCount={archivedEstimatesForList.length}
+                onChange={(tab) => {
+                  setEstimatesListTab(tab);
+                  setSelectedIds([]);
+                  if (tab === 'archived') void refreshArchivesList();
+                }}
+              />
+              {estimatesListTab === 'archived' && (
+                <ArchivedListPanel
+                  kind="estimates"
+                  rows={archivedEstimatesForList}
+                  canUnarchive={!currentCrew}
+                  onOpen={(row) => void openDocumentFromList(row)}
+                  onUnarchive={(row) => void retrieveArchive(row)}
+                />
+              )}
+              {estimatesListTab === 'active' && (
+              <>
               <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-4">
                 <h2 className="text-2xl sm:text-3xl font-semibold">All {t('estimates')}</h2>
                 {filteredEstimatesList.length > 0 && (
@@ -15201,12 +15187,35 @@ export default function Home() {
                   </div>
                 ))}
               </div>
+              </>
+              )}
             </div>
           )}
 
           {view === 'invoicesList' && (
             <div>
               <Button variant="outline" onClick={goToDashboard} className="mb-6">← Back to {t('dashboard')}</Button>
+              <ArchiveListToggle
+                kind="invoices"
+                tab={invoicesListTab}
+                archivedCount={archivedInvoicesForList.length}
+                onChange={(tab) => {
+                  setInvoicesListTab(tab);
+                  setSelectedIds([]);
+                  if (tab === 'archived') void refreshArchivesList();
+                }}
+              />
+              {invoicesListTab === 'archived' && (
+                <ArchivedListPanel
+                  kind="invoices"
+                  rows={archivedInvoicesForList}
+                  canUnarchive={!currentCrew}
+                  onOpen={(row) => void openDocumentFromList(row)}
+                  onUnarchive={(row) => void retrieveArchive(row)}
+                />
+              )}
+              {invoicesListTab === 'active' && (
+              <>
               <div className="flex justify-between items-center mb-4">
                 <h2 className="text-3xl font-semibold">Open {t('invoices')}</h2>
                 {openInvoicesList.length > 0 && (
@@ -15312,6 +15321,8 @@ export default function Home() {
                   </div>
                 ))}
               </div>
+              </>
+              )}
             </div>
           )}
 
@@ -20550,7 +20561,7 @@ export default function Home() {
                           <CardContent className="p-6">
                             <h4 className="text-sm font-semibold text-gray-500">TOTAL SALES TAX COLLECTED</h4>
                             <div className="text-5xl font-bold text-[#10b981] mt-3">${totalSalesTaxCollected.toFixed(2)}</div>
-                            <p className="text-xs text-gray-500 mt-1">Year to Date</p>
+                            <p className="text-xs text-gray-500 mt-1">Year to date, on payments received</p>
                           </CardContent>
                         </Card>
 
@@ -20566,7 +20577,7 @@ export default function Home() {
                           <CardContent className="p-6">
                             <h4 className="text-sm font-semibold text-gray-500">NET TAXABLE PROFIT</h4>
                             <div className="text-5xl font-bold text-[#1e293b] mt-3">${netTaxableProfit.toFixed(2)}</div>
-                            <p className="text-xs text-gray-500 mt-1">After expenses &amp; labor</p>
+                            <p className="text-xs text-gray-500 mt-1">Income received (${taxReport.totalIncome.toFixed(2)}) minus expenses &amp; labor, year to date</p>
                           </CardContent>
                         </Card>
                       </div>
@@ -20578,8 +20589,10 @@ export default function Home() {
                             <TableHeader>
                               <TableRow>
                                 <TableHead>Quarter</TableHead>
+                                <TableHead className="text-right">Income Received</TableHead>
                                 <TableHead className="text-right">Tax Collected</TableHead>
                                 <TableHead className="text-right">Deductible Expenses</TableHead>
+                                {taxReport.totalLabor > 0 && <TableHead className="text-right">Labor</TableHead>}
                                 <TableHead className="text-right">Net Taxable</TableHead>
                               </TableRow>
                             </TableHeader>
@@ -20587,13 +20600,30 @@ export default function Home() {
                               {quarterlyTaxData.map(q => (
                                 <TableRow key={q.quarter}>
                                   <TableCell className="font-medium">{q.quarter}</TableCell>
+                                  <TableCell className="text-right">${q.income.toFixed(2)}</TableCell>
                                   <TableCell className="text-right">${q.taxCollected.toFixed(2)}</TableCell>
                                   <TableCell className="text-right">${q.expenses.toFixed(2)}</TableCell>
-                                  <TableCell className="text-right font-semibold">${(q.taxCollected - q.expenses).toFixed(2)}</TableCell>
+                                  {taxReport.totalLabor > 0 && <TableCell className="text-right">${q.labor.toFixed(2)}</TableCell>}
+                                  <TableCell className="text-right font-semibold">${q.netTaxable.toFixed(2)}</TableCell>
                                 </TableRow>
                               ))}
+                              <TableRow className="bg-slate-50">
+                                <TableCell className="font-semibold">Year to date</TableCell>
+                                <TableCell className="text-right font-semibold">${taxReport.totalIncome.toFixed(2)}</TableCell>
+                                <TableCell className="text-right font-semibold">${totalSalesTaxCollected.toFixed(2)}</TableCell>
+                                <TableCell className="text-right font-semibold">${totalTaxDeductibleReceipts.toFixed(2)}</TableCell>
+                                {taxReport.totalLabor > 0 && (
+                                  <TableCell className="text-right font-semibold">${taxReport.totalLabor.toFixed(2)}</TableCell>
+                                )}
+                                <TableCell className="text-right font-semibold">${netTaxableProfit.toFixed(2)}</TableCell>
+                              </TableRow>
                             </TableBody>
                           </Table>
+                          <p className="text-xs text-gray-500 mt-3">
+                            Cash basis: Income Received is the amount actually paid on each invoice (deposits and partial payments included).
+                            Net Taxable = Income Received − Deductible Expenses{taxReport.totalLabor > 0 ? ' − Labor' : ''}.
+                            Sales tax collected is listed separately and is not part of Net Taxable.
+                          </p>
                         </CardContent>
                     </Card>
 
