@@ -166,7 +166,7 @@ const EXPECTED_SECTIONS = [
       [
         18,
         "EstimateAce Tutorial 18: Recurring Charges Part 2, Managing Plans",
-        "https://youtu.be/Guf1Em0iBm0"
+        "https://youtu.be/LHZnoOAp2os"
       ]
     ]
   ],
