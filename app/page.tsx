@@ -213,6 +213,8 @@ import {
 import { QuoteOfTheDay } from '@/components/QuoteOfTheDay';
 import LiveMaterialsBreakdown from '@/components/LiveMaterialsBreakdown';
 import { LiveMaterialPricesSetting, LivePricesButtonHint } from '@/components/LiveMaterialPricesSetting';
+import { ClientReminderTimingSetting } from '@/components/ClientReminderTimingSetting';
+import { resolveReminderLead, type ClientReminderLead } from '@/lib/client-morning-reminders';
 import {
   LIVE_PRICES_CREDITS_COPY,
   carryMaterialSources,
@@ -1287,6 +1289,8 @@ export default function Home() {
     showLaborBreakdownOnEstimate: false,
     showCostBreakdownOnEstimate: false,
     appointmentReminderEnabled: false,
+    /** When customers get their appointment reminder: 'morning' (default) or 1h / 2h / 1d / 2d before. */
+    clientReminderLead: 'morning' as ClientReminderLead,
     /** 0 = invoice email only when Send is clicked. 2, 4, or 6 = follow up that often until paid. */
     invoiceReminderDays: 2 as 0 | 2 | 4 | 6,
     /** Contractor opted in to receive EstimateAce SMS (reminders, notices) */
@@ -1751,6 +1755,7 @@ export default function Home() {
     escrowMinimumAmount: Math.max(0, Number(full.escrowMinimumAmount) || 0),
     autoSaveEnabled: full.autoSaveEnabled !== false,
     appointmentReminderEnabled: !!full.appointmentReminderEnabled,
+    clientReminderLead: resolveReminderLead(full.clientReminderLead),
     invoiceReminderDays: firstInvoiceReminderDays(full.invoiceReminderDays),
     smsOptIn: !!full.smsOptIn,
     smsOptInAt: String(full.smsOptInAt || ''),
@@ -6212,6 +6217,11 @@ export default function Home() {
           ),
           aiPriceMemory: normalizeAiPriceMemory(
             (s as any).aiPriceMemory || (l as any).aiPriceMemory
+          ),
+          clientReminderLead: resolveReminderLead(
+            s && typeof s === 'object' && 'clientReminderLead' in (s as any)
+              ? (s as any).clientReminderLead
+              : (l as any).clientReminderLead
           ),
           liveMaterialPricesEnabled:
             s && typeof s === 'object' && 'liveMaterialPricesEnabled' in (s as any)
@@ -19394,6 +19404,18 @@ export default function Home() {
                           <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-[#10b981] rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#10b981]"></div>
                         </label>
                       </div>
+
+                      <ClientReminderTimingSetting
+                        value={profile.clientReminderLead}
+                        onChange={(next) => {
+                          const nextProfile = { ...profileRef.current, clientReminderLead: next };
+                          profileRef.current = nextProfile;
+                          setProfile(nextProfile);
+                          void saveProfileSettings(nextProfile, { quiet: true }).catch(() => {
+                            showMessage('Could not save this setting. Check your connection and try again.');
+                          });
+                        }}
+                      />
 
                       <div className="flex items-start justify-between gap-3 border-t border-gray-200 pt-4">
                         <div className="min-w-0">

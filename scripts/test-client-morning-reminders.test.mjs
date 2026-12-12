@@ -121,12 +121,12 @@ test('reminder text names the company, today, the local time and STOP', () => {
   assert.match(m.emailHtml, /Lake Wylie, SC/);
 });
 
-test('cron is hourly, secured, claims once per appointment per day, and sends text + email', () => {
+test('cron is hourly, secured, claims once per appointment, and sends text + email', () => {
   const cron = vercel.crons.find((c) => c.path === '/api/cron/client-appointment-reminders');
   assert.ok(cron);
   assert.equal(cron.schedule, '0 * * * *');
   assert.match(cronRoute, /Bearer \$\{cronSecret\}/);
-  assert.match(cronRoute, /rateLimit\(`appt-client-reminder:/);
+  assert.match(cronRoute, /rateLimit\(clientReminderClaimKey\(ownerId, appt\)/);
   assert.match(cronRoute, /sendEmailNotification\(/);
   assert.match(cronRoute, /sendSmsNotification\(phone, messages\.smsText, \{ waitForStatus: true \}\)/);
   assert.match(cronRoute, /reserveSendQuota\(ownerId, 'sms'/);
