@@ -363,14 +363,42 @@ test('onboarding series: day-5 and day-7 schedule (one kind per age, none outsid
   assert.ok(m && Number(m[1]) >= L.LIFECYCLE_POLICY.windows.day7_next_steps.toHours, 'p_max_age_hours covers the day-7 window');
 });
 
-test('onboarding series: same gating as the existing emails (opt-out, sent a document, no-backfill, bad email)', () => {
+test('onboarding series: same gating as the existing emails (opt-out, no-backfill, bad email); day 7 skips accounts that sent a document, day 5 does not', () => {
   for (const hours of [130, 200]) {
     assert.equal(L.dueLifecycleKind(cand(hours, { lifecycle_opted_out_at: ageH(1) }), NOW, START), null);
-    assert.equal(L.dueLifecycleKind(cand(hours, { first_document_sent_at: ageH(1) }), NOW, START), null);
     assert.equal(L.dueLifecycleKind(cand(hours, { email: 'nope' }), NOW, START), null);
     assert.equal(L.dueLifecycleKind(cand(hours), NOW, null), null);
     assert.equal(L.dueLifecycleKind(cand(hours), NOW, new Date(NOW.getTime())), null);
   }
+  const sent = { first_document_sent_at: ageH(1) };
+  // Email 2 (day 5) goes to everyone in its window, even accounts that already sent an estimate.
+  assert.equal(L.dueLifecycleKind(cand(130, sent), NOW, START), 'day5_getting_paid');
+  // Email 3 (day 7) keeps the existing rule.
+  assert.equal(L.dueLifecycleKind(cand(200, sent), NOW, START), null);
+  // the existing tips are unchanged
+  assert.equal(L.dueLifecycleKind(cand(30, sent), NOW, START), null);
+  assert.equal(L.dueLifecycleKind(cand(80, sent), NOW, START), null);
+  assert.deepEqual([...L.LIFECYCLE_KINDS_IGNORE_DOCUMENT_SENT], ['day5_getting_paid']);
+});
+
+test('onboarding series: runner recheck before send, day 5 still sends after a first document, day 7 and the tips do not; opt-out always wins', async () => {
+  const freshSent = async () => ({ optedOut: false, sentDocument: true });
+  const d5 = fakeDeps({ candidates: [cand(130)], fresh: freshSent });
+  assert.equal((await R.runLifecycleEmails(d5.deps, { mode: 'send', startAt: START })).sent, 1);
+  const d7 = fakeDeps({ candidates: [cand(200)], fresh: freshSent });
+  assert.equal((await R.runLifecycleEmails(d7.deps, { mode: 'send', startAt: START })).sent, 0);
+  const d1 = fakeDeps({ candidates: [cand(30)], fresh: freshSent });
+  assert.equal((await R.runLifecycleEmails(d1.deps, { mode: 'send', startAt: START })).sent, 0);
+
+  const out = fakeDeps({ candidates: [cand(130, { lifecycle_opted_out_at: ageH(1) })] });
+  assert.equal((await R.runLifecycleEmails(out.deps, { mode: 'send', startAt: START })).sent, 0);
+  const freshOut = fakeDeps({ candidates: [cand(130)], fresh: async () => ({ optedOut: true, sentDocument: false }) });
+  assert.equal((await R.runLifecycleEmails(freshOut.deps, { mode: 'send', startAt: START })).sent, 0);
+
+  // an account that sent a document is planned for day 5, and sent once only
+  const planned = fakeDeps({ candidates: [cand(130, { first_document_sent_at: ageH(5) })] });
+  assert.equal((await R.runLifecycleEmails(planned.deps, { mode: 'send', startAt: START })).sent, 1);
+  assert.equal((await R.runLifecycleEmails(planned.deps, { mode: 'send', startAt: START })).sent, 0);
 });
 
 test('onboarding series: mode gating, only exactly "send" sends; dry-run plans but never claims or sends', async () => {

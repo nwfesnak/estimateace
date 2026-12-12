@@ -25,6 +25,9 @@ export type LifecycleKind =
   | 'day5_getting_paid'
   | 'day7_next_steps';
 /** Send order. The age windows below follow the same order and never overlap. */
+/** Kinds sent even to accounts that already sent an estimate/invoice (Nathan, 2026-12-12: Email 2). */
+export const LIFECYCLE_KINDS_IGNORE_DOCUMENT_SENT: readonly LifecycleKind[] = ['day5_getting_paid'];
+
 export const LIFECYCLE_KINDS: readonly LifecycleKind[] = [
   'day1_first_estimate',
   'day3_tip',
@@ -135,11 +138,14 @@ export function dueLifecycleKind(
   if (created < startAt.getTime()) return null; // existing accounts are never emailed
   if (!c.email || !EMAIL_RE.test(String(c.email).trim())) return null;
   if (c.lifecycle_opted_out_at) return null; // respect opt-out
-  if (c.first_document_sent_at) return null; // already sent an estimate: nothing to nudge
   const ageH = (now.getTime() - created) / HOUR;
   for (const kind of LIFECYCLE_KINDS) {
     const w = LIFECYCLE_POLICY.windows[kind];
-    if (ageH >= w.fromHours && ageH < w.toHours) return kind;
+    if (ageH >= w.fromHours && ageH < w.toHours) {
+      // Already sent an estimate: nothing to nudge, except Email 2 (goes to everyone in its window).
+      if (c.first_document_sent_at && !LIFECYCLE_KINDS_IGNORE_DOCUMENT_SENT.includes(kind)) return null;
+      return kind;
+    }
   }
   return null;
 }

@@ -72,7 +72,7 @@ function firstName(name: string): string {
  * Plain ASCII on purpose (one GSM-7 segment, 160 chars). Includes the STOP line.
  */
 export function buildWelcomeSms(): string {
-  return `EstimateAce: Welcome! Watch our quick how-to videos on estimates, invoices & getting paid: ${TUTORIAL_VIDEOS_URL} Reply STOP to opt out.`;
+  return 'EstimateAce: Welcome! Start with 3 quick videos. Dashboard: https://youtu.be/TMFlCe29sh8 New estimate: https://youtu.be/hCRRkJeMANE Your profile: https://youtu.be/XQDxBknVDUU Reply STOP to opt out.';
 }
 
 /**

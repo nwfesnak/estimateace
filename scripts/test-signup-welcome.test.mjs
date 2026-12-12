@@ -121,13 +121,19 @@ test('link target is the public YouTube channel', () => {
   assert.equal(W0.getWelcomeVideoUrl(), W0.TUTORIAL_VIDEOS_URL);
 });
 
-test('SMS copy: link, description, STOP, ASCII, <= 160 chars, no street address', () => {
+test('SMS copy: Nathan\'s 3-video text, exact, STOP, ASCII, GSM-7 segment count, no street address', () => {
   const sms = W0.buildWelcomeSms();
-  assert.ok(sms.includes('https://www.youtube.com/@EstimateAce'));
-  assert.match(sms, /how-to videos/i);
+  assert.equal(
+    sms,
+    'EstimateAce: Welcome! Start with 3 quick videos. Dashboard: https://youtu.be/TMFlCe29sh8 New estimate: https://youtu.be/hCRRkJeMANE Your profile: https://youtu.be/XQDxBknVDUU Reply STOP to opt out.'
+  );
   assert.match(sms, /Reply STOP to opt out/);
-  assert.ok(sms.length <= 160, `length ${sms.length}`);
-  assert.match(sms, /^[\x20-\x7e]+$/, 'GSM-7 / ASCII only so it stays one segment');
+  // plain ASCII = GSM-7 basic set; 197 chars, so it is 2 concatenated segments (153 chars each), not 1
+  assert.match(sms, /^[\x20-\x7e]+$/, 'GSM-7 / ASCII only');
+  assert.equal(sms.length, 197);
+  const segments = sms.length <= 160 ? 1 : Math.ceil(sms.length / 153);
+  assert.equal(segments, 2);
+  assert.doesNotMatch(sms, /Brawley|Mooresville/i);
 });
 
 test('email copy: subject, plain text, html, link, from/reply-to, postal address', () => {
