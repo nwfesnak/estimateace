@@ -5,6 +5,7 @@
 import { getSupabaseAdmin } from '@/lib/supabase/admin';
 import type { ReceptionistMessage } from '@/lib/ai-receptionist';
 import { sendEmailNotification, sendSmsNotification, formatPhoneE164 } from '@/lib/notifications';
+import { buildExtraLeadRecipients, sendLeadEmailWithExtras } from '@/lib/lead-forward-emails';
 
 function settingsId(userId: string) {
   return `SETTINGS-${userId}`;
@@ -135,6 +136,8 @@ export async function appendReceptionistLead(input: {
         console.info('receptionist lead SMS skipped: monthly text cap reached or usage unavailable');
       }
     }
+    const extraLeadEmails = buildExtraLeadRecipients(profile, notifyEmail);
+    if (extraLeadEmails.length === 0) {
     if (notifyEmail && notifyEmail.includes('@')) {
       await sendEmailNotification(
         notifyEmail,
@@ -146,6 +149,27 @@ export async function appendReceptionistLead(input: {
         { companyName: company }
       );
       notified = true;
+    }
+    } else {
+      // Profile has extra lead emails: primary send is unchanged, extras get separate copies.
+      const subject = `${msg.urgent ? '[URGENT] ' : ''}New AI Receptionist lead — ${company}`;
+      const text = `${msg.summary}\n\nCaller: ${msg.callerName}\nPhone: ${msg.callerPhone}\n\n${msg.transcript || ''}`.slice(
+        0,
+        4000
+      );
+      const result = await sendLeadEmailWithExtras({
+        send: sendEmailNotification,
+        primary: notifyEmail,
+        extras: extraLeadEmails,
+        subject,
+        text,
+        options: { companyName: company },
+        onExtraError: (_to, e) => console.warn('appendReceptionistLead extra lead email:', e),
+      });
+      if (result.primarySent || result.extrasSent.length > 0) notified = true;
+      if (result.extrasFailed.length > 0) {
+        console.warn(`appendReceptionistLead: ${result.extrasFailed.length} extra lead email(s) failed`);
+      }
     }
   } catch (e) {
     console.warn('appendReceptionistLead notify:', e);
