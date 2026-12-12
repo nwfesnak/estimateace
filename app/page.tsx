@@ -100,7 +100,7 @@ import {
   hasMeaningfulEstimateInput,
   shouldInsertNewDocument,
 } from '@/lib/blank-estimate';
-import { firstInvoiceReminderDays, invoiceReminderHint } from '@/lib/invoice-reminders';
+import { firstInvoiceReminderDays, invoiceDashboardReminderText, invoiceReminderHint } from '@/lib/invoice-reminders';
 import { InvoiceNotificationControls } from '@/components/InvoiceNotificationControls';
 import { ArchiveListToggle, ArchivedListPanel } from '@/components/ArchiveListToggle';
 import { filterArchivedForList, type ArchiveListTab } from '@/lib/archive-list-filter';
@@ -14818,7 +14818,7 @@ export default function Home() {
                     💰 {t('invoices')}
                   </h3>
                   <p className="text-sm text-gray-500 mb-4">
-                    After an invoice is sent, the client gets a reminder email and text every 2 days. A card payment that logs itself stops the reminders. For cash, Venmo, Zelle, or check, mark the invoice paid when you receive the money.
+                    {invoiceDashboardReminderText(profile.invoiceReminderDays)}
                   </p>
                   <div className="overflow-x-auto">
                     <Table>
