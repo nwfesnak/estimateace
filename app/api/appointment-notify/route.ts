@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { TWO_STEP_REQUIRED, twoStepPending } from '@/lib/supabase/auth-user';
 import { createClient } from '@supabase/supabase-js';
 import { enforceAppAccess, workspaceOwnerId } from '@/lib/billing-access';
-import { requireWorkspaceOwner } from '@/lib/workspace';
+import { crewLimitedDeniedResponse, requireWorkspaceOwner } from '@/lib/workspace';
 import { guardUserSends } from '@/lib/send-guard';
 import { getSupabaseAdmin } from '@/lib/supabase/admin';
 import { isUsPhoneE164 } from '@/lib/rate-limit';
@@ -139,6 +139,9 @@ export async function POST(request: NextRequest) {
     const scheduleOnly = body.scheduleOnly === true;
     const sendEmail = body.sendEmail === true;
     const sendSms = body.sendSms === true;
+    // Texting or emailing the customer is Full-access only. Limited crew can still schedule
+    // (scheduleOnly) and preview the message.
+    if ((sendEmail || sendSms) && !preview && !ws.isFullRole) return crewLimitedDeniedResponse();
     const kind: AppointmentNotifyKind = body.isUpdate === true || body.kind === 'updated' ? 'updated' : 'scheduled';
     const estimateId = typeof body.estimateId === 'string' ? body.estimateId : '';
     const appointmentId = typeof body.appointmentId === 'string' ? body.appointmentId : '';

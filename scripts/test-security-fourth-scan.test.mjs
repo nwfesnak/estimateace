@@ -99,7 +99,7 @@ test('client links: every link-creating route asks for the financials check', ()
   ]) {
     assert.match(
       src(f),
-      /requireWorkspaceOwner\(user\.id, admin, \{ requireFinancials: true \}\)/,
+      /requireWorkspaceOwner\(user\.id, admin, \{ requireFinancials: true(, requireFullRole: true)? \}\)/,
       `${f} must refuse restricted crew`
     );
   }
