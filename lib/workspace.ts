@@ -118,9 +118,18 @@ export async function requireWorkspaceOwner(
     requireFinancials?: boolean;
     requirePricing?: boolean;
     requireTab?: CrewTabKey | readonly CrewTabKey[];
+    /** Customer-facing or destructive actions: owner, or crew whose access is "Full". */
+    requireFullRole?: boolean;
   }
 ): Promise<
-  | { ownerUserId: string; isCrew: boolean; tabAccess: CrewTabAccess; denied?: undefined }
+  | {
+      ownerUserId: string;
+      isCrew: boolean;
+      /** True for owners and for crew set to "Full"; false for "Limited" crew. */
+      isFullRole: boolean;
+      tabAccess: CrewTabAccess;
+      denied?: undefined;
+    }
   | { denied: NextResponse }
 > {
   const ws = await resolveWorkspace(userId, adminClient);
@@ -134,9 +143,13 @@ export async function requireWorkspaceOwner(
   if (options?.requireTab && !crewCanAccessTab(ws, options.requireTab)) {
     return { denied: crewPermissionDeniedResponse() };
   }
+  if (options?.requireFullRole && !crewIsFullRole(ws)) {
+    return { denied: crewLimitedDeniedResponse() };
+  }
   return {
     ownerUserId: ws.ownerUserId,
     isCrew: ws.isCrew,
+    isFullRole: crewIsFullRole(ws),
     tabAccess: crewTabAccessFromWorkspace(ws),
   };
 }
@@ -160,6 +173,27 @@ export function crewMaySeePricing(ws: WorkspaceResolution): boolean {
   if (!ws.ok) return false;
   if (!ws.isCrew) return true;
   return ws.crew?.can_see_pricing === true;
+}
+
+/**
+ * Owners always; crew only when the owner set their access to "Full".
+ * "Limited" crew can view and edit work, but cannot send to customers, create
+ * customer pay/approve links, or delete anything (see crewLimitedDeniedResponse).
+ */
+export function crewIsFullRole(ws: WorkspaceResolution): boolean {
+  if (!ws.ok) return false;
+  if (!ws.isCrew) return true;
+  return ws.crew?.role === 'full';
+}
+
+export const CREW_LIMITED_DENIED_MESSAGE =
+  'Limited crew cannot do this. Ask the account owner to switch your access to Full.';
+
+export function crewLimitedDeniedResponse(): NextResponse {
+  return NextResponse.json(
+    { error: CREW_LIMITED_DENIED_MESSAGE, code: 'crew_limited_role' },
+    { status: 403 }
+  );
 }
 
 export function crewPermissionDeniedResponse(): NextResponse {

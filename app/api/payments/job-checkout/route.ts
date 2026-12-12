@@ -47,7 +47,7 @@ export async function POST(request: NextRequest) {
     // Resolve owner workspace (crew → owner)
     const admin = getSupabaseAdmin();
     // Seat-aware: inactive crew never act in the owner's workspace.
-    const ws = await requireWorkspaceOwner(user.id, admin, { requireFinancials: true });
+    const ws = await requireWorkspaceOwner(user.id, admin, { requireFinancials: true, requireFullRole: true });
     if (ws.denied) return ws.denied;
     if (
       ws.isCrew &&

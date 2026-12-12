@@ -11,6 +11,7 @@ import {
 import { sendEmailNotification, sendSmsNotification } from '@/lib/notifications';
 import { enforceAppAccess, workspaceOwnerId } from '@/lib/billing-access';
 import { requireWorkspaceOwner } from '@/lib/workspace';
+import { getSupabaseAdmin } from '@/lib/supabase/admin';
 import { guardUserSends } from '@/lib/send-guard';
 
 async function verifyUser(request: NextRequest) {
@@ -48,18 +49,27 @@ export async function POST(request: NextRequest) {
     }
     const paywall = await enforceAppAccess(user.id);
     if (paywall) return paywall;
-    const ws = await requireWorkspaceOwner(user.id, undefined, { requireTab: 'calendar' });
+    const admin = getSupabaseAdmin();
+    const ws = await requireWorkspaceOwner(user.id, admin, { requireTab: 'calendar' });
     if (ws.denied) return ws.denied;
+    // The calendar and reminder settings live on the OWNER's settings row. A crew login reads
+    // and writes that row (service role; RLS blocks crew), not a settings row of its own.
+    const ownerId = ws.ownerUserId;
+    if (ws.isCrew && !admin) {
+      return NextResponse.json({ error: 'Server missing SUPABASE_SERVICE_ROLE_KEY.' }, { status: 503 });
+    }
+    const db = ws.isCrew && admin ? admin : supabase;
     {
       // One reminder email + text per request; per-account daily caps + confirmed email.
       const denied = await guardUserSends(user, await workspaceOwnerId(user.id), { sms: 1, email: 1 });
       if (denied) return denied;
     }
 
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('estimates')
       .select('profile')
-      .eq('id', settingsDocId(user.id))
+      .eq('id', settingsDocId(ownerId))
+      .eq('user_id', ownerId)
       .maybeSingle();
 
     if (error) {
@@ -212,9 +222,9 @@ export async function POST(request: NextRequest) {
 
     const notified = result.emailsSent.length > 0 || result.smsSent.length > 0;
     if (notified && !forceTest) {
-      await supabase.from('estimates').upsert({
-        id: settingsDocId(user.id),
-        user_id: user.id,
+      await db.from('estimates').upsert({
+        id: settingsDocId(ownerId),
+        user_id: ownerId,
         jobName: '__settings__',
         documentType: 'settings',
         items: [],
