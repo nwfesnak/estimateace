@@ -682,10 +682,10 @@ export async function createClientRecurringCheckout(input: {
   if (!plan) return { ok: false, error: 'Plan not found' };
   if (plan.amount < 0.5) return { ok: false, error: 'Plan amount must be at least $0.50' };
 
-  const { computeStripeCardFee } = await import('@/lib/stripe-fees');
+  const { recurringCardFee } = await import('@/lib/recurring-fee');
   // Fee line only when the owner opted in (Profile → Client payments), like one-off payments.
   const chargeFees = await ownerChargesProcessingFee(input.ownerUserId);
-  const fee = computeStripeCardFee(plan.amount, { chargeFees });
+  const fee = recurringCardFee(plan.amount, chargeFees);
   const serviceCents = Math.round(plan.amount * 100);
   const feeCents = Math.round(fee.feeAmount * 100);
   const appUrl = getAppUrl(input.requestUrl);
