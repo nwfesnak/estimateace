@@ -12,6 +12,7 @@ import {
   pauseClientRecurringPayments,
   resumeClientRecurringPayments,
   buildRecurringClientLink,
+  intervalLabel,
   type RecurringInterval,
 } from '@/lib/recurring-services';
 import { enforceAppAccess } from '@/lib/billing-access';
@@ -237,7 +238,17 @@ export async function PATCH(request: NextRequest) {
       });
     }
 
-    // Default: field update (edit plan details)
+    // Default: field update (edit plan details). Status is never settable here: it only changes
+    // through the explicit pause / resume / cancel / restore actions and the Stripe webhooks.
+    if (body.status !== undefined) {
+      return NextResponse.json(
+        {
+          error:
+            'Status cannot be set when editing a plan. Use the Turn off payments, Turn on payments or Cancel buttons.',
+        },
+        { status: 400 }
+      );
+    }
     const patch: any = {};
     if (body.serviceName != null) patch.serviceName = String(body.serviceName).trim();
     if (body.clientName != null) patch.clientName = String(body.clientName).trim();
@@ -270,7 +281,6 @@ export async function PATCH(request: NextRequest) {
       patch.interval = body.interval;
     }
     if (body.description != null) patch.description = String(body.description).trim();
-    if (body.status != null) patch.status = body.status;
 
     if (Object.keys(patch).length === 0) {
       return NextResponse.json(
@@ -281,10 +291,26 @@ export async function PATCH(request: NextRequest) {
 
     const result = await updateRecurringPlan(ownerId, id, patch);
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
+    const sync = result.billingSync;
+    let message = 'Plan updated.';
+    if (sync) {
+      const when = sync.effectiveAt
+        ? new Date(sync.effectiveAt).toLocaleDateString('en-US', {
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric',
+            timeZone: 'UTC',
+          })
+        : 'their next billing date';
+      message = `Plan updated. The client's subscription now bills $${result.plan.amount.toFixed(2)} ${intervalLabel(
+        result.plan.interval
+      )}, starting ${when}. The current period is not changed or refunded.`;
+    }
     return NextResponse.json({
       ok: true,
       plan: result.plan,
-      message: 'Plan updated.',
+      message,
+      billingUpdated: !!sync,
     });
   } catch (e: unknown) {
     console.error('recurring/plans PATCH:', e);
