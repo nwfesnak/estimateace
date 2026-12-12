@@ -14,6 +14,11 @@ import { cardFreeOffer } from '@/lib/billing';
 import { claimSubscriptionMarker } from '@/lib/server-markers';
 import { reserveSendQuota } from '@/lib/rate-limit';
 import { getSmsOptIn } from '@/lib/sms-opt-in-store';
+import {
+  IN_APP_TUTORIALS_LINE,
+  TUTORIAL_PLAYLIST_URL,
+  WELCOME_VIDEOS,
+} from '@/lib/onboarding-email-videos';
 
 /**
  * Where the welcome email / text sends people. The public YouTube channel works on any
@@ -21,6 +26,11 @@ import { getSmsOptIn } from '@/lib/sms-opt-in-store';
  * app is not installed or signed in yet). The in-app Profile > Videos list needs a login.
  */
 export const TUTORIAL_VIDEOS_URL = 'https://www.youtube.com/@EstimateAce';
+
+/** Welcome email (non-promo) subject and inbox preview text. Nathan-approved 2026-12-12. */
+export const WELCOME_SUBJECT = 'Welcome to EstimateAce: 3 videos to get you started';
+export const WELCOME_PREVIEW =
+  'A quick tour of the Dashboard, your first estimate, and setting up your business info.';
 
 /** Sender + reply-to for the welcome email. */
 export const WELCOME_FROM = 'EstimateAce <admin@estimateace.com>';
@@ -62,7 +72,38 @@ function firstName(name: string): string {
  * Plain ASCII on purpose (one GSM-7 segment, 160 chars). Includes the STOP line.
  */
 export function buildWelcomeSms(): string {
-  return `EstimateAce: Welcome! Watch our quick how-to videos on estimates, invoices & getting paid: ${TUTORIAL_VIDEOS_URL} Reply STOP to opt out.`;
+  return 'EstimateAce: Welcome! Start with 3 quick videos. Dashboard: https://youtu.be/TMFlCe29sh8 New estimate: https://youtu.be/hCRRkJeMANE Your profile: https://youtu.be/XQDxBknVDUU Reply STOP to opt out.';
+}
+
+/**
+ * The starter-videos block shared by both welcome emails (Nathan-approved copy, 2026-12-12):
+ * three short videos in watch order, the full 20-video playlist, and where to find the
+ * tutorials in the app. Returns plain-text lines and an HTML fragment.
+ */
+export function buildStarterVideosBlock(): { text: string[]; html: string } {
+  const text = [
+    'To help you get going, here are 3 short videos to watch in this order:',
+    '',
+    ...WELCOME_VIDEOS.flatMap((v, i) => [`${i + 1}. ${v.label}`, `   ${v.url}`, '']),
+    "Want to see them all? Here's the full playlist of 20 tutorials:",
+    TUTORIAL_PLAYLIST_URL,
+    '',
+    IN_APP_TUTORIALS_LINE,
+  ];
+  const html = `
+        <p style="margin:0 0 16px">To help you get going, here are 3 short videos to watch in this order:</p>
+        <ol style="margin:0 0 16px;padding-left:22px">
+          ${WELCOME_VIDEOS.map(
+            (v) =>
+              `<li style="margin:0 0 12px">${escapeHtml(v.label)}<br/><a href="${escapeAttr(v.url)}" style="color:#059669">${escapeHtml(v.url)}</a></li>`
+          ).join('\n          ')}
+        </ol>
+        <p style="margin:0 0 16px">Want to see them all? Here's the full playlist of 20 tutorials:<br/>
+          <a href="${escapeAttr(TUTORIAL_PLAYLIST_URL)}" style="color:#059669">${escapeHtml(TUTORIAL_PLAYLIST_URL)}</a>
+        </p>
+        <p style="margin:0 0 16px">${escapeHtml(IN_APP_TUTORIALS_LINE)}</p>
+  `.trim();
+  return { text, html };
 }
 
 export function buildSixMonthWelcomeEmail(input: {
@@ -86,8 +127,7 @@ export function buildSixMonthWelcomeEmail(input: {
     '',
     'After 6 months, it is $29.99/month or $249/year — and only if you choose to stay.',
     '',
-    'Here are our quick tutorial videos on YouTube. They show you how to build estimates, send them for approval, turn them into invoices, and get paid:',
-    TUTORIAL_VIDEOS_URL,
+    ...buildStarterVideosBlock().text,
     '',
     'Questions? Send them through Contact Us in the app (Profile → Billing / Contact Us):',
     contactUrl,
@@ -115,16 +155,7 @@ export function buildSixMonthWelcomeEmail(input: {
         <p style="margin:0 0 16px">You get <strong>6 months (180 days)</strong> of EstimateAce membership free, with <strong>no card required</strong>.</p>
         <p style="margin:0 0 16px">The AI Receptionist and extra crew seats are billed separately if you choose to add them.</p>
         <p style="margin:0 0 16px">After 6 months, it is <strong>$29.99/month</strong> or <strong>$249/year</strong> — and only if you choose to stay.</p>
-        <p style="margin:0 0 16px">Here are our quick tutorial videos on YouTube. They show you how to build estimates, send them for approval, turn them into invoices, and get paid:</p>
-        <p style="margin:20px 0">
-          <a href="${escapeAttr(TUTORIAL_VIDEOS_URL)}"
-             style="display:inline-block;background:#059669;color:#fff;text-decoration:none;padding:12px 18px;border-radius:10px;font-weight:700">
-            Watch the tutorial videos
-          </a>
-        </p>
-        <p style="font-size:14px;color:#475569;margin:0 0 16px">Or open this link:<br/>
-          <a href="${escapeAttr(TUTORIAL_VIDEOS_URL)}">${escapeHtml(TUTORIAL_VIDEOS_URL)}</a>
-        </p>
+        ${buildStarterVideosBlock().html}
         <p style="margin:0 0 16px">Questions? Send them through <strong>Contact Us</strong> in the app (Profile → Billing / Contact Us):</p>
         <p style="margin:20px 0">
           <a href="${escapeAttr(contactUrl)}"
@@ -161,19 +192,16 @@ export function buildWelcomeEmail(input: {
   const appUrl = getWelcomeAppUrl();
   const company = String(input.company || '').trim().slice(0, 120);
   const companyLine = company ? ` for ${company}` : '';
-  const subject = 'Welcome to EstimateAce: your quick tutorial videos';
+  const subject = WELCOME_SUBJECT;
   const text = [
     `Hi ${who},`,
     '',
     `Welcome to EstimateAce${companyLine}!`,
     '',
-    'Here are our quick tutorial videos on YouTube. They show you how to build estimates, send them for approval, turn them into invoices, and get paid:',
-    TUTORIAL_VIDEOS_URL,
+    ...buildStarterVideosBlock().text,
     '',
     'Ready to start? Log in here:',
     appUrl,
-    '',
-    buildHomeScreenSection(appUrl).text,
     '',
     'Questions? Just reply to this email.',
     '',
@@ -186,23 +214,14 @@ export function buildWelcomeEmail(input: {
 
   const html = `
     <div style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;line-height:1.5;color:#0f172a;max-width:560px">
+      <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent">${escapeHtml(WELCOME_PREVIEW)}</div>
       <p>Hi ${escapeHtml(who)},</p>
       <p><strong>Welcome to EstimateAce${escapeHtml(companyLine)}!</strong></p>
-      <p>Here are our quick tutorial videos on YouTube. They show you how to build estimates, send them for approval, turn them into invoices, and get paid:</p>
-      <p style="margin:20px 0">
-        <a href="${escapeAttr(TUTORIAL_VIDEOS_URL)}"
-           style="display:inline-block;background:#059669;color:#fff;text-decoration:none;padding:12px 18px;border-radius:10px;font-weight:700">
-          Watch the tutorial videos
-        </a>
-      </p>
-      <p style="font-size:14px;color:#475569">Or open this link:<br/>
-        <a href="${escapeAttr(TUTORIAL_VIDEOS_URL)}">${escapeHtml(TUTORIAL_VIDEOS_URL)}</a>
-      </p>
+      ${buildStarterVideosBlock().html}
       <p>Ready to start? Log in here:<br/>
-        <a href="${escapeAttr(appUrl)}">${escapeHtml(appUrl)}</a>
+        <a href="${escapeAttr(appUrl)}" style="color:#059669">${escapeHtml(appUrl)}</a>
       </p>
-      ${buildHomeScreenSection(appUrl).html}
-      <p style="font-size:13px;color:#64748b">Questions? Just reply to this email.</p>
+      <p>Questions? Just reply to this email.</p>
       <p>The EstimateAce team</p>
       <p style="font-size:12px;color:#94a3b8">You are receiving this one-time welcome email because you created an EstimateAce account.</p>
       ${companyPostalAddressHtml()}

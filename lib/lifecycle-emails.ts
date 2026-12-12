@@ -1,6 +1,6 @@
 /**
- * Lifecycle emails for brand-new accounts: a day-1 "send your first estimate" nudge and a
- * day-3 tip. Pure logic only (who is eligible, and what the emails say); all I/O lives in
+ * Lifecycle emails for brand-new accounts: a day-1 "send your first estimate" nudge, a
+ * day-3 tip, and two video follow-ups (day 5 "getting paid", day 7 "next steps"). Pure logic only (who is eligible, and what the emails say); all I/O lives in
  * lib/lifecycle-emails-runner.ts + lib/lifecycle-emails-deps.ts.
  *
  * Safety rules baked in here:
@@ -12,9 +12,28 @@
  */
 import { lifecycleUnsubscribeUrl } from '@/lib/lifecycle-unsubscribe-token';
 import { COMPANY_POSTAL_BLOCK, companyPostalAddressHtml } from '@/lib/company-address';
+import {
+  GETTING_PAID_VIDEOS,
+  NEXT_STEPS_VIDEOS,
+  TUTORIAL_PLAYLIST_URL,
+  type OnboardingVideoLink,
+} from '@/lib/onboarding-email-videos';
 
-export type LifecycleKind = 'day1_first_estimate' | 'day3_tip';
-export const LIFECYCLE_KINDS: readonly LifecycleKind[] = ['day1_first_estimate', 'day3_tip'];
+export type LifecycleKind =
+  | 'day1_first_estimate'
+  | 'day3_tip'
+  | 'day5_getting_paid'
+  | 'day7_next_steps';
+/** Send order. The age windows below follow the same order and never overlap. */
+/** Kinds sent even to accounts that already sent an estimate/invoice (Nathan, 2026-12-12: Email 2). */
+export const LIFECYCLE_KINDS_IGNORE_DOCUMENT_SENT: readonly LifecycleKind[] = ['day5_getting_paid'];
+
+export const LIFECYCLE_KINDS: readonly LifecycleKind[] = [
+  'day1_first_estimate',
+  'day3_tip',
+  'day5_getting_paid',
+  'day7_next_steps',
+];
 
 export const LIFECYCLE_POLICY = {
   from: 'EstimateAce <admin@estimateace.com>',
@@ -27,6 +46,10 @@ export const LIFECYCLE_POLICY = {
   windows: {
     day1_first_estimate: { fromHours: 24, toHours: 72 },
     day3_tip: { fromHours: 72, toHours: 120 },
+    // Onboarding series follow-ups (video emails). Placed after the existing tip so nobody gets
+    // two emails close together: day 5 (120h-168h) and day 7 (168h-240h).
+    day5_getting_paid: { fromHours: 120, toHours: 168 },
+    day7_next_steps: { fromHours: 168, toHours: 240 },
   } as Record<LifecycleKind, { fromHours: number; toHours: number }>,
   /** Hard cap per daily run, a seatbelt against a bad start date. */
   maxPerRun: 100,
@@ -115,11 +138,14 @@ export function dueLifecycleKind(
   if (created < startAt.getTime()) return null; // existing accounts are never emailed
   if (!c.email || !EMAIL_RE.test(String(c.email).trim())) return null;
   if (c.lifecycle_opted_out_at) return null; // respect opt-out
-  if (c.first_document_sent_at) return null; // already sent an estimate: nothing to nudge
   const ageH = (now.getTime() - created) / HOUR;
   for (const kind of LIFECYCLE_KINDS) {
     const w = LIFECYCLE_POLICY.windows[kind];
-    if (ageH >= w.fromHours && ageH < w.toHours) return kind;
+    if (ageH >= w.fromHours && ageH < w.toHours) {
+      // Already sent an estimate: nothing to nudge, except Email 2 (goes to everyone in its window).
+      if (c.first_document_sent_at && !LIFECYCLE_KINDS_IGNORE_DOCUMENT_SENT.includes(kind)) return null;
+      return kind;
+    }
   }
   return null;
 }
@@ -184,12 +210,20 @@ export function lifecycleAppUrl(): string {
 
 type Copy = {
   subject: string;
+  /** Inbox preview text (hidden preheader in the HTML). */
+  preview?: string;
   intro: string[];
   stepsTitle?: string;
   steps?: string[];
+  /** Video links: each is a label with its URL on the next line. */
+  videos?: readonly OnboardingVideoLink[];
   outro: string[];
-  button: string;
+  /** Call-to-action button. Omitted for the plain video emails. */
+  button?: string;
 };
+
+const IN_APP_AND_PLAYLIST_LINE =
+  'All the tutorials are on the Video Tutorials page in the app (Profile, then Video Tutorials), and in the full playlist:';
 
 const COPY: Record<LifecycleKind, Copy> = {
   day1_first_estimate: {
@@ -230,7 +264,32 @@ const COPY: Record<LifecycleKind, Copy> = {
     ],
     button: 'Open EstimateAce',
   },
+  day5_getting_paid: {
+    subject: 'Getting paid: your estimates list and client payments',
+    preview: 'Two short videos on finding your estimates and setting up ways for clients to pay you.',
+    intro: [
+      'Once your estimates start going out, these short videos show you how to keep track of them and get paid.',
+    ],
+    videos: GETTING_PAID_VIDEOS,
+    outro: [`${IN_APP_AND_PLAYLIST_LINE}\n${TUTORIAL_PLAYLIST_URL}`, 'Questions? Just reply to this email.'],
+  },
+  day7_next_steps: {
+    subject: 'Next steps: scheduling, recurring charges, and crew',
+    preview: 'Short videos on booking jobs on the Calendar, billing repeat clients, and adding crew.',
+    intro: [
+      "When you're ready for more, these short videos cover scheduling jobs, billing repeat clients, and bringing your crew into EstimateAce.",
+    ],
+    videos: NEXT_STEPS_VIDEOS,
+    outro: [`${IN_APP_AND_PLAYLIST_LINE}\n${TUTORIAL_PLAYLIST_URL}`, 'Questions? Just reply to this email.'],
+  },
 };
+
+/** HTML for a paragraph: escaped, URLs turned into links, newlines into line breaks. */
+function paragraphHtml(p: string): string {
+  return escapeHtml(p)
+    .replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" style="color:#059669">${u}</a>`)
+    .replace(/\n/g, '<br/>');
+}
 
 export function buildLifecycleEmail(
   kind: LifecycleKind,
@@ -254,10 +313,10 @@ export function buildLifecycleEmail(
     ...copy.intro.flatMap((p) => [p, '']),
     ...(copy.stepsTitle ? [copy.stepsTitle] : []),
     ...(copy.steps || []).map((s, i) => `${i + 1}. ${s}`),
-    '',
+    ...(copy.steps ? [''] : []),
+    ...(copy.videos || []).flatMap((v) => [v.label, v.url, '']),
     ...copy.outro.flatMap((p) => [p, '']),
-    `${copy.button}: ${appUrl}`,
-    '',
+    ...(copy.button ? [`${copy.button}: ${appUrl}`, ''] : []),
     'The EstimateAce team',
     '',
     `${footer} Unsubscribe: ${unsubscribeUrl}`,
@@ -267,6 +326,7 @@ export function buildLifecycleEmail(
 
   const html = `
     <div style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;line-height:1.5;color:#0f172a;max-width:560px;margin:0 auto">
+      ${copy.preview ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent">${escapeHtml(copy.preview)}</div>` : ''}
       <div style="background:#059669;color:#fff;padding:18px 24px;border-radius:12px 12px 0 0">
         <div style="font-size:22px;font-weight:800;letter-spacing:-0.02em">EstimateAce</div>
       </div>
@@ -275,16 +335,22 @@ export function buildLifecycleEmail(
         <p style="margin:0 0 16px">Hi ${escapeHtml(who)},</p>
         ${copy.intro.map((p) => `<p style="margin:0 0 16px">${escapeHtml(p)}</p>`).join('\n        ')}
         ${copy.stepsTitle ? `<p style="margin:0 0 8px;font-weight:700">${escapeHtml(copy.stepsTitle)}</p>` : ''}
-        <ol style="margin:0 0 16px;padding-left:22px">
-          ${(copy.steps || []).map((s) => `<li style="margin:0 0 6px">${escapeHtml(s)}</li>`).join('\n          ')}
-        </ol>
-        ${copy.outro.map((p) => `<p style="margin:0 0 16px">${escapeHtml(p)}</p>`).join('\n        ')}
-        <p style="margin:20px 0">
+        ${copy.steps ? `<ol style="margin:0 0 16px;padding-left:22px">
+          ${copy.steps.map((x) => `<li style="margin:0 0 6px">${escapeHtml(x)}</li>`).join('\n          ')}
+        </ol>` : ''}
+        ${(copy.videos || [])
+          .map(
+            (v) =>
+              `<p style="margin:0 0 16px">${escapeHtml(v.label)}<br/><a href="${escapeHtml(v.url)}" style="color:#059669">${escapeHtml(v.url)}</a></p>`
+          )
+          .join('\n        ')}
+        ${copy.outro.map((p) => `<p style="margin:0 0 16px">${paragraphHtml(p)}</p>`).join('\n        ')}
+        ${copy.button ? `<p style="margin:20px 0">
           <a href="${escapeHtml(appUrl)}"
              style="display:inline-block;background:#059669;color:#fff;text-decoration:none;padding:12px 18px;border-radius:10px;font-weight:700">
             ${escapeHtml(copy.button)}
           </a>
-        </p>
+        </p>` : ''}
         <p style="margin:16px 0">The EstimateAce team</p>
         <p style="font-size:12px;color:#94a3b8;margin:0">${escapeHtml(footer)}
           <a href="${escapeHtml(unsubscribeUrl)}" style="color:#64748b">Unsubscribe</a></p>

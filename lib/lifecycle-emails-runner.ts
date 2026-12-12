@@ -18,6 +18,7 @@ import {
   LIFECYCLE_POLICY,
   buildLifecycleEmail,
   selectLifecycleSends,
+  LIFECYCLE_KINDS_IGNORE_DOCUMENT_SENT,
   type LifecycleCandidate,
   type LifecycleKind,
   type LifecycleLogRow,
@@ -103,7 +104,9 @@ export async function runLifecycleEmails(
 
   for (const { candidate, kind, priorAttempts } of plan) {
     const fresh = await deps.recheck(candidate.user_id);
-    if (!fresh || fresh.optedOut || fresh.sentDocument) {
+    const skipForDocument =
+      fresh?.sentDocument && !LIFECYCLE_KINDS_IGNORE_DOCUMENT_SENT.includes(kind);
+    if (!fresh || fresh.optedOut || skipForDocument) {
       report.skipped++;
       continue;
     }
