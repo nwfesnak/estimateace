@@ -180,6 +180,39 @@ export async function refundAiAllowance(request: Request, admin: Admin | null = 
   return refunded;
 }
 
+/**
+ * Give back only the units this request reserved for `feature` (e.g. the extra
+ * live_quote credits when the live search fails), leaving the rest reserved. Best effort.
+ */
+export async function refundAiAllowanceFeature(
+  request: Request,
+  feature: AiFeature,
+  admin: Admin | null = getSupabaseAdmin()
+): Promise<number> {
+  const list = reservations.get(request);
+  if (!list?.length || !admin) return 0;
+  const keep = list.filter((r) => r.feature !== feature);
+  const give = list.filter((r) => r.feature === feature);
+  if (!give.length) return 0;
+  reservations.set(request, keep);
+  let refunded = 0;
+  for (const r of give) {
+    try {
+      const { error } = await admin.rpc('ai_usage_refund', {
+        p_user_id: r.ownerId,
+        p_period_start: r.periodStart,
+        p_feature: AI_CREDITS_KEY,
+        p_count: r.count,
+      });
+      if (error) logStoreError('ai allowance refund', error);
+      else refunded += r.count;
+    } catch (e) {
+      console.warn('ai allowance refund:', e instanceof Error ? e.message : e);
+    }
+  }
+  return refunded;
+}
+
 /** True when this request reserved at least one unit (tests / diagnostics). */
 export function hasAiReservation(request: Request): boolean {
   return Boolean(reservations.get(request)?.length);

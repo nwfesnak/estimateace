@@ -8,7 +8,13 @@ import { Textarea } from '@/components/ui/textarea';
 import { isNativeApp, openExternalUrl } from '@/lib/native-app';
 import { fetchWithSession } from '@/lib/session-auth';
 import { tutorialThumbnailUrl, type PlatformTutorial } from '@/lib/platform-tutorials';
-import { TUTORIAL_VIDEOS, tutorialVideoUrlKey, type TutorialVideo } from '@/lib/tutorial-videos';
+import {
+  TUTORIAL_PLAYLIST_URL,
+  TUTORIAL_SECTIONS,
+  TUTORIAL_VIDEOS,
+  tutorialVideoUrlKey,
+  type TutorialVideo,
+} from '@/lib/tutorial-videos';
 
 type VideoTutorialsPanelProps = {
   onMessage?: (msg: string) => void;
@@ -283,8 +289,8 @@ export function VideoTutorialsPanel({ onMessage }: VideoTutorialsPanelProps) {
               <span>Video Tutorials</span>
             </h3>
             <p className="text-sm text-gray-500 mt-1">
-              Short videos from EstimateAce that explain how to use the app — estimates, invoices,
-              payments, and more.
+              Step-by-step videos from EstimateAce, grouped by app section, that explain how to
+              use the app — estimates, invoices, payments, and more.
             </p>
           </div>
           <Button
@@ -354,9 +360,37 @@ export function VideoTutorialsPanel({ onMessage }: VideoTutorialsPanelProps) {
         )}
 
         <div className="space-y-4" data-testid="tutorial-video-list">
+          {showBuiltin && (
+            <a
+              href={TUTORIAL_PLAYLIST_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(event) => openTutorialAnchor(event, TUTORIAL_PLAYLIST_URL)}
+              data-testid="tutorial-playlist-link"
+              className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/60 px-4 py-3 font-semibold text-emerald-800 hover:bg-emerald-50 hover:underline underline-offset-2"
+            >
+              <span>▶ Watch the full playlist</span>
+              <span aria-hidden="true">↗</span>
+            </a>
+          )}
           {showBuiltin &&
-            TUTORIAL_VIDEOS.map((video) => (
-              <BuiltinTutorialCard key={video.url} video={video} />
+            TUTORIAL_SECTIONS.map((section) => (
+              <section
+                key={section.title}
+                aria-labelledby={`tutorial-section-${section.title.replace(/\s+/g, '-').toLowerCase()}`}
+                className="space-y-4"
+                data-testid="tutorial-section"
+              >
+                <h4
+                  id={`tutorial-section-${section.title.replace(/\s+/g, '-').toLowerCase()}`}
+                  className="text-base font-semibold text-[#1e293b] pt-2"
+                >
+                  {section.title}
+                </h4>
+                {section.videos.map((video) => (
+                  <BuiltinTutorialCard key={video.url} video={video} />
+                ))}
+              </section>
             ))}
           {loading && !showBuiltin && videos.length === 0 && (
             <p className="text-sm text-gray-500 text-center py-8">Loading tutorials…</p>

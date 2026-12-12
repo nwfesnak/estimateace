@@ -52,6 +52,7 @@ test('EA credit wallet: 1,000 paid / 400 trial, 1 credit = $0.008 worst case (Na
 test('per-action credit costs cover worst-case xAI cost (never under-charged)', () => {
   const expected = {
     text_quote: [2, 2],
+    live_quote: [35, 35],
     photo_estimate: [9, 13],
     photo_analyze: [5, 5],
     line_rewrite: [2, 2],
@@ -360,7 +361,9 @@ test("What's included page matches the code (credits, tools, no per-item numbers
   const photos = Math.floor(A.AI_MONTHLY_CREDITS.paid / A.maxCreditCost('photo_estimate'));
   assert.equal(quotes, 500);
   assert.equal(Math.floor(photos / 5) * 5, 75);
-  assert.ok(html.includes(`roughly ${quotes} AI quotes or ${Math.floor(photos / 5) * 5} photo estimates`));
+  const liveQuotes = Math.floor(A.AI_MONTHLY_CREDITS.paid / A.creditCost('live_quote'));
+  assert.equal(liveQuotes, 28);
+  assert.ok(html.includes(`roughly ${quotes} AI quotes, ${liveQuotes} AI quotes with live material prices, or ${Math.floor(photos / 5) * 5} photo estimates`));
   // No per-item numbers (old allowances) and no trial amounts.
   assert.doesNotMatch(html, /\b(60 text AI quotes|20 photo estimates|15 single-photo|25 line rewrites|10 receipt scans|10 job renders|50 translations|20 in-app)\b/i);
   assert.ok(!html.includes(`${A.AI_MONTHLY_CREDITS.trial} `), 'trial credits not published');

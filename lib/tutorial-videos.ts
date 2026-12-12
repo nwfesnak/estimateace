@@ -1,112 +1,95 @@
 /**
  * Built-in EstimateAce help videos shown in the Profile tab's Videos section.
  *
- * Append a new entry here (title + url) to add a video. Leave out any video
- * that does not have a public URL yet.
+ * These are the long-form "EstimateAce Tutorial N: …" videos (Unlisted on
+ * YouTube), grouped by app section in watch order. The titles match the
+ * YouTube titles exactly. The older vertical Shorts are Private and are no
+ * longer listed here.
  */
 export type TutorialVideo = {
+  /** Video number in the tutorial series (1–20). */
+  number: number;
   title: string;
   url: string;
   description?: string;
 };
 
-export const TUTORIAL_VIDEOS: TutorialVideo[] = [
+export type TutorialSection = {
+  /** App section the videos cover, e.g. "New Estimate". */
+  title: string;
+  videos: TutorialVideo[];
+};
+
+/** Full tutorial playlist ("EstimateAce Tutorials"). */
+export const TUTORIAL_PLAYLIST_URL = 'https://www.youtube.com/playlist?list=PLYeS4MSVJuuc';
+
+const video = (number: number, title: string, id: string): TutorialVideo => ({
+  number,
+  title,
+  url: `https://youtu.be/${id}`,
+});
+
+export const TUTORIAL_SECTIONS: TutorialSection[] = [
   {
-    title: 'EstimateAce Dashboard Tour in 45 Seconds',
-    url: 'https://youtube.com/shorts/XVE3O8CMKPw',
-    description: 'Leads, active estimates, unpaid invoices, and year-to-date sales at a glance.',
+    title: 'Dashboard',
+    videos: [video(1, 'EstimateAce Tutorial 1: Dashboard Walkthrough', 'TMFlCe29sh8')],
   },
   {
-    title: 'EstimateAce Estimates Tab: Search & Manage Quotes',
-    url: 'https://youtube.com/shorts/-TZKQlvcYn8',
-    description: 'Search, open, approve, and archive active quotes.',
+    title: 'New Estimate',
+    videos: [
+      video(2, 'EstimateAce Tutorial 2: New Estimate Part 1, Header and Client', 'hCRRkJeMANE'),
+      video(3, 'EstimateAce Tutorial 3: New Estimate Part 2, Line Items', 'xGc1Luu9FxY'),
+      video(4, 'EstimateAce Tutorial 4: New Estimate Part 3, Totals and Buttons', 'lCksKQg38qM'),
+      video(5, 'EstimateAce Tutorial 5: New Estimate Part 4, Photos and Terms', 'cwcnKUrlSK4'),
+    ],
   },
   {
-    title: "EstimateAce Invoices Tab: Collect What's Due",
-    url: 'https://youtube.com/shorts/7OWgOuCD6kI',
-    description: 'Send, collect, or convert open invoices back to an estimate.',
+    title: 'Estimates',
+    videos: [video(6, 'EstimateAce Tutorial 6: Estimates List', '2mSdmVICOqY')],
   },
   {
-    title: 'Start a New Estimate in EstimateAce',
-    url: 'https://youtube.com/shorts/a6Sij1lE-gc',
-    description: 'Customer details, line items, photos, and a running total.',
+    title: 'Calendar',
+    videos: [
+      video(7, 'EstimateAce Tutorial 7: Calendar Part 1, Scheduling Appointments', 'atPYW90umsc'),
+      video(8, 'EstimateAce Tutorial 8: Calendar Part 2, Managing Appointments', 'gKkQ5XsxetM'),
+    ],
   },
   {
-    title: 'EstimateAce Reports: Profit, Tax & CSV',
-    url: 'https://youtube.com/shorts/6Unca45yfkQ',
-    description: 'Paid work, open invoices, archives, recurring plans, tax totals, and CSV export.',
+    title: 'Reports',
+    videos: [
+      video(9, 'EstimateAce Tutorial 9: Reports Part 1, Profit', '1EQXtmyYoZo'),
+      video(10, 'EstimateAce Tutorial 10: Reports Part 2, Invoices, Archives and Recurring', 'XH4Mv9YzyLU'),
+      video(11, 'EstimateAce Tutorial 11: Reports Part 3, Tax', 'Eq2VRE4GfQY'),
+    ],
   },
   {
-    title: 'Schedule Jobs on the EstimateAce Calendar',
-    url: 'https://youtube.com/shorts/DXei2FdDGQ0',
-    description: "Book a visit from an estimate and review the month's appointments.",
+    title: 'Profile',
+    videos: [
+      video(12, 'EstimateAce Tutorial 12: Profile Part 1', 'XQDxBknVDUU'),
+      video(13, 'EstimateAce Tutorial 13: Profile Part 2', 'AWLhpGgKxcY'),
+      video(14, 'EstimateAce Tutorial 14: Profile Part 3', 'KAk8mNavnOg'),
+      video(15, 'EstimateAce Tutorial 15: Profile Part 4, Client Payments', 'vnHHeP94G8Q'),
+      video(16, 'EstimateAce Tutorial 16: Profile Part 5', 'm9KXthu24NY'),
+    ],
   },
   {
-    title: 'EstimateAce Profile: Company, Billing & Payments',
-    url: 'https://youtube.com/shorts/T7-I-wUBUtI',
-    description: 'Company info, billing, crew, and customer payment methods.',
+    title: 'Recurring Charges',
+    videos: [
+      video(17, 'EstimateAce Tutorial 17: Recurring Charges Part 1, Setup', 'ldjrrrc2pUw'),
+      video(18, 'EstimateAce Tutorial 18: Recurring Charges Part 2, Managing Plans', 'Guf1Em0iBm0'),
+    ],
   },
   {
-    title: 'Build an AI Estimate from Job Photos',
-    url: 'https://youtube.com/shorts/gGBBss66zqM',
-    description: 'Upload photos and measurements, and AI drafts the line items.',
-  },
-  {
-    title: 'Add Line Items & Quick Lines in EstimateAce',
-    url: 'https://youtube.com/shorts/bfbMQYh8Fpo',
-    description: 'Add lines by hand, or use Quick Lines for repeat work.',
-  },
-  {
-    title: 'Send an Estimate & Get Customer Approval',
-    url: 'https://youtube.com/shorts/EZOgXPuQPmo',
-    description: 'Preview and send a quote, and the customer approves it from their phone.',
-  },
-  {
-    title: 'Convert an Estimate to an Invoice & Get Paid',
-    url: 'https://youtube.com/shorts/-l6NTpYyLcs',
-    description: 'Turn an approved estimate into an invoice with a payment page.',
-  },
-  {
-    title: 'Schedule a Job from an EstimateAce Quote',
-    url: 'https://youtube.com/shorts/Sg3rACDfO4A',
-    description: 'Schedule a visit from an estimate and save it to the calendar.',
-  },
-  {
-    title: 'Before & After AI Renderings in EstimateAce',
-    url: 'https://youtube.com/shorts/PltGbhu1ctY',
-    description: 'Link a site photo to a line and generate a before-and-after rendering.',
-  },
-  {
-    title: 'Collect a Deposit on Approved Estimates in EstimateAce',
-    url: 'https://youtube.com/shorts/UdQUO_EMfwk',
-    description: 'Set a default deposit, see it on approved estimates, and let customers pay it on their approval page.',
-  },
-  {
-    title: 'Set Up Stripe Connect to Get Paid by Card in EstimateAce',
-    url: 'https://youtube.com/shorts/3obkzNHyKyQ',
-    description: 'Connect Stripe so customers can pay invoices and deposits by card.',
-  },
-  {
-    title: 'Accept PayPal, Venmo, Zelle & Checks in EstimateAce',
-    url: 'https://youtube.com/shorts/2qmELYKWfdY',
-    description: 'Add your PayPal, Venmo, Zelle, and check details to the customer payment page.',
-  },
-  {
-    title: 'Set Up the EstimateAce AI Receptionist',
-    url: 'https://youtube.com/shorts/itAeAxF3f50',
-    description: 'Turn on the AI Receptionist to answer calls and capture new leads.',
-  },
-  {
-    title: 'Add Crew Members & Set Their Access in EstimateAce',
-    url: 'https://youtube.com/shorts/ibL4ox7nAok',
-    description: 'Invite crew members and choose which tabs each person can see.',
-  },
-  {
-    title: 'Set Up Recurring Payments in EstimateAce',
-    url: 'https://youtube.com/shorts/NS-yu72bhw0',
-    description: 'Set up recurring payments for repeat customers.',
+    title: 'Crew',
+    videos: [
+      video(19, 'EstimateAce Tutorial 19: Crew Members Part 1, Adding Crew and Login', 'ok1uBUKJcIo'),
+      video(20, 'EstimateAce Tutorial 20: Crew Members Part 2, Permissions and Removing Crew', '23YX7E7vAag'),
+    ],
   },
 ];
+
+/** Flat list of every built-in tutorial, in watch order. */
+export const TUTORIAL_VIDEOS: TutorialVideo[] = TUTORIAL_SECTIONS.flatMap((section) => section.videos);
 
 /** Host + path key used to de-dupe catalog URLs against admin-added links. */
 export function tutorialVideoUrlKey(url: string): string {

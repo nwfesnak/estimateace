@@ -1102,7 +1102,7 @@ export async function sendRecurringApprovalEmail(input: {
   <div style="text-align:center;margin:28px 0;">
     <a href="${escape(clientLink)}"
        style="display:inline-block;background:#0f766e;color:#ffffff;text-decoration:none;font-weight:700;font-size:16px;padding:16px 32px;border-radius:12px;">
-      ✓ Approve recurring charges
+      Review and approve
     </a>
   </div>
   <p style="font-size:12px;color:#64748b;text-align:center;">Or open this link:<br/>

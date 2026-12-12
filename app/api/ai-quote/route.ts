@@ -25,8 +25,16 @@ import {
   type QuoteFacts,
 } from '@/lib/quote-templates';
 import { enforceAppAccess, workspaceOwnerId } from '@/lib/billing-access';
-import { reserveAiAllowance, withAiAllowanceRefund } from '@/lib/ai-allowance-store';
+import {
+  refundAiAllowanceFeature,
+  reserveAiAllowance,
+  withAiAllowanceRefund,
+} from '@/lib/ai-allowance-store';
 import { reserveAiQuota } from '@/lib/rate-limit';
+import { LIVE_QUOTE_CREDITS } from '@/lib/ai-allowance';
+import { LIVE_QUOTE_LIMITS } from '@/lib/live-materials-shared';
+import { maybeRunLiveMaterialsQuote, type LiveQuoteOutcome } from '@/lib/live-material-prices';
+import { loadLiveMaterialPricesEnabled } from '@/lib/live-material-setting';
 
 export const maxDuration = 60;
 export const runtime = 'nodejs';
@@ -35,6 +43,20 @@ export const dynamic = 'force-dynamic';
 const rateLimitMap = new Map<string, { count: number; resetTime: number }>();
 const RATE_LIMIT = 10;
 const WINDOW_MS = 60 * 1000;
+/** Live material searches per user per minute (in addition to the 10/min quote limit). */
+const liveRateLimitMap = new Map<string, { count: number; resetTime: number }>();
+
+function allowLivePerMinute(userId: string): boolean {
+  const now = Date.now();
+  const entry = liveRateLimitMap.get(userId);
+  if (!entry || now > entry.resetTime) {
+    liveRateLimitMap.set(userId, { count: 1, resetTime: now + WINDOW_MS });
+    return true;
+  }
+  if (entry.count >= LIVE_QUOTE_LIMITS.perMinute) return false;
+  entry.count += 1;
+  return true;
+}
 
 async function verifyUser(request: NextRequest) {
   const authHeader = request.headers.get('authorization');
@@ -251,29 +273,56 @@ async function handlePost(request: NextRequest) {
       preferredLaborRate
     );
 
+    // Live material prices (AI Price Quote button; not photo quotes). The built-in quote
+    // above is the fallback. Labor always stays built-in.
+    // Server-enforced: live mode only when the account's Profile setting is ON.
+    // OFF (default) = today's built-in quote, text_quote, 2 credits.
+    const live: LiveQuoteOutcome | null = await maybeRunLiveMaterialsQuote({
+      requested: body?.liveMaterials === true,
+      hasPhoto: Boolean(imageBase64 || imageUrl),
+      resolveOwnerId: () => workspaceOwnerId(user.id),
+      settingEnabled: (ownerId) => loadLiveMaterialPricesEnabled(ownerId),
+      quote,
+      regional,
+      savedLaborRate: Boolean(preferredLaborRate && preferredLaborRate >= 10),
+      extraCredits: LIVE_QUOTE_CREDITS.searchExtra,
+      deps: (ownerId) => ({
+        apiKey: getXaiApiKey(),
+        allowPerMinute: () => allowLivePerMinute(user.id),
+        // The route already took 1 daily unit for this quote.
+        reserveDailyExtra: () => reserveAiQuota(ownerId, 'ai', LIVE_QUOTE_LIMITS.dailyCapCost - 1),
+        reserveExtraCredits: () =>
+          reserveAiAllowance(request, ownerId, 'live_quote', LIVE_QUOTE_CREDITS.searchExtra),
+        refundExtraCredits: () => refundAiAllowanceFeature(request, 'live_quote'),
+      }),
+    });
+    const priced = live?.fields ? { ...quote, ...live.fields } : quote;
+
     // Identity check — should already hold from reconcileQuote
-    const built = Math.round((quote.materialsCostTotal + quote.laborCostTotal) * 100) / 100;
-    if (Math.abs(built - quote.total) > 0.05) {
+    const built = Math.round((priced.materialsCostTotal + priced.laborCostTotal) * 100) / 100;
+    if (Math.abs(built - priced.total) > 0.05) {
       console.error('template quote identity fail', {
         built,
-        total: quote.total,
+        total: priced.total,
         templateId: quote.templateId,
       });
     }
 
     return NextResponse.json({
-      unitPrice: quote.unitPrice,
-      unit: quote.unit,
-      suggestedQty: quote.suggestedQty,
-      total: quote.total,
-      billingMode: quote.billingMode,
-      breakdown: quote.breakdown,
-      confidence: quote.confidence,
-      materials: quote.materials,
-      laborBreakdown: quote.laborBreakdown,
-      materialsCostTotal: quote.materialsCostTotal,
-      laborCostTotal: quote.laborCostTotal,
+      unitPrice: priced.unitPrice,
+      unit: priced.unit,
+      suggestedQty: priced.suggestedQty,
+      total: priced.total,
+      billingMode: priced.billingMode,
+      breakdown: priced.breakdown,
+      confidence: priced.confidence,
+      materials: priced.materials,
+      laborBreakdown: priced.laborBreakdown,
+      materialsCostTotal: priced.materialsCostTotal,
+      laborCostTotal: priced.laborCostTotal,
       pricingMethod: 'template-v1',
+      // Live materials summary (editor only): status, note, labor label, date checked.
+      liveMaterials: live?.meta || undefined,
       templateId: quote.templateId,
       templateLabel: extracted.templateLabel,
       factsUsed: quote.factsUsed,
