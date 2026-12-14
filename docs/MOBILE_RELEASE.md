@@ -38,7 +38,7 @@ There are no push-notification or haptics plugins in this release.
 |---|---|
 | App name | EstimateAce |
 | Bundle ID / package name | `com.estimateace.app` (iOS and Android). **Can never change after the first upload.** |
-| iOS minimum | iOS 15, iPhone only (iPad runs the iPhone version). To support iPad later, see "Later" at the bottom. |
+| iOS minimum | iOS 15. iPhone and iPad (universal: Targeted Device Family "1,2"). The App Store listing needs 13-inch iPad screenshots (2064 x 2752 or 2752 x 2064) before each iOS submission. |
 | Android minimum / target | Android 7 (API 24) / Android 16 (API 36) |
 | Privacy policy URL | https://app.estimateace.com/privacy |
 | Terms URL | https://app.estimateace.com/terms |
@@ -288,5 +288,4 @@ Nothing is **required** right now. The app loads `https://app.estimateace.com` i
 - **Open email links in the app** (Universal Links / App Links):
   - Host `/.well-known/apple-app-site-association` (needs your Apple Team ID) and `/.well-known/assetlinks.json` (needs the Play signing SHA-256) on app.estimateace.com.
   - Add the Associated Domains capability in Xcode and an intent filter in `AndroidManifest.xml`.
-- **iPad layout:** in Xcode → App target → General → Supported Destinations, add iPad. You'll then also need 13" iPad screenshots (2064 × 2752).
 - **US storefront purchase links:** since May 2025 Apple lets US apps link to web checkout. That's a policy decision; the app currently shows no purchase links anywhere.
