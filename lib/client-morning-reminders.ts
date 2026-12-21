@@ -8,11 +8,69 @@
  *
  * Recipients are the ones the contractor chose when scheduling (stored on the
  * appointment's notify status). Schedule-only appointments get no reminder.
+ *
+ * Timing is a Profile setting (profile.clientReminderLead, saved on SETTINGS-<owner>):
+ * 'morning' (default, the behavior above) or a lead time before the appointment:
+ * 1h, 2h, 1d, 2d. Lead-time reminders go out on the hourly run closest to
+ * (appointment - lead), so they are accurate to about +/- 30 minutes.
  */
 
 import { formatAppointmentWhen, resolveNotifyTimeZone, type AppointmentNotifyStatus } from '@/lib/appointment-notify';
 
 export const DEFAULT_CLIENT_REMINDER_HOUR = 7;
+
+/** How the customer reminder is timed. 'morning' = the original 7 AM-of-the-day behavior (default). */
+export const CLIENT_REMINDER_LEADS = ['morning', '1h', '2h', '1d', '2d'] as const;
+export type ClientReminderLead = (typeof CLIENT_REMINDER_LEADS)[number];
+export const DEFAULT_CLIENT_REMINDER_LEAD: ClientReminderLead = 'morning';
+
+export const CLIENT_REMINDER_LEAD_MINUTES: Record<Exclude<ClientReminderLead, 'morning'>, number> = {
+  '1h': 60,
+  '2h': 120,
+  '1d': 24 * 60,
+  '2d': 48 * 60,
+};
+
+/** The cron runs hourly, so a lead-time reminder is sent on the run nearest its target time. */
+export const CLIENT_REMINDER_EARLY_SLACK_MS = 30 * 60 * 1000;
+/** If a run is missed, still send up to this long after the target (never after the appointment). */
+export const CLIENT_REMINDER_LATE_GRACE_MS = 60 * 60 * 1000;
+/** Claim window: longer than the longest lead (2 days) so a changed setting can't resend. */
+export const CLIENT_REMINDER_CLAIM_SECONDS = 7 * 24 * 60 * 60;
+
+export const CLIENT_REMINDER_LEAD_LABELS: Record<ClientReminderLead, string> = {
+  morning: 'Morning of the appointment (7 AM)',
+  '1h': '1 hour before',
+  '2h': '2 hours before',
+  '1d': '1 day before',
+  '2d': '2 days before',
+};
+
+export function resolveReminderLead(raw: unknown): ClientReminderLead {
+  const v = String(raw ?? '').trim();
+  return (CLIENT_REMINDER_LEADS as readonly string[]).includes(v) ? (v as ClientReminderLead) : DEFAULT_CLIENT_REMINDER_LEAD;
+}
+
+/** Stable per appointment time, not per day: changing the lead setting never sends a second reminder. */
+export function clientReminderClaimKey(ownerId: string, appointment: { id: string; datetime: string }): string {
+  const t = new Date(appointment.datetime).getTime();
+  return `appt-client-reminder:${ownerId}:${appointment.id}:at${Number.isNaN(t) ? 'x' : Math.floor(t / 60000)}`;
+}
+
+/** Key used before lead times existed (once per appointment per local day). Still claimed in 'morning' mode. */
+export function legacyClientReminderClaimKey(ownerId: string, appointmentId: string, dateKey: string): string {
+  return `appt-client-reminder:${ownerId}:${appointmentId}:${dateKey}`;
+}
+
+/** Lead-time reminder window: near (appointment - lead), and always before the appointment starts. */
+export function isLeadReminderDue(appointmentAt: Date, now: Date, lead: ClientReminderLead): boolean {
+  if (lead === 'morning') return false;
+  const when = appointmentAt.getTime();
+  const t = now.getTime();
+  if (Number.isNaN(when) || t >= when) return false;
+  const target = when - CLIENT_REMINDER_LEAD_MINUTES[lead] * 60 * 1000;
+  return t >= target - CLIENT_REMINDER_EARLY_SLACK_MS && t <= target + CLIENT_REMINDER_LATE_GRACE_MS;
+}
 
 export type ReminderAppointment = {
   id: string;
@@ -25,6 +83,7 @@ export type ReminderAppointment = {
 
 export type DueClientReminder = {
   appointment: ReminderAppointment;
+  lead: ClientReminderLead;
   dateKey: string;
   timeZone: string;
   emails: string[];
@@ -78,6 +137,7 @@ export function selectDueClientReminders(
 ): DueClientReminder[] {
   if (profile && profile.clientMorningReminderEnabled === false) return [];
   const hour = resolveReminderHour(profile?.clientReminderHour);
+  const lead = resolveReminderLead(profile?.clientReminderLead);
   const due: DueClientReminder[] = [];
   for (const appt of Array.isArray(appointments) ? appointments : []) {
     if (!appt || !appt.id || !appt.datetime) continue;
@@ -91,12 +151,16 @@ export function selectDueClientReminders(
     if (notify.appointmentId && notify.appointmentId !== appt.id) continue;
     const timeZone = resolveReminderTimeZone(appt, profile);
     const dateKey = localDateKey(now, timeZone);
-    if (localDateKey(when, timeZone) !== dateKey) continue;
-    if (localHour(now, timeZone) < hour) continue;
+    if (lead === 'morning') {
+      if (localDateKey(when, timeZone) !== dateKey) continue;
+      if (localHour(now, timeZone) < hour) continue;
+    } else if (!isLeadReminderDue(when, now, lead)) {
+      continue;
+    }
     const emails = uniqueStrings(notify.emails);
     const phones = uniqueStrings(notify.phones);
     if (emails.length === 0 && phones.length === 0) continue;
-    due.push({ appointment: appt, dateKey, timeZone, emails, phones });
+    due.push({ appointment: appt, lead, dateKey, timeZone, emails, phones });
   }
   return due.sort(
     (a, b) => new Date(a.appointment.datetime).getTime() - new Date(b.appointment.datetime).getTime()
@@ -111,6 +175,17 @@ function escapeHtml(s: string): string {
     .replace(/"/g, '&quot;');
 }
 
+/** "today", "tomorrow" or "on Mon, Dec 14" for the appointment day in the company time zone. */
+export function reminderDayWord(when: Date, now: Date, timeZone: string): string {
+  const tz = resolveNotifyTimeZone(timeZone);
+  const diffDays = Math.round(
+    (Date.parse(localDateKey(when, tz)) - Date.parse(localDateKey(now, tz))) / 86400000
+  );
+  if (diffDays === 0) return 'today';
+  if (diffDays === 1) return 'tomorrow';
+  return `on ${when.toLocaleDateString('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric' })}`;
+}
+
 export function buildClientMorningReminderMessages(input: {
   appointmentDateTime: string;
   timeZone: string;
@@ -120,6 +195,8 @@ export function buildClientMorningReminderMessages(input: {
   location?: string;
   customerName?: string;
   reference?: string;
+  /** Used to say "today" / "tomorrow" / the date. When omitted the text says "today" (the original behavior). */
+  now?: Date;
 }): { subject: string; emailText: string; emailHtml: string; smsText: string; timeLabel: string } {
   const tz = resolveNotifyTimeZone(input.timeZone);
   const when = new Date(input.appointmentDateTime);
@@ -136,13 +213,14 @@ export function buildClientMorningReminderMessages(input: {
   const location = String(input.location || '').trim();
   const customerName = String(input.customerName || '').trim();
   const reference = String(input.reference || '').trim();
+  const dayWord = input.now ? reminderDayWord(when, input.now, tz) : 'today';
   const greeting = customerName ? `Hello ${customerName},` : 'Hello,';
 
-  const subject = `Reminder: ${companyName} is scheduled today at ${timeLabel}`;
+  const subject = `Reminder: ${companyName} is scheduled ${dayWord} at ${timeLabel}`;
   const emailText = [
     greeting,
     '',
-    `This is a reminder that ${companyName} is scheduled to see you today at ${timeLabel}.`,
+    `This is a reminder that ${companyName} is scheduled to see you ${dayWord} at ${timeLabel}.`,
     '',
     jobName ? `Job: ${jobName}` : '',
     `Date & time: ${formattedWhen}`,
@@ -160,7 +238,7 @@ export function buildClientMorningReminderMessages(input: {
 <html><body style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#0f172a;line-height:1.5;max-width:560px;margin:0 auto;padding:24px;">
   <div style="border-top:6px solid #10b981;border-radius:16px;padding:8px 0 0;">
     <p style="margin:0 0 4px;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#0f766e;font-weight:700;">${escapeHtml(companyName)}</p>
-    <h1 style="font-size:22px;margin:0 0 16px;">Your appointment is today at ${escapeHtml(timeLabel)}</h1>
+    <h1 style="font-size:22px;margin:0 0 16px;">Your appointment is ${escapeHtml(dayWord)} at ${escapeHtml(timeLabel)}</h1>
     <p style="margin:0 0 16px;">${escapeHtml(greeting)}</p>
     <div style="background:#f0fdfa;border:1px solid #99f6e4;border-radius:16px;padding:16px 18px;margin:0 0 20px;">
       ${jobName ? `<p style="margin:0 0 8px;"><strong>Job:</strong> ${escapeHtml(jobName)}</p>` : ''}
@@ -177,7 +255,7 @@ export function buildClientMorningReminderMessages(input: {
   </div>
 </body></html>`;
 
-  const smsText = `${companyName}: Reminder, your appointment${jobName ? ` (${jobName})` : ''} is today at ${timeLabel}${
+  const smsText = `${companyName}: Reminder, your appointment${jobName ? ` (${jobName})` : ''} is ${dayWord} at ${timeLabel}${
     location ? ` at ${location}` : ''
   }.${companyPhone ? ` Call ${companyPhone} to reschedule.` : ''} Reply STOP to opt out.`.slice(0, 1600);
 

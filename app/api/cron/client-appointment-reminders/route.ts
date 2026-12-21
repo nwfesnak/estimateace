@@ -5,6 +5,9 @@ import { rateLimit, reserveSendQuota } from '@/lib/rate-limit';
 import { mergeAppointmentNotify, readNotifyFromEstimate } from '@/lib/appointment-confirm';
 import {
   buildClientMorningReminderMessages,
+  clientReminderClaimKey,
+  CLIENT_REMINDER_CLAIM_SECONDS,
+  legacyClientReminderClaimKey,
   selectDueClientReminders,
   type ReminderAppointment,
 } from '@/lib/client-morning-reminders';
@@ -17,8 +20,9 @@ function maskPhone(p: string): string {
 }
 
 /**
- * Hourly Vercel Cron: morning-of text + email to the customer for each appointment
- * scheduled today (company local time). See lib/client-morning-reminders.ts.
+ * Hourly Vercel Cron: text + email to the customer ahead of each appointment, timed by the
+ * owner's Profile setting (default: 7 AM the day of; or 1h / 2h / 1d / 2d before).
+ * See lib/client-morning-reminders.ts.
  */
 export async function GET(request: NextRequest) {
   const cronSecret = (process.env.CRON_SECRET || '').trim();
@@ -82,11 +86,25 @@ export async function GET(request: NextRequest) {
 
     for (const due of selectDueClientReminders(merged, profile, now)) {
       const appt = due.appointment;
-      // Atomic once-per-appointment-per-day claim (shared Postgres counter).
-      const claim = await rateLimit(`appt-client-reminder:${ownerId}:${appt.id}:${due.dateKey}`, 2 * 24 * 60 * 60, 1);
+      // Atomic once-per-appointment claim (shared Postgres counter), keyed by the appointment time
+      // and not the day or the lead setting, so changing the setting never sends a second reminder.
+      // A rescheduled appointment has a new time, so it gets a new reminder.
+      const claim = await rateLimit(clientReminderClaimKey(ownerId, appt), CLIENT_REMINDER_CLAIM_SECONDS, 1);
       if (!claim.allowed) {
         summary.skipped += 1;
         continue;
+      }
+      if (due.lead === 'morning') {
+        // Reminders sent before lead times existed were claimed once per local day; honor those.
+        const legacy = await rateLimit(
+          legacyClientReminderClaimKey(ownerId, appt.id, due.dateKey),
+          2 * 24 * 60 * 60,
+          1
+        );
+        if (!legacy.allowed) {
+          summary.skipped += 1;
+          continue;
+        }
       }
       summary.due += 1;
 
@@ -100,6 +118,7 @@ export async function GET(request: NextRequest) {
         location: appt.notify?.location,
         customerName: appt.notify?.customerName,
         reference: appt.invoiceNumber || appt.estimateId,
+        now,
       });
 
       if (due.emails.length && !(await reserveSendQuota(ownerId, 'email', due.emails.length))) {
@@ -109,7 +128,7 @@ export async function GET(request: NextRequest) {
             html: messages.emailHtml,
             companyName,
             replyTo: replyTo || undefined,
-            idempotencyKey: `appt-client-reminder:${ownerId}:${appt.id}:${due.dateKey}:email:${email}`.slice(0, 200),
+            idempotencyKey: `${clientReminderClaimKey(ownerId, appt)}:email:${email}`.slice(0, 200),
           });
           if (sent.ok) summary.emailsSent += 1;
           else summary.errors.push(`${ownerId} ${appt.id} email failed: ${sent.error || 'unknown'}`);
