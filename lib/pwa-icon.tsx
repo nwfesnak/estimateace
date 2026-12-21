@@ -3,7 +3,25 @@ import { ImageResponse } from 'next/og';
 export const PWA_THEME_COLOR = '#10b981';
 export const PWA_BACKGROUND_COLOR = '#ffffff';
 
-export function EstimateAceIconMarkup() {
+/**
+ * Typography is sized in pixels from the canvas, not nested CSS
+ * percentages. Satori (next/og) does not give text nodes a reliable
+ * height when font-size and margin are percentages, so "EA" was
+ * drawing on top of "Estimate" — and "Estimate" overflowed the 180px
+ * Apple icon.
+ *
+ * Ratios keep both lines inside the maskable safe zone (the central
+ * ~80%) at every size the routes serve (180, 512).
+ */
+const EA_FONT_RATIO = 0.26;
+const WORD_FONT_RATIO = 0.11;
+const WORD_GAP_RATIO = 0.05;
+
+export function EstimateAceIconMarkup({ size }: { size: number }) {
+  const eaFontSize = Math.round(size * EA_FONT_RATIO);
+  const wordFontSize = Math.round(size * WORD_FONT_RATIO);
+  const wordMarginTop = Math.round(size * WORD_GAP_RATIO);
+
   return (
     <div
       style={{
@@ -23,14 +41,30 @@ export function EstimateAceIconMarkup() {
           alignItems: 'center',
           justifyContent: 'center',
           color: '#ffffff',
-          fontSize: '34%',
-          fontWeight: 800,
-          letterSpacing: '-0.04em',
-          lineHeight: 1,
         }}
       >
-        <div>EA</div>
-        <div style={{ fontSize: '24%', fontWeight: 700, marginTop: '8%', opacity: 0.95 }}>
+        <div
+          style={{
+            display: 'flex',
+            fontSize: eaFontSize,
+            fontWeight: 800,
+            letterSpacing: '-0.04em',
+            lineHeight: 1,
+          }}
+        >
+          EA
+        </div>
+        <div
+          style={{
+            display: 'flex',
+            fontSize: wordFontSize,
+            fontWeight: 700,
+            marginTop: wordMarginTop,
+            letterSpacing: '-0.04em',
+            lineHeight: 1,
+            opacity: 0.95,
+          }}
+        >
           Estimate
         </div>
       </div>
@@ -39,7 +73,7 @@ export function EstimateAceIconMarkup() {
 }
 
 export function renderEstimateAceIcon(size: number) {
-  return new ImageResponse(<EstimateAceIconMarkup />, {
+  return new ImageResponse(<EstimateAceIconMarkup size={size} />, {
     width: size,
     height: size,
   });
