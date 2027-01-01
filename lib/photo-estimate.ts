@@ -505,6 +505,30 @@ export const RENDER_FINISH_PRESETS = [
   'Fresh mulch beds, trimmed shrubs, green lawn',
 ];
 
+/**
+ * xAI refused the vision call (route logs "photo-estimate vision error: <status> ...").
+ * When the xAI team is out of credits or over its monthly spending limit, xAI answers
+ * 403 permission-denied. That is not a problem with the photos or the LiDAR scan, so say so
+ * instead of "Could not analyze the photos". The upstream body is never sent to the client.
+ */
+export function photoEstimateVisionError(
+  upstreamStatus: number,
+  upstreamBody?: string | null
+): { error: string; status: number } {
+  const body = String(upstreamBody || '');
+  const outOfCredits =
+    (upstreamStatus === 402 || upstreamStatus === 403) &&
+    /used all available credits|monthly spending limit|insufficient[_ ](quota|credits)|exceeded your current quota/i.test(body);
+  if (outOfCredits) {
+    return {
+      error:
+        'AI estimates are temporarily unavailable because the AI service has reached its usage limit. Your photos and measurements are fine. Please try again later.',
+      status: 503,
+    };
+  }
+  return { error: 'Could not analyze the photos. Try again.', status: 502 };
+}
+
 /** Map a failed response to a message the contractor can act on. */
 export function photoEstimateErrorMessage(status: number, serverError?: string | null): string {
   if (serverError) return serverError;

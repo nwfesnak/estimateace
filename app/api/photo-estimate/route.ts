@@ -19,6 +19,7 @@ import {
   buildPhotoEstimatePrompt,
   parseAiJson,
   PHOTO_ESTIMATE_LIMITS,
+  photoEstimateVisionError,
   sanitizeMeasurements,
   tradeDefaults,
   validateEstimateInput,
@@ -119,8 +120,10 @@ async function handlePost(request: NextRequest) {
       }),
     });
     if (!res.ok) {
-      console.error('photo-estimate vision error:', res.status, model, (await res.text()).slice(0, 300));
-      return NextResponse.json({ error: 'Could not analyze the photos. Try again.' }, { status: 502 });
+      const upstreamBody = (await res.text()).slice(0, 300);
+      console.error('photo-estimate vision error:', res.status, model, upstreamBody);
+      const failure = photoEstimateVisionError(res.status, upstreamBody);
+      return NextResponse.json({ error: failure.error }, { status: failure.status });
     }
     const data = await res.json();
     const choice = data?.choices?.[0];
