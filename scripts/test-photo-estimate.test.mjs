@@ -171,3 +171,45 @@ test('renderings carry the AI rendering disclaimer in the app, invoice view and 
   assert.match(src('app/api/documents/send/route.ts'), /emailRenderingsBlockHtml\(jobRenderings/);
   assert.match(page, /<PhotoEstimateModal/);
 });
+
+// ---------- xAI out of credits (production, Jan 1 2027 1:34 PM and 1:37 PM ET) ----------
+
+const XAI_CREDITS_403 =
+  '{"code":"permission-denied","error":"Your team <team-id> has either used all available credits or reached its monthly spending limit. To continue making API requests, please purchase more credits or raise your spending limit."}';
+
+test('xAI 403 out of credits: says AI is unavailable, not that the photos failed', () => {
+  const f = P.photoEstimateVisionError(403, XAI_CREDITS_403);
+  assert.equal(f.status, 503);
+  assert.match(f.error, /temporarily unavailable/);
+  assert.match(f.error, /photos and measurements are fine/);
+  assert.doesNotMatch(f.error, /Could not analyze the photos/);
+  // Never leak the upstream body (team id, billing wording) to the contractor.
+  assert.doesNotMatch(f.error, /|team|spending limit|credits/i);
+});
+
+test('xAI 402 quota errors map the same way', () => {
+  assert.equal(P.photoEstimateVisionError(402, 'insufficient_quota').status, 503);
+});
+
+test('other xAI failures keep the existing "Could not analyze the photos" message', () => {
+  for (const [status, body] of [[500, 'internal error'], [400, 'invalid image'], [403, 'model not available for this key'], [429, 'rate limit'], [401, 'invalid api key']]) {
+    assert.deepEqual(P.photoEstimateVisionError(status, body), { error: 'Could not analyze the photos. Try again.', status: 502 });
+  }
+});
+
+test('route: a failed xAI call goes through photoEstimateVisionError and still logs the upstream status', () => {
+  const r = src('app/api/photo-estimate/route.ts');
+  assert.match(r, /console\.error\('photo-estimate vision error:', res\.status, model, upstreamBody\)/);
+  assert.match(r, /photoEstimateVisionError\(res\.status, upstreamBody\)/);
+  assert.match(r, /NextResponse\.json\(\{ error: failure\.error \}, \{ status: failure\.status \}\)/);
+});
+
+test('LiDAR scan result is only measurements: nothing from the scan is sent as a photo', () => {
+  const m = R.scanToMeasurements({ floorSqft: 180.44, wallSqft: 420, perimeterLf: 56, ceilingFt: 8, doors: 1, windows: 2 });
+  assert.equal(m.source, 'lidar');
+  assert.ok(Object.values(m).every((v) => typeof v === 'number' || v === 'lidar'));
+  assert.deepEqual(P.validateEstimateInput([], P.sanitizeMeasurements(m)), { photos: [] });
+  const modal = src('components/PhotoEstimateModal.tsx');
+  assert.match(modal, /setMeasure\(m\)/);
+  assert.doesNotMatch(modal, /setPhotos\([^)]*scan/i);
+});
