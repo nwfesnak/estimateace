@@ -184,7 +184,7 @@ test('xAI 403 out of credits: says AI is unavailable, not that the photos failed
   assert.match(f.error, /photos and measurements are fine/);
   assert.doesNotMatch(f.error, /Could not analyze the photos/);
   // Never leak the upstream body (team id, billing wording) to the contractor.
-  assert.doesNotMatch(f.error, /|team|spending limit|credits/i);
+  assert.doesNotMatch(f.error, /team-id|team|spending limit|credits/i);
 });
 
 test('xAI 402 quota errors map the same way', () => {
